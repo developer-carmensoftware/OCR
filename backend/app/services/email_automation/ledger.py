@@ -3,8 +3,8 @@
 The dedupe (`_claim`), the terminal writes (`_finish`, `_park_for_review`), and the
 duplicate/backlog checks the pipeline gates on before it spends anything further
 (`_already_pending`, `_possibly_posted`, `_pending_count`). Nothing here calls into
-`pipeline.py`, `review.py` or `ingest.py` — this is the base of the package's import graph,
-per codebase-refactor-recursive-scroll.md's stated direction.
+`pipeline.py`, `review.py` or `ingest.py` — this is the base of the package's import graph
+(enforced by `tests/unit/test_layout.py`).
 """
 
 from __future__ import annotations
@@ -51,8 +51,6 @@ REVIEW_BACKLOG_CAP = 50
 # it. It still writes its ledger row (`#/admin/email` and the settings page can see it),
 # it just does not cost the customer's attention.
 NOTIFIABLE_SKIPS = ("wrong_pdf_password", "unsupported_attachment")
-
-# ── Ledger ────────────────────────────────────────────────────────────────────
 
 
 async def _claim(
@@ -102,7 +100,7 @@ async def _record_auth(message_id: str, verdict: str | None) -> None:
                 .values(auth_verdict=verdict[:100])
             )
             await db.commit()
-    except Exception as exc:  # noqa: BLE001 — a measurement must not fail a poll
+    except Exception as exc:  # a measurement must not fail a poll
         logger.warning("[email] Could not record auth verdict for %s: %s", message_id, exc)
 
 
@@ -150,7 +148,7 @@ async def _possibly_posted(tenant_id: str, doc_no: str | None, doc_date: Any) ->
                     )
                 )
             ).all()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         # Fail open like `_already_pending`: this is a second opinion, not the gate.
         logger.error("[email] Could not check for near-duplicate documents: %s", exc)
         return None
@@ -198,10 +196,9 @@ async def _already_pending(
         return any(
             (payload or {}).get("doc_type", DocType.FEE_INVOICE) == doc_type for payload in rows
         )
-    except Exception as exc:  # noqa: BLE001
-        # Fail open, like every other infra guard on this path. A missed duplicate costs
-        # the reviewer one extra row to reject; a raised exception here would file a
-        # perfectly good document as `failed / unreadable_document`.
+    except Exception as exc:
+        # Fail open: a missed duplicate costs the reviewer one extra row to reject; a raised
+        # exception here would file a perfectly good document as `failed / unreadable_document`.
         logger.error("[email] Could not check the review queue for duplicates: %s", exc)
         return False
 
@@ -240,7 +237,7 @@ async def _release(ledger_id: uuid.UUID) -> None:
             if row is not None:
                 await db.delete(row)
                 await db.commit()
-    except Exception as exc:  # noqa: BLE001 — worst case the retry dedupes instead
+    except Exception as exc:
         logger.error("[email] Could not release the ledger claim: %s", exc)
 
 
@@ -436,9 +433,8 @@ async def _park_for_review(
     fork: the ordinary stop one step short of `post_gljv`, and no news — the queue's own
     count is the channel for that. With it, the pipeline got further and then hit something
     it could not decide alone: a foreign tax ID, a GL account nothing maps, a Carmen
-    refusal. Those used to be `_finish(status="failed")`, which threw away an extraction the
-    customer had already paid for. They keep their payload now and land in the same queue,
-    where the one thing that can clear them — a person — already is.
+    refusal. They keep their payload and land in the same queue, where the one thing that
+    can clear them — a person — already is (decision-log #22).
 
     Nothing is notified from here, with or without a reason. The bell for both is raised
     once per BU per poll by `_notify_pending` — a bank sending a twenty-attachment zip
@@ -458,28 +454,15 @@ async def _park_for_review(
         row.error_message = error  # type: ignore[assignment]
         row.review_payload = {  # type: ignore[assignment]
             "extracted": payload,
-            # Passed in, not computed here: since `auto_post` started meaning "post what is
-            # ready to post", this same list is the gate that decided the document parks at
-            # all. Recomputing it would be two readings of one question, one file apart.
+            # Passed in, not recomputed: the same list is the gate that decided this document parks.
             "flags": flags,
-            # Which payment types the reviewer has to map before this can post, and which
-            # rules the AI invented on the way past. Stored rather than re-derived: the
-            # review screen would otherwise have to diff the document against the live
-            # config to find them, and the config moves.
-            #
-            # `suggested` carries the AI's dept/acc as well as its keys, because since
-            # 2026-09-04 nothing writes them to the BU's config until a human approves —
-            # the live config the review screen derives its JV rows from does not have
-            # them, so this row is the only copy. Re-asking the model on open would cost a
-            # second call and could answer differently than the queue's own reason line.
+            # Stored rather than re-derived: the live config moves. `suggested` is the only copy
+            # of the AI's dept/acc until a human approves (decision-log #25).
             "unmapped": list(mapping_missing or []),
             "guessed": sorted(mapping_suggested or {}),
             "suggested": dict(mapping_suggested or {}),
-            # Which of the two documents this is. Everything downstream that has to build
-            # a JV from this row — the review screen's read, and `approve_document`'s post
-            # — branches on it, and nothing on the extraction itself says which layout
-            # produced it: a settlement report and its commission invoice share the bank,
-            # the date and the tax invoice number.
+            # Nothing on the extraction says which layout produced it: a settlement report and
+            # its commission invoice share the bank, the date and the tax invoice number.
             "doc_type": doc_type,
         }
         await db.commit()
@@ -515,10 +498,6 @@ async def _finish(
         # the only sense that matters: they exist while a human owes us a decision about
         # them, and not one moment longer.
         row.review_payload = None  # type: ignore[assignment]
-        # Most of `skipped` is deliberately silent — the customer's own filename/sender
-        # rules saying "not this file" (see the _Skip handler above). `NOTIFIABLE_SKIPS`
-        # is the part that is not: a document that was theirs, matched their rules, and
-        # still never arrived because of something only they can change.
         notify_type = (
             f"document_{status}"
             if status in ("posted", "failed")
@@ -527,8 +506,6 @@ async def _finish(
             else None
         )
         if notify_type == "document_posted" and notify:
-            # A receipt per document, deliberately not collapsed — unlike blocked/failed
-            # below, the customer wants *this* document's JV number, not a running count.
             notification_service.notify(
                 db,
                 tenant_id=row.tenant_id,  # type: ignore[arg-type]

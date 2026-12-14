@@ -5,8 +5,8 @@ Lives in its own module, not a router, because `approve_document` is the second 
 the BU's own Carmen credential rather than the reviewer's session, and it must stay
 consistent with `ledger.py`'s `_finish` semantics (which nulls `review_payload` on the way
 to a terminal status). Imports from both `pipeline.py` (`_post_input_tax`, the statement's
-second Carmen document) and `ledger.py` (`_finish`, `_mark_submitted`) — never the reverse,
-per codebase-refactor-recursive-scroll.md's stated direction, `review → pipeline, ledger`.
+second Carmen document) and `ledger.py` (`_finish`, `_mark_submitted`) — never the reverse
+(enforced by `tests/unit/test_layout.py`).
 """
 
 from __future__ import annotations
@@ -265,13 +265,9 @@ async def approve_document(
 
         description: str | None = None
         if doc_type == DocType.AR_RECONCILE:
-            # Rebuilt here rather than taken from the caller, which is not a weakening of
-            # "post what the screen displayed" but the same rule reached differently: the
-            # screen builds these rows with a contract-pinned twin of this builder, from the
-            # same edited document and the mapping it saved just before, while a browser
-            # free to send arbitrary figures against a control account is not something to
-            # accept on trust. The caller's rows are the check that the two agree, and each leg's
-            # comment is theirs (`_as_shown`).
+            # Rebuilt, not taken from the caller: a browser must not be trusted to send arbitrary
+            # figures against a control account. The caller's rows only prove the two agree and
+            # supply each leg's comment (`_as_shown`).
             async with async_session() as db:
                 built = await ar_svc.jv_for_document(
                     db, tenant_id, bank_code, extracted.model_dump(mode="json")
@@ -283,12 +279,8 @@ async def approve_document(
                     "Map these payment types before posting: " + ", ".join(built.unmapped)
                 )
             if not built.balanced:
-                # A real check since 2026-09-18: the debit side (commission/VAT/net) comes
-                # from the report's own total row, independent of the credit rows it is
-                # compared against — see `jv.is_balanced`. `_review_flags` already parks a
-                # document in this state; this is the belt to that brace for the
-                # direct-approve path, where a stale `built` could theoretically slip past
-                # if the mapping changed between park and approve.
+                # The mapping may have changed between park and approve, after `_review_flags`
+                # last looked.
                 raise ValidationError(
                     "This report's totals don't reconcile — check the settlement report "
                     "before posting"
@@ -375,8 +367,6 @@ async def approve_document(
             doc_no=doc_no,
             jv_no=jv_no,
             error=tax_note,
-            # The reviewer is the one who just posted this — telling them again in the
-            # bell wastes the fact that they are sitting right here watching it happen.
             notify=False,
         )
         # Unticked counts as owed, not as "keyed by hand": the queue offers to file it later
@@ -438,9 +428,6 @@ async def reject_document(
             doc_no=doc_no,
             reason_code="rejected_by_reviewer",
             error=(reason or "").strip()[:500] or None,
-            # Same reviewer, same click, same reasoning as approve's `notify=False` above —
-            # "rejected" isn't in _finish's own notify-triggering status/reason sets today,
-            # but that should stay true by design, not by accident of those sets' contents.
             notify=False,
         )
     except Exception:
@@ -473,11 +460,8 @@ async def _stamp_reviewer(
                 row.reviewed_by_name = reviewer_name  # type: ignore[assignment]
                 row.reviewed_at = datetime.now(UTC)  # type: ignore[assignment]
                 await db.commit()
-    except Exception:  # noqa: BLE001 — the decision is already recorded; this is metadata
+    except Exception:  # the decision is already recorded; this is metadata
         logger.exception("[email] Could not stamp the reviewer on %s", ledger_id)
-
-
-# ── The queue row: one parked document as both review screens list it ─────────
 
 
 def _summarise(row: EmailDocument) -> dict:
@@ -492,7 +476,6 @@ def _summarise(row: EmailDocument) -> dict:
     details = extracted.get("details") or []
     return {
         "doc_date": extracted.get("doc_date"),
-        # Gross, which is what lands on the credit side of the JV.
         "total": r2(sum(num(d.get("pay_amt")) for d in details)),
         "line_count": len(details),
         "flags": list(payload.get("flags") or []),

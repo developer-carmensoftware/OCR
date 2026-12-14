@@ -1,10 +1,8 @@
 r"""IMAP transport for email ingestion — reading the mailbox, nothing about documents.
 
-Split out of `email_ingest_service.py`, which had grown past 1,700 lines with 600 of
-them being MIME decoding and IMAP plumbing that the posting pipeline only calls into.
 Nothing here touches the database, a session, or a tenant: it turns a mailbox into
-`dict`s and puts the `DONE_FLAG` back on what was decided. `email_ingest_service` owns
-everything that decides what a document means and what it costs.
+`dict`s and puts the `DONE_FLAG` back on what was decided. `pipeline.py` owns everything
+that decides what a document means and what it costs.
 
 Blocking on purpose — `imaplib` has no async API, so the pipeline runs these in a
 thread (`asyncio.to_thread`).
@@ -98,9 +96,6 @@ _DELIVERY_HEADERS = ("Delivered-To", "X-Original-To", "Envelope-To")
 # fabricate either one, and gains nothing by it — the tag is the capability, so anyone
 # who knows one can simply address the mail to it.
 _RECEIVED_FOR = re.compile(r"\bfor\s+<([^>]+)>")
-
-
-# ── IMAP (blocking, run in a thread) ──────────────────────────────────────────
 
 
 def _decode(value: str | None) -> str:
@@ -505,15 +500,13 @@ def fetch_pending(limit: int) -> tuple[list[dict[str, Any]], int]:
         for uid in found[-limit:]:
             _, fetched = box.uid("FETCH", uid, "(INTERNALDATE BODY.PEEK[])")
             if not fetched or not isinstance(fetched[0], tuple):
-                # Left pending, so the next poll tries again — but no longer silently: this
-                # branch used to leave no trace at all, which is the last thing anyone
-                # wants when mail goes missing and somebody is asking why.
+                # Left pending, so the next poll tries again.
                 logger.warning("[email] Unexpected FETCH response for UID %s — left pending", uid)
                 continue
             try:
                 msg = email.message_from_bytes(fetched[0][1])
                 accepted, rejected, sidecars = _attachments(msg)
-            except Exception as exc:  # noqa: BLE001 — one unparseable mail is not an outage
+            except Exception as exc:  # one unparseable mail is not an outage
                 # Nothing downstream can do anything with it, and leaving it pending would
                 # put it at the head of every future poll. This is the only place the flag
                 # is set without a verdict.
@@ -587,10 +580,7 @@ def fetch_confirmations(limit: int = MAX_CONFIRMATIONS_PER_SWEEP) -> list[dict[s
         )
         out = []
         for uid in found[-limit:]:
-            # PEEK, as the docstring always promised. This was `(RFC822)`, which on Gmail sets
-            # `\\Seen` as a side effect — so a confirmation for a tag nobody was waiting on,
-            # which `sweep_confirmations` deliberately leaves for the document poll, was
-            # consumed here instead (F-4, 2026-09-24 QA).
+            # PEEK, not RFC822: on Gmail the latter sets `\\Seen` as a side effect (F-4).
             _, fetched = box.uid("FETCH", uid, "(BODY.PEEK[])")
             if not fetched or not isinstance(fetched[0], tuple):
                 continue
@@ -637,11 +627,9 @@ def mark_done(uids: list[str]) -> None:
                 box.logout()
             except OSError:
                 pass
-    except Exception as exc:  # noqa: BLE001 — a flag we could not set is not an outage
+    except Exception as exc:  # a flag we could not set is not an outage
         logger.error("[email] Could not mark %d message(s) done: %s", len(uids), exc)
 
-
-# ── Retention ─────────────────────────────────────────────────────────────────
 
 PURGE_CHUNK = 100  # UIDs per MOVE: one command line stays well inside any server's limit
 _LIST_LINE = re.compile(rb'^\((?P<flags>[^)]*)\) (?:"[^"]*"|NIL) (?P<name>.+)$')
@@ -701,9 +689,6 @@ def purge_expired(dry_run: bool = False) -> int:
             box.logout()
         except OSError:
             pass
-
-
-# ── Routing ───────────────────────────────────────────────────────────────────
 
 
 def tag_from_recipients(candidates: list[str]) -> str | None:
@@ -824,9 +809,6 @@ async def auto_confirm_forwarding(link: str) -> bool:
         return False
 
 
-# Google serves the interstitial to a default httpx UA as readily as to a browser, so
-# this is not evasion — it is the plain identification a form submission is expected to
-# carry, kept because an unrecognised client is the first thing an anti-abuse rule drops.
 _CONFIRM_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -837,9 +819,8 @@ def sender_allowed(owner_emails: list[str], people: str) -> bool:
     """Does this message involve one of the BU's own addresses? Empty list = yes.
 
     `people` is `From` + `To` + `Cc` comma-joined, parsed into bare addresses by
-    `people_addresses` and compared whole. It used to be a substring test, which let a
-    registered `a@b.com` match `xa@b.com`, `a@b.com.evil.io`, or a display name the sender
-    typed as `"a@b.com" <x@evil.io>` (CA-102 M-009). A header with no readable address
+    `people_addresses` and compared whole, not as a substring, which would let `a@b.com`
+    match `xa@b.com` or a display name typed as `"a@b.com" <x@evil.io>` (CA-102 M-009). A header with no readable address
     fails closed once a list is set.
 
     All three headers, because the two arrival modes put the customer somewhere
