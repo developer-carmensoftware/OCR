@@ -231,14 +231,23 @@ async def _release(ledger_id: uuid.UUID) -> None:
     ever. Deleting it is only correct for a stop that says nothing about the document
     itself (out of credits); every real verdict goes through `_finish` and stays.
     """
-    try:
-        async with async_session() as db:
-            row = await db.get(EmailDocument, ledger_id)
-            if row is not None:
-                await db.delete(row)
-                await db.commit()
-    except Exception as exc:
-        logger.error("[email] Could not release the ledger claim: %s", exc)
+    for attempt in (1, 2, 3):
+        try:
+            async with async_session() as db:
+                row = await db.get(EmailDocument, ledger_id)
+                if row is not None:
+                    await db.delete(row)
+                    await db.commit()
+            return
+        except Exception as exc:
+            logger.warning(
+                "[email] Release of claim %s failed (try %d/3): %s", ledger_id, attempt, exc
+            )
+    logger.error(
+        "[email] Claim %s could not be released: its attachment now reads 'already handled' "
+        "and will be skipped until the row is deleted by hand",
+        ledger_id,
+    )
 
 
 async def _mark_submitted(tenant_id: str, task_id: str | None) -> None:
