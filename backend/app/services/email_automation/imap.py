@@ -809,6 +809,8 @@ async def auto_confirm_forwarding(link: str) -> bool:
         return False
 
 
+# Google serves the confirmation page to a default httpx UA too. A browser UA is kept
+# because an unrecognised client is the first thing an anti-abuse rule drops.
 _CONFIRM_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
