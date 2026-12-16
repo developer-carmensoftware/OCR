@@ -46,6 +46,40 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-16',
+    version: '0.1.1',
+    en: {
+      features: [
+        'Search and Filters (AI JV Automation): Search the queue by document number or file name, and filter it by status, source, bank and date.',
+      ],
+      enhancements: [
+        "Changelog (Notifications): What's new now opens in a window over the page you are on, one entry per monthly release.",
+        "PMS Review (AI JV Automation): HotelTime and Cloudbeds days show their rows with AI-suggested accounts, as Comanche's do, and codes Carmen says it lacks come back to map in the review. The Reject question names the PMS of the day.",
+        "PMS Daily Revenue (AI JV Automation): Even when Carmen does not send the day's notice, PMS days now arrive in the queue every morning from 06:00.",
+        'PMS Switch-off (AI JV Automation): Switching a PMS off in Carmen now stops it completely: the days still waiting are closed, to post by hand, and auto-post turns off.',
+        'PMS AI Suggestions (AI JV Automation): The AI now suggests an account for more PMS rows, and asks again by itself when it could not.',
+        "AI Suggestions (AI JV Automation): Suggestions no longer go missing when one of the AI service's accounts is out of credit.",
+        'AI Suggest (AP Invoice Processing): At Step 4 the AI suggestion is requested in the background, so AI Suggest fills the accounts at once.',
+        'Review Dialogs (AI JV Automation): The JV amount field keeps what you type instead of reformatting at every keystroke, and the input-tax dialog no longer jumps focus while you fill it in.',
+      ],
+    },
+    th: {
+      features: [
+        'ค้นหาและตัวกรอง (AI JV Automation): ค้นหาในคิวด้วยเลขที่เอกสารหรือชื่อไฟล์ และกรองตามสถานะ แหล่งที่มา ธนาคาร และวันที่',
+      ],
+      enhancements: [
+        'บันทึกการอัปเดต (Notifications): ดูสิ่งที่อัปเดตได้ในหน้าต่างทับหน้าที่ใช้อยู่ แยกตามรอบอัปเดตรายเดือน',
+        'ตรวจ PMS (AI JV Automation): วันของ HotelTime และ Cloudbeds แสดงแถวพร้อมบัญชีที่ AI แนะนำเหมือนของ Comanche และรหัสที่ Carmen บอกว่ายังไม่มีจะกลับมาให้จับคู่ในหน้าตรวจ คำถามตอนปฏิเสธระบุชื่อ PMS ของวันนั้น',
+        'รายได้รายวันจาก PMS (AI JV Automation): วันของ PMS เข้าคิวเองทุกเช้าตั้งแต่ 06:00 แม้ Carmen จะไม่ได้ส่งการแจ้งของวันนั้นมา',
+        'ปิด PMS (AI JV Automation): การปิด PMS ใน Carmen ตอนนี้หยุดการทำงานทั้งหมด วันที่ยังรออยู่จะถูกปิดเพื่อโพสต์เอง และการโพสต์อัตโนมัติจะปิดลง',
+        'คำแนะนำจาก AI สำหรับ PMS (AI JV Automation): AI แนะนำบัญชีให้แถวของ PMS ได้มากขึ้น และถามซ้ำเองเมื่อครั้งก่อนทำไม่ได้',
+        'คำแนะนำจาก AI (AI JV Automation): คำแนะนำไม่หายอีกต่อไปเมื่อบัญชีผู้ให้บริการ AI รายหนึ่งเครดิตหมด',
+        'AI Suggest (AP Invoice Processing): ระบบขอคำแนะนำจาก AI ไว้เบื้องหลังเมื่อถึงขั้นตอนที่ 4 ปุ่ม AI Suggest จึงเติมบัญชีให้ทันที',
+        'หน้าต่างตรวจสอบ (AI JV Automation): ช่องจำนวนเงินของ JV เก็บสิ่งที่พิมพ์ไว้ ไม่จัดรูปแบบใหม่ทุกครั้งที่กดแป้น และหน้าต่างบันทึกภาษีซื้อไม่เด้งโฟกัสไปที่อื่นระหว่างกรอก',
+      ],
+    },
+  },
+  {
     date: '2026-11-05',
     version: '0.1.0',
     en: {
