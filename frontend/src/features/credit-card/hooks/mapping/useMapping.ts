@@ -25,9 +25,9 @@ export type MainMappings = Record<MainMappingKey, FieldMapping>
 export interface CompanyField {
   key: keyof CompanyData
   labelKey: TKey
-  /** The bank's registered identity, from `BANK_INFO`: shown, never typed. An edit here
-   *  was overwritten on the next load and reached no reader — every one of them takes the
-   *  document's bank from the registry — so the field only ever blocked Save. */
+  /** The bank's registered identity, from `BANK_INFO`: shown, never typed. Every reader takes
+   *  the document's bank from the registry, so an edit here was overwritten on the next
+   *  load. */
   readOnly?: boolean
 }
 
@@ -41,7 +41,7 @@ const COMPANY_FIELDS: CompanyField[] = [
 ]
 
 // A Revenue Department branch number: five digits, 00000 for the head office. The input-tax
-// record posts it as typed, so `0000` reached Carmen that way.
+// record posts it as typed.
 const BRANCH_RE = /^\d{5}$/
 
 /** The GL rules a save would write, as one comparable string: key order and a row's
@@ -88,13 +88,13 @@ export function useMapping() {
   })
   const [saving, setSaving] = useState(false)
   const [acceptAllModal, setAcceptAllModal] = useState(false)
-  // What the form held when this bank's rows landed, and when the page's own config did —
-  // what `rulesDirty` and `headerDirty` measure edits against.
   // Someone else saved this bank after it loaded (the server said 409). `conflict` stays
   // true until the choice is made — the next Save then overwrites on purpose — while
   // `conflictAsk` is only whether the question is on screen.
   const [conflict, setConflict] = useState(false)
   const [conflictAsk, setConflictAsk] = useState(false)
+  // What the form held when this bank's rows landed, and when the page's own config did:
+  // what `rulesDirty` and `headerDirty` measure edits against.
   const [rulesBaseline, setRulesBaseline] = useState<string | null>(null)
   const [headerBaseline, setHeaderBaseline] = useState<string | null>(null)
 
@@ -112,14 +112,12 @@ export function useMapping() {
     customPaymentTypes: paymentTypes.customPaymentTypes,
   })
 
-  // Which bank's data was last applied to `mappings`/`paymentAmount` — not a one-shot
-  // latch, because switching the bank dropdown fetches and must apply a *different*
-  // bank's mappings. Keyed off `mappingsBankCode` rather than `bank`: that field only
-  // ever changes in the same batch as `savedMappings`/`savedCustomTypes` (see
-  // useBankConfig), so there is no window where this fires on a bank whose mappings
-  // have not actually landed yet.
-  // Keyed on the load as well as the bank: reloading the *same* bank after a conflict has
-  // to be applied, and its `mappingsBankCode` does not change.
+  // Which load of which bank was last applied to `mappings`/`paymentAmount`. Not a one-shot
+  // latch: switching the bank fetches and must apply a *different* bank's mappings, and
+  // reloading the *same* bank after a conflict must apply too, so the key carries the load.
+  // `mappingsBankCode` rather than `bank`: it only changes in the same batch as
+  // `savedMappings`/`savedCustomTypes` (see useBankConfig), so this never fires on a bank
+  // whose mappings have not landed.
   const appliedBankCodeRef = useRef<string | undefined>(undefined)
   // This bank's settlement-report entries exactly as loaded. `useSettlementMapping` owns
   // and saves them; this copy is only what a save sends when that hook has nothing to
@@ -159,16 +157,15 @@ export function useMapping() {
     settlementEntriesRef.current = settlementEntries
 
     // Full replace, not merge: a bank switch must not carry the previous bank's fixed
-    // fields or payment types forward. `initFromData` merges on purpose — it preserves
-    // edits nobody has saved yet (usePaymentTypes.test.ts pins that) — so the
-    // payment-type side is cleared first and initFromData then seeds it from a blank
-    // slate. The bootstrap case (nothing to clear yet) behaves exactly as before.
+    // fields or payment types forward. `initFromData` merges on purpose (it preserves edits
+    // nobody has saved yet; usePaymentTypes.test.ts pins that), so the payment-type side is
+    // cleared first.
     const customTypes = bankConfig.savedCustomTypes.filter(code => !(code in settlementEntries))
     setMappings(mainMappings)
     resetPaymentTypes()
     initFromData(paymentMappings, customTypes)
-    // What that leaves in the form — `initFromData` seeds a custom type with no mapping as a
-    // blank row — set in the same batch, so the render that shows this bank is clean.
+    // What that leaves in the form (`initFromData` seeds a custom type with no mapping as a
+    // blank row), set in the same batch so the render that shows this bank is clean.
     const seeded = { ...paymentMappings }
     customTypes.forEach(code => {
       if (!seeded[code]) seeded[code] = { dept: '', acc: '' }
@@ -208,10 +205,8 @@ export function useMapping() {
       }
     }
     rescan()
-    // The snapshot was mount-only, so it went stale when the wizard's line items
-    // were edited after this tab opened. Re-scan on focus (user switches back to
-    // this tab) and on cross-tab localStorage writes so the required-mapping
-    // counts track the live details.
+    // Re-scan on focus and on cross-tab localStorage writes so the required-mapping counts
+    // track the wizard's live details.
     window.addEventListener('focus', rescan)
     window.addEventListener('storage', rescan)
     return () => {
@@ -323,11 +318,10 @@ export function useMapping() {
   ]
   const missingTopFields = topLevelRequired.filter(f => !f.value?.trim())
 
-  /** What the merged page's Settlement card contributes to a save — omitted entirely
-   *  for a bank with no settlement layout, since there is then nothing to add. No
-   *  `template` any more (Ticket D, 2026-09-22) — a settlement JV's wording is
-   *  `bankConfig.bankDescriptions[bank]`, already part of the one
-   *  `saveAccountingConfig` call below. */
+  /** What the merged page's Settlement card contributes to a save, omitted entirely for a
+   *  bank with no settlement layout. A settlement JV's wording is
+   *  `bankConfig.bankDescriptions[bank]`, already part of the one `saveAccountingConfig`
+   *  call below. */
   interface SettlementSave {
     hasSettlementLayout: boolean
     mappingsToSave: Record<string, FieldMapping>
@@ -402,10 +396,10 @@ export function useMapping() {
       Object.entries(paymentTypes.paymentAmount).forEach(([type, val]) => {
         if (val.dept || val.acc) allMappings[type] = val
       })
-      // The Settlement card's own rows (both Detail and Summary, source-tagged) — the
-      // same table now (decision #3), so they travel in the one PUT rather than a
-      // mapping payload of their own. Without that hook's rows, what was loaded goes back
-      // unchanged: the PUT replaces the bank's entries, so absent means deleted.
+      // The Settlement card's own rows (Detail and Summary, source-tagged) share the table
+      // (decision-log #29), so they travel in the one PUT. Without that hook's rows, what was
+      // loaded goes back unchanged: the PUT replaces the bank's entries, so absent means
+      // deleted.
       Object.assign(
         allMappings,
         settlement ? settlement.mappingsToSave : settlementEntriesRef.current
@@ -438,9 +432,8 @@ export function useMapping() {
           setConflictAsk(true)
           return
         }
-        // Said, and the page stays: this used to be swallowed ("localStorage already
-        // saved"), and the page went on to save the settlement grouping and close the tab
-        // exactly as if the mapping had been saved.
+        // Said, and the page stays: carrying on would save the settlement grouping and close
+        // the tab as if the mapping had been saved.
         setModalConfig({
           show: true,
           title: t('cc.saveFailedTitle'),

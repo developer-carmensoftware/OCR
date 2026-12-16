@@ -293,7 +293,7 @@ describe('useOcrSubmission', () => {
     })
 
     it('F5.1b – advances to step 4 without waiting for the modal to be confirmed', async () => {
-      // The draft records `step`. A session that died with the success modal open used to
+      // The draft records `step`: a session that died with the success modal open must not
       // restore onto step 3, where submit is a duplicate and step 4 is unreachable.
       mockHappyPath()
       const props = makeProps()
@@ -334,8 +334,8 @@ describe('useOcrSubmission', () => {
     it('F5.3 – a verdict with no UserMessage still names the Code', async () => {
       diffCorrections.mockReturnValue([])
       getAccountingConfig.mockResolvedValue(defaultConfig)
-      // What an upstream 401 used to look like here: a body with neither Code nor
-      // UserMessage, rendered as the unactionable "Carmen error (Code: undefined)".
+      // What an upstream 401 looks like: a body with neither Code nor UserMessage, which
+      // must not render as the unactionable "Carmen error (Code: undefined)".
       submitToCarmen.mockResolvedValue({ Message: 'Authorization has been denied' })
 
       const props = makeProps()

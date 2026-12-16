@@ -14,7 +14,7 @@ describe('descriptionForBank', () => {
     expect(descriptionForBank(perBank, 'KTC')).toBe('KTC Merchant Fee')
   })
 
-  // 2026-09-30: no BU-wide fallback — it was read everywhere and editable nowhere.
+  // No BU-wide fallback.
   it('gives every other bank nothing', () => {
     expect(descriptionForBank(perBank, 'BBL')).toBe('')
     expect(descriptionForBank(perBank, '')).toBe('')

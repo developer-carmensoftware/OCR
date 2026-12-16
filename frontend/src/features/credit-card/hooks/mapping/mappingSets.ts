@@ -18,10 +18,9 @@ import type { SettlementMappingHook } from './useSettlementMapping'
  * result and nothing else. A future document type is one more producer below; a server
  * endpoint that returns sets would replace this function without touching the dialog.
  *
- * One code lives in one set. Settlement keys are owned by `useSettlementMapping`
- * (`useMapping` no longer loads them into the fee list), and any code that appears in
- * both anyway — a legacy key saved before settlement rows were tagged — is shown in the
- * settlement set only, because that is the one whose save re-tags it.
+ * One code lives in one set. Settlement keys are owned by `useSettlementMapping`, and any
+ * code that appears in both anyway (a legacy key saved before settlement rows were tagged)
+ * is shown in the settlement set only, because that is the one whose save re-tags it.
  */
 
 export interface FeeInvoiceSource {

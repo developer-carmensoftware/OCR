@@ -29,7 +29,7 @@ describe('useBankConfig — branch', () => {
   })
 
   // A BU-wide fallback, not the last document's branch: that one reaches the input-tax
-  // record from the document itself, and copying it here made it every document's.
+  // record from the document itself, and copying it here would make it every document's.
   it('defaults to head office when the saved config carries none, ignoring the OCR one', async () => {
     seedOcrBranch('00012')
     getAccountingConfig.mockResolvedValue(apiConfig() as never)
@@ -41,7 +41,7 @@ describe('useBankConfig — branch', () => {
   })
 
   // A brand-new BU: nothing saved server-side, nothing in this browser. The required field
-  // used to open blank here and block the GL mapping save until typed by hand.
+  // must not open blank here and block the GL mapping save until typed by hand.
   it('defaults to head office with no config anywhere', async () => {
     getAccountingConfig.mockRejectedValue(new Error('empty'))
 
@@ -127,9 +127,9 @@ describe('useBankConfig — savedMappings', () => {
   })
 })
 
-// `ReviewDocument`'s AR-settings link carries `?bank=<code>` so a reviewer lands on the
-// document's own bank rather than whatever the tenant last saved — see the comment at its
-// `arSettingsHref`. `useBankConfig` is the only place that contract is honored.
+// The review dialog's mapping button carries `?bank=<code>` so a reviewer lands on the
+// document's own bank rather than whatever the tenant last saved. `useBankConfig` is the
+// only place that contract is honored.
 describe('useBankConfig — bank from ?bank= in the URL', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -230,8 +230,8 @@ describe('useBankConfig — bank scoping', () => {
     expect(getAccountingConfig).not.toHaveBeenCalled()
   })
 
-  // 2026-09-30: a failed switch used to be swallowed, leaving the previous bank's rows up
-  // under the new bank's name — and a Save then wrote them into the new bank.
+  // A failed switch must be said, not swallowed: the previous bank's rows would stay up
+  // under the new bank's name, and a Save would then write them into the new bank.
   it('names the bank a failed switch was for, and retries it on request', async () => {
     getAccountingConfig.mockResolvedValueOnce(apiConfig({ bank_code: 'GHL' }) as never)
     const { result } = renderHook(() => useBankConfig())

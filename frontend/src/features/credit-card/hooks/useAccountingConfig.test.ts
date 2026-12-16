@@ -87,9 +87,9 @@ describe('useAccountingConfig', () => {
     expect(result.current.config).toBeNull()
   })
 
-  // A BU with more than one bank keeps a GL mapping per bank (20260924000000). Unscoped, the
-  // server answers with whichever bank the mapping page saved last — so a KBANK statement
-  // was built, and posted, against another bank's accounts.
+  // A BU with more than one bank keeps a GL mapping per bank. Unscoped, the server answers
+  // with whichever bank the mapping page saved last, so a KBANK statement would be built,
+  // and posted, against another bank's accounts.
   it("asks for the named bank's own mappings", async () => {
     getAccountingConfig.mockResolvedValue({
       bank_code: 'SCB',
@@ -152,8 +152,8 @@ describe('useAccountingConfig', () => {
     expect(result.current.config).toBeNull()
   })
 
-  // A review opened by its link knows no bank until the document arrives; the read that
-  // used to go out meanwhile answered for whichever bank the mapping page saved last.
+  // A review opened by its link knows no bank until the document arrives; a read sent
+  // meanwhile would answer for whichever bank the mapping page saved last.
   it('reads nothing while it is told to wait, and then reads once', async () => {
     getAccountingConfig.mockResolvedValue({
       bank_code: 'KTC',

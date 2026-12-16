@@ -94,7 +94,7 @@ describe('useMapping — restoring saved mappings', () => {
 })
 
 // A BU handling more than one bank has a separate GL mapping per bank
-// (20260924000000_bank_scoped_mapping_entries) — switching the dropdown must show that
+// (20260924000000_bank_scoped_mapping_entries): switching the dropdown must show that
 // bank's own dept/acc pairs, never the previous bank's carried forward.
 describe('useMapping — switching banks', () => {
   beforeEach(() => {
@@ -132,8 +132,8 @@ describe('useMapping — switching banks', () => {
     expect(result.current.customPaymentTypes).toEqual([])
   })
 
-  // 2026-09-30: until the new bank's mappings land, the form still holds the old bank's —
-  // and the PUT replaces the *new* bank's entries with whatever it is sent.
+  // Until the new bank's mappings land, the form still holds the old bank's, and the PUT
+  // replaces the *new* bank's entries with whatever it is sent.
   it("will not save while the new bank's mappings are still on their way", async () => {
     getAccountingConfig.mockResolvedValueOnce({
       bank_code: 'GHL',
@@ -153,9 +153,9 @@ describe('useMapping — switching banks', () => {
 })
 
 // A settlement-report bank's Detail/Summary keys are `useSettlementMapping`'s, not payment
-// types of the fee invoice. Loading them into both lists put every settlement key in the
-// payment-type dialog twice (2026-09-30), and a settlement type removed there came back
-// on save, untagged, from the fee-invoice list.
+// types of the fee invoice: loading them into both lists would put every settlement key in
+// the payment-type dialog twice, and a settlement type removed there would come back on
+// save, untagged, from the fee-invoice list.
 describe('useMapping — settlement keys', () => {
   const KBANK_CONFIG = {
     bank_code: 'KBANK',
@@ -235,9 +235,8 @@ describe('useMapping — settlement keys', () => {
   })
 })
 
-// The page's one button. A failed PUT used to be swallowed ("localStorage already saved"),
-// and the page carried on — saved the settlement grouping, closed the tab or went back to
-// the queue — exactly as if it had worked.
+// The page's one button. A failed PUT must be said, not swallowed: the page would carry on
+// (save the settlement grouping, close the tab or go back to the queue) as if it worked.
 describe('useMapping — saving', () => {
   const KTC = {
     bank_code: 'KTC',
@@ -285,8 +284,8 @@ describe('useMapping — saving', () => {
   })
 
   it('tells other tabs only once the Credit breakdown is saved too', async () => {
-    // An open review regroups its JV on this signal. Sent between the two saves, it read
-    // the grouping that was about to be replaced.
+    // An open review regroups its JV on this signal; sent between the two saves, it would
+    // read the grouping that was about to be replaced.
     saveAccountingConfig.mockResolvedValue({} as never)
     let signalledBeforeProfile: string | null = 'unset'
     saveARSettings.mockImplementation(async () => {
@@ -318,7 +317,7 @@ describe('useMapping — saving', () => {
   })
 
   it("sends the version it loaded, and only the selected bank's description", async () => {
-    // The server merges descriptions per bank; sending the whole dict replaced a bank
+    // The server merges descriptions per bank; sending the whole dict would replace a bank
     // another person had corrected since this page loaded.
     saveAccountingConfig.mockResolvedValue({ ok: true, version: 'V2' } as never)
     const { result } = await loaded({
@@ -393,9 +392,8 @@ describe('useMapping — saving', () => {
   })
 })
 
-// AI Suggest on the page and in the dialog. A failure went to the console only — the
-// button stopped spinning and nothing else happened — while the settlement list in the
-// same dialog raised a toast; and "all mapped" was a modal stacked over the dialog there.
+// AI Suggest on the page and in the dialog: a failure is a toast, like the settlement list
+// in the same dialog, and "all mapped" is a toast too, not a modal stacked over the dialog.
 describe('useMapping — AI suggest says what happened', () => {
   beforeEach(async () => {
     localStorage.clear()
@@ -442,8 +440,8 @@ describe('useMapping — AI suggest says what happened', () => {
   })
 })
 
-// Save is per bank and leaves the page, so setting up several banks means switching — and a
-// switch replaced the form with the next bank's rows, dropping every unsaved edit unasked.
+// Save is per bank and leaves the page, so setting up several banks means switching, and a
+// switch replaces the form with the next bank's rows, so unsaved edits must be asked about.
 describe('useMapping — unsaved changes', () => {
   beforeEach(() => {
     localStorage.clear()

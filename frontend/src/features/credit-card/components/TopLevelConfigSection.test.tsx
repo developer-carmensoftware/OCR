@@ -4,10 +4,9 @@ import { useState } from 'react'
 import TopLevelConfigSection from './TopLevelConfigSection'
 import type { BankDisplayName } from '@/shared/types/api'
 
-/** Description is one field scoped to the selected bank — and, since 2026-09-30, that
- * bank's entry is all there is. The BU-wide fallback that used to sit behind it was
- * read everywhere and editable nowhere (dev `carmen` showed "TEST ACC" on every bank),
- * so it was retired and copied into each bank the BU used (decision-log #33). */
+/** Description is one field scoped to the selected bank, and that bank's entry is all
+ * there is: the BU-wide fallback was read everywhere and editable nowhere, so it was
+ * retired and copied into each bank the BU used (decision-log #33). */
 function setup(over: Partial<React.ComponentProps<typeof TopLevelConfigSection>> = {}) {
   const setBankDescriptions = vi.fn()
   const props = {
@@ -100,10 +99,9 @@ describe('TopLevelConfigSection — File Prefix', () => {
 
 /** A real parent, because the bug only shows on re-render.
  *
- * The field once took the *resolved* value, so deleting the last character emptied
- * the per-bank entry, the BU-wide fallback resolved in its place, and the old text
- * reappeared under the cursor — the box could not be cleared. The fallback is gone
- * (2026-09-30), but the round trip is still worth pinning. */
+ * If the field took the *resolved* value, deleting the last character would empty the
+ * per-bank entry, a fallback would resolve in its place, and the old text would reappear
+ * under the cursor. There is no fallback now, but the round trip is still worth pinning. */
 function Harness({ initial = {} as Record<string, string> }) {
   const [bankDescriptions, setBankDescriptions] = useState(initial)
   return (
@@ -120,15 +118,11 @@ function Harness({ initial = {} as Record<string, string> }) {
   )
 }
 
-// Ticket D (2026-09-22): a settlement JV's wording is this same field now, so a bank
-// with a settlement layout grows tag-insert buttons and a live preview beneath it —
-// every other bank sees exactly the box the tests above already pin.
-// Ticket E (2026-09-23): the buttons read in plain language (not literal `{Tag}`
-// syntax) and each one disables itself once its tag is already in the description —
-// inserting the same tag five times was never a real state to allow.
-// 2026-09-30: "disables itself" became a toggle (aria-pressed). Same day, nothing is
-// appended on post any more (no auto date), so every bank gets the tags — a tag is the
-// only way a date reaches the description — and the tags left the text box.
+// A settlement JV's wording is this same field, so a bank with a settlement layout grows
+// tag-insert buttons and a live preview beneath it, and every other bank sees exactly the
+// box the tests above pin. The buttons read in plain language (not literal `{Tag}` syntax).
+// Nothing is appended on post (no auto date), so every bank gets the tags (a tag is the
+// only way a date reaches the description) and the tags are not in the text box.
 describe('TopLevelConfigSection — tag extras', () => {
   it('offers the tags to a bank with no settlement layout too, previewed locally', () => {
     setup({
@@ -161,8 +155,8 @@ describe('TopLevelConfigSection — tag extras', () => {
     expect(setBankDescriptions).toHaveBeenCalledWith({ SCB: 'AR Recon {Settlement_Date}' })
   })
 
-  // 2026-09-30: a toggle, not a disabled button — disabled dropped the tooltip and focus,
-  // and left no way to take a tag back out short of editing the raw `{Tag}` text.
+  // A toggle, not a disabled button: disabled drops the tooltip and focus, and leaves no way
+  // to take a tag back out short of editing the raw `{Tag}` text.
   it('marks a present tag pressed, and pressing it again takes the tag out', () => {
     const { setBankDescriptions } = setup({
       hasSettlementLayout: true,
@@ -176,8 +170,8 @@ describe('TopLevelConfigSection — tag extras', () => {
     expect(setBankDescriptions).toHaveBeenCalledWith({ SCB: 'AR Recon' })
   })
 
-  // Same day, later: the tokens left the box — one backspace used to leave
-  // `{Settlement_Dat`, which posts to Carmen verbatim. The box is text; fields ride after it.
+  // The tokens are not in the box: one backspace would leave `{Settlement_Dat`, which posts
+  // to Carmen verbatim. The box is text; fields ride after it.
   it('never shows a token in the box, and typing keeps the attached fields', () => {
     const { setBankDescriptions, field } = setup({
       bankDescriptions: { SCB: 'AR {Settlement_Date}' },
