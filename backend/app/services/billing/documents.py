@@ -1,9 +1,6 @@
 """
-Billing document service — issues proforma and tax invoices.
-
-Each order gets:
-  • A PROFORMA at order creation (request for payment).
-  • A TAX_INVOICE after admin approval (official VAT receipt).
+Billing document service — issues the proforma (request for payment) at order creation.
+No tax invoice is issued: Carmen ERP is that system of record.
 
 Document numbers are gapless via the document_sequences table — a single shared
 sequence across all doc types:
@@ -156,7 +153,7 @@ async def issue_document(
         db: Active async session (caller owns txn).
         tenant_id: Issuing tenant.
         order_id: Linked credit_orders row.
-        doc_type: PROFORMA or TAX_INVOICE.
+        doc_type: PROFORMA (the only type issued today).
         pack_code: Pack identifier (e.g. 'starter').
         pack_description: Human-readable label for the line item.
         credits: Number of credits in this pack.

@@ -53,11 +53,9 @@ class CarmenAPIError(Exception):
 def _fail(resp: httpx.Response) -> CarmenAPIError:
     """A Carmen failure that still knows its HTTP status.
 
-    The status is the difference between "fix the JV" and "fix the token", and it used
-    to be dropped: on 2026-08-28 three email-ingest documents were filed as "Carmen
-    rejected the JV" when Carmen had actually answered 401 to a dead posting token.
-    Raised here rather than formatted at each call site so every Carmen error string —
-    ledger row, wizard toast, log line — starts with what actually came back.
+    The status is the difference between "fix the JV" and "fix the token". Built here, not
+    at each call site, so every Carmen error string (ledger row, wizard toast, log line)
+    starts with what actually came back.
 
     `wrap_network_error` deliberately does NOT go through this: a connection that never
     reached Carmen has no status, and its friendly wording is what the user should read.
@@ -69,10 +67,8 @@ def _fail(resp: httpx.Response) -> CarmenAPIError:
 def _json_or_raise(resp: httpx.Response) -> Any:
     """Carmen's answer, or a `CarmenAPIError` — never a rejection dressed as a result.
 
-    The write calls used to `return resp.json()` without ever reading `status_code`, so
-    a 401's body (`{"Message": "Authorization has been denied…"}`) arrived at the caller
-    as an ordinary result with no `Code` key, and every caller fell through to its own
-    generic "Carmen rejected it" text.
+    Without the status check a 401's body (`{"Message": "Authorization has been denied…"}`)
+    would reach the caller as an ordinary result with no `Code` key.
     """
     if resp.status_code >= 400:
         raise _fail(resp)
@@ -80,9 +76,6 @@ def _json_or_raise(resp: httpx.Response) -> Any:
         return resp.json()
     except ValueError:
         raise _fail(resp)
-
-
-# ── httpx event hooks for outbound logging ────────────────────────────────────
 
 
 async def _on_request(request: httpx.Request) -> None:
@@ -93,13 +86,9 @@ async def _on_request(request: httpx.Request) -> None:
 async def _on_response(response: httpx.Response) -> None:
     """Fire-and-forget log entry after Carmen responds.
 
-    A 401 from Carmen used to also flip `ocr_sessions.is_active = false`. It no longer
-    does. Carmen is authoritative over *its* token, not over our session: its token is a
-    fixed 30 minutes and expires mid-wizard on its own schedule, so treating every
-    upstream 401 as proof our session is dead meant a single rejected lookup — even a
-    transient one, with both tokens healthy — permanently killed the session and threw
-    the user's unsubmitted work away. The request still returns 401 to the caller; what
-    changed is that the row stays usable (and #/admin/sessions stays truthful).
+    A Carmen 401 does not deactivate `ocr_sessions`: Carmen's token is a fixed 30 minutes
+    and expires mid-wizard on its own schedule, so one rejected lookup is not proof our
+    session is dead. The caller still sees the 401.
     """
     from app.services.shared.outbound_log import log_outbound
 
@@ -115,13 +104,8 @@ async def _on_response(response: httpx.Response) -> None:
     )
 
 
-# Module-level AsyncClient — reused across all Carmen calls.
-# Without this, a fresh TCP+TLS handshake fires on every call (4-6 per AP-invoice
-# flow), adding 50-200ms latency each. The shared pool keeps connections alive
-# (HTTP keep-alive) so subsequent calls reuse the same socket.
-#
-# Auth header is injected per-request (token differs per session); the client
-# itself is token-agnostic.
+# One keep-alive client for all Carmen calls: a fresh TCP+TLS handshake per call (4-6 per
+# AP-invoice flow) costs 50-200ms each. The auth header is injected per request.
 _SHARED_CLIENT: httpx.AsyncClient | None = None
 _HTTP_LIMITS = httpx.Limits(
     max_connections=100,
@@ -151,9 +135,6 @@ async def close_client() -> None:
     if _SHARED_CLIENT is not None and not _SHARED_CLIENT.is_closed:
         await _SHARED_CLIENT.aclose()
         _SHARED_CLIENT = None
-
-
-# ── Service functions ─────────────────────────────────────────────────────────
 
 
 def wrap_network_error(exc: RequestError) -> CarmenAPIError:
@@ -343,9 +324,7 @@ async def get_databank_day(
         raise wrap_network_error(e) from e
 
 
-# ── Carmen's PMS posting engine (decision-log #43, #51) ──────────────────────
-#
-# A BU's interface setting holds Carmen's own config per PMS — file layout, Dr/Cr, the
+# Carmen's PMS posting engine (decision-log #43, #51). A BU's interface setting holds Carmen's own config per PMS — file layout, Dr/Cr, the
 # mapping key, the counter account — and Carmen's engine posts a Data Bank day by it. The
 # menu token (`<hash>|<uuid>`) opens nothing outside `/api/interface`, where the setting
 # itself has no twin; what it can read is the BU's list of interfaces and the mapping
@@ -504,12 +483,8 @@ async def post_input_tax(body: dict, carmen_token: str) -> Any:
         resp = await get_http_client().post(
             f"{_base_url()}/inputTaxRec", json=body, headers=_headers(carmen_token)
         )
-        # A rejection with a JSON body used to be returned as if it were the created
-        # record — the wizard then toasted success over a document Carmen never filed.
-        # Both callers cope with the raise: the router maps it through _carmen_errors,
-        # and email_ingest_service._post_input_tax catches it and parks the reason.
-        # This call was fixed alone in 2026-07; `_json_or_raise` is that same rule,
-        # shared, after the four siblings it left behind produced the 401 mystery.
+        # A rejection must raise, not come back as the created record. Callers: the router
+        # maps it through _carmen_errors, `email_automation.pipeline._post_input_tax` parks the reason.
         return _json_or_raise(resp)
     except CarmenAPIError:
         raise
