@@ -5,8 +5,8 @@ Two permissions, deliberately: balance/topup/adjust/ledger (the Credits page) ne
 `order_reviewer` account can work the queue without touching balances or quotas.
 
 Thin HTTP layer: auth deps, per-request tenant-scope assertion, and response mapping.
-Business logic lives in services/credit_service.py (balance/topup/adjust/ledger) and
-services/credit_order_service.py (credit-orders queue, AR profiles, AR posting, KPIs).
+Business logic lives in services/shared/credits.py (balance/topup/adjust/ledger) and
+services/billing/ (credit-orders queue, AR profiles, AR posting, KPIs).
 """
 
 import logging
@@ -51,12 +51,8 @@ from app.services.shared.credits import (
     topup_order,
 )
 
-# storage_service is unused directly here (its calls now live in credit_order_service)
-# but stays imported under this module's name because
-# tests/integration/test_admin_credits_api.py patches it at
-# "app.routers.admin.credits.storage_service.*" — patching a module attribute mutates
-# the shared module object, so it still takes effect wherever credit_order_service
-# calls it.
+# storage_service is unused here, but tests/integration/test_admin_credits_api.py patches it at
+# "app.routers.admin.credits.storage_service.*".
 from ._query import ListQuery, list_query
 from .deps import require_permission
 
@@ -68,9 +64,6 @@ def _assert_scope(admin: AdminPrincipal, tenant_id: str) -> None:
     """Scoped admins may only act on their own tenant."""
     if not admin.is_global and admin.tenant_scope != tenant_id:
         raise HTTPException(status_code=403, detail="Tenant out of scope")
-
-
-# ── Balance / topup / adjust / ledger ────────────────────────────────────────
 
 
 @router.get("/tenants/{tenant_id}/credits", response_model=CreditBalanceResponse)
@@ -140,9 +133,6 @@ async def ledger(
         offset=lq.offset,
         data=[CreditLedgerEntry.model_validate(r) for r in rows],
     )
-
-
-# ── Slip review queue ─────────────────────────────────────────────────────────
 
 
 @router.get("/credit-orders", response_model=Page[CreditOrderResponse])
@@ -295,11 +285,9 @@ async def hold_batch(
     admin: AdminPrincipal = Depends(require_permission("orders", "write")),
 ):
     """
-    Batch-park in-progress orders to on_hold. A manual, on-demand version of the
-    hourly expiry sweep (fn_hold_expired_orders) — admin pulls an order out of the
-    active To Review queue today instead of waiting out the 14-day window. Distinct
-    from `hold_order` above, which only edits the admin_note and never changes
-    status; this endpoint changes status and nothing else (no note).
+    Batch-park in-progress orders to on_hold: the on-demand version of the hourly sweep
+    (fn_hold_expired_orders). Unlike `hold_order` above, which only edits the admin_note,
+    this changes status and nothing else.
     """
     results = await credit_order_service.hold_batch(
         db, body.order_ids, is_global=admin.is_global, tenant_scope=admin.tenant_scope
@@ -333,15 +321,11 @@ async def list_order_documents(
     db: AsyncSession = Depends(get_db),
     admin: AdminPrincipal = Depends(require_permission("orders", "read")),
 ):
-    """Return all billing documents for an order (proforma; legacy orders may also
-    carry an internal tax invoice from before this system stopped issuing them)."""
+    """Return all billing documents for an order (legacy orders may also carry an internal tax invoice)."""
     order = await credit_order_service.get_order(db, order_id)
     _assert_scope(admin, str(order.tenant_id))
     docs = await credit_order_service.list_order_documents(db, order_id)
     return [BillingDocumentResponse.model_validate(d) for d in docs]
-
-
-# ── AR Customer Profiles ─────────────────────────────────────────────────────
 
 
 @router.get("/ar-customer-profiles", response_model=list[ArCustomerProfileResponse])
@@ -352,10 +336,8 @@ async def list_ar_profiles(
     admin: AdminPrincipal = Depends(require_permission("orders", "read")),
 ):
     """List AR customer profiles for Carmen AR code mapping."""
-    # Global-only, not `_assert_scope`: `ar_customer_profiles` carries no `tenant_id` at
-    # all (keyed on buyer_tax_id + buyer_branch, a company, not a tenant) — the same
-    # buyer can legitimately be the AR customer of several BUs, so there is no tenant
-    # slice of this table to hand a scoped admin instead.
+    # Global-only, not `_assert_scope`: `ar_customer_profiles` has no `tenant_id` (keyed
+    # on buyer_tax_id + branch; one buyer can be the AR customer of several BUs).
     if not admin.is_global:
         raise HTTPException(status_code=403, detail="Global admin required")
     rows = await ar_posting_service.list_ar_profiles(db, search=search, unmapped_only=unmapped_only)
@@ -370,7 +352,7 @@ async def update_ar_profile(
     admin: AdminPrincipal = Depends(require_permission("orders", "write")),
 ):
     """Set or update the Carmen AR code for a customer profile."""
-    # See list_ar_profiles: no tenant_id on this table, so global-only rather than scoped.
+    # Global-only: see list_ar_profiles.
     if not admin.is_global:
         raise HTTPException(status_code=403, detail="Global admin required")
     profile = await ar_posting_service.update_ar_profile(db, profile_id, body.carmen_ar_code)
@@ -391,15 +373,12 @@ async def sync_ar_profiles(
     admin: AdminPrincipal = Depends(require_permission("orders", "write")),
 ):
     """Re-scan billing_documents for new unique buyers and upsert into ar_customer_profiles."""
-    # See list_ar_profiles: no tenant_id on this table, so global-only rather than scoped.
+    # Global-only: see list_ar_profiles.
     if not admin.is_global:
         raise HTTPException(status_code=403, detail="Global admin required")
     result = await ar_posting_service.sync_ar_profiles(db)
     await db.commit()
     return result
-
-
-# ── Carmen AR Posting ────────────────────────────────────────────────────────
 
 
 @router.post("/credit-orders/post-ar", response_model=PostArResponse)
@@ -414,9 +393,6 @@ async def post_ar_batch(
     )
     await db.commit()
     return PostArResponse(results=results)
-
-
-# ── KPI Summary ──────────────────────────────────────────────────────────────
 
 
 @router.get("/credit-orders/kpi", response_model=KpiSummaryResponse)

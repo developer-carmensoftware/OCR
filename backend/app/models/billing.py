@@ -88,12 +88,9 @@ class LLMModelPricing(Base, TimestampMixin):
     price_verified_at = Column(DateTime(timezone=True), nullable=True)
 
 
-# ── Credits ───────────────────────────────────────────────────────────────────
-# A document is charged to the active subscription's monthly allowance first, then
-# to a persistent credit balance that never expires. The free trial is part of that
-# balance: a new tenant is granted 30 credits (`signup_grant`) when their tenant row
-# is created. These tables implement the balance, its audit ledger, the purchasable
-# pack catalog, and the order table behind the purchase flow.
+# A document is charged to the active subscription's monthly allowance first, then to a
+# non-expiring credit balance. The free trial is part of that balance: a new tenant is
+# granted 30 credits (`signup_grant`) with its tenant row.
 
 
 class CreditPack(Base, TimestampMixin, WriterMixin):
@@ -173,13 +170,12 @@ class CreditOrder(Base, TimestampMixin, SoftDeleteMixin, WriterMixin):
     approved_at = Column(DateTime(timezone=True), nullable=True)
     # Proforma valid-until — server-enforced 14-day window (auto-cancel if unpaid).
     expires_at = Column(DateTime(timezone=True), nullable=True)
-    # Slip upload (added migration 218)
+    # Slip upload
     slip_object_key = Column(String(512), nullable=True)
     slip_uploaded_at = Column(DateTime(timezone=True), nullable=True)
     rejected_reason = Column(Text, nullable=True)
     admin_note = Column(Text, nullable=True)
     proration_credit_thb = Column(Numeric(10, 2), nullable=False, default=0, server_default="0")
-    # Carmen AR posting (set when order is posted to Carmen ERP)
     carmen_ar_posted_at = Column(DateTime(timezone=True), nullable=True)
     carmen_ar_ref = Column(String(255), nullable=True)
 
@@ -350,7 +346,7 @@ class UserNotification(Base):
     id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id = Column(PGUUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False)
     order_id = Column(PGUUID(as_uuid=True), ForeignKey("credit_orders.id"), nullable=True)
-    # varchar, not enum — avoids ALTER TYPE migrations (see enums incident 20260701)
+    # varchar, not enum: avoids ALTER TYPE migrations
     type = Column(String(32), nullable=False)
     payload = Column(JSON, nullable=False, default=dict, server_default="{}")
     read_at = Column(DateTime(timezone=True), nullable=True)

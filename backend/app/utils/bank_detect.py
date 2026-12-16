@@ -1,23 +1,20 @@
 """
 Backend bank detection — Python port of the frontend `detectBankFromExtracted`
-(`frontend/src/constants/banks.ts`).
+(`frontend/src/shared/constants/banks.ts`).
 
-The credit-card duplicate check keys on `bank_code`, but the bank is not known
-when `/extract` is called (the frontend never passes one). This resolves the
-bank from the LLM-extracted fields so the persisted row and the duplicate check
-carry the same `bank_code` the submit step will later store.
+The bank is not known when `/extract` is called (the frontend passes none), so this
+resolves it from the LLM-extracted fields; the persisted row and the duplicate check then
+carry the `bank_code` the submit step later stores.
 
-The model's own answer (`model_bank_code`) is tier 0: every prompt asks which
-BANK REFERENCE entry issued the document, and the reader looking at the page
-beats keyword-matching the two or three header fields it chose to fill in.
+The model's own answer (`model_bank_code`) is tier 0: every prompt asks which BANK
+REFERENCE entry issued the document, which beats keyword-matching header fields.
 
 Supported banks: BBL | KBANK | SCB | BAY | KTC | GHL | PAYPAL | SIAMPAY.
 """
 
-# Processor fee invoices (vs. statement banks): their detail rows are per-fee-line
-# with pay_amt intentionally blank (the fee lives in commis_amt; pay_amt is
-# computed later from the footer VAT). Single source of truth — imported by both
-# credit_card.extraction (normalizer routing) and credit_card.vision (row cleaning).
+# Processor fee invoices (vs. statement banks): detail rows are per fee line with pay_amt
+# blank (the fee is in commis_amt; pay_amt comes later from the footer VAT). Imported by
+# services/credit_card/extraction.py (normalizer routing) and vision.py (row cleaning).
 FEE_INVOICE_CODES = frozenset({"KTC", "GHL", "PAYPAL", "SIAMPAY"})
 
 
@@ -30,11 +27,9 @@ def credit_suggest_group(bank_code: str | None) -> str:
     return "gateway" if (bank_code or "").upper() in FEE_INVOICE_CODES else "bank"
 
 
-# (code, thai keywords, english keywords) — ordered specific-before-generic:
-# processors/issuers before the generic กรุง* substrings (which would otherwise
-# shadow KTC/BAY), and before กรุงเทพ specifically (just "Bangkok" — appears in
-# every Bangkok-address footer, including the processors' own). Single source
-# of truth for the issuer-name tier (1) and the raw-text tier (3) below.
+# (code, thai keywords, english keywords), specific before generic: processors/issuers
+# before the generic กรุง* substrings (which would shadow KTC/BAY) and before กรุงเทพ
+# ("Bangkok" appears in every Bangkok-address footer, the processors' own included).
 _BANK_KEYWORDS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
     ("KTC", ("บัตรกรุงไทย",), ("KRUNGTHAI CARD",)),
     ("BAY", ("กรุงศรี",), ("KRUNGSRI", "BANK OF AYUDHYA")),
@@ -46,8 +41,8 @@ _BANK_KEYWORDS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
     ("BBL", ("กรุงเทพ",), ()),
 ]
 
-# Every code this module can return — also the whitelist for the model's own answer,
-# which is untrusted text until it matches one of these exactly.
+# Every code this module can return, and the whitelist for the model's own answer, which
+# is untrusted until it matches exactly.
 BANK_CODES: frozenset[str] = frozenset(code for code, _, _ in _BANK_KEYWORDS)
 
 
@@ -75,18 +70,16 @@ def detect_bank_code(
     doc_name: str | None = None,
 ) -> str | None:
     """Return a bank code ('BBL', 'KBANK', 'KTC', …) from extracted fields, or None."""
-    # 0. What the model said it matched. Already validated to a known code by the
-    # schema, re-checked here because this function is called with raw dicts too.
+    # 0. The model's answer; re-checked because this is also called with raw dicts.
     if model_bank_code in BANK_CODES:
         return model_bank_code
 
-    # 1a. Issuer name fields — full keyword chain.
     for name in (bank_company_name, bank_name):
         if name and (code := _match_issuer(name)):
             return code
 
-    # 1b. Merchant company name — legacy bank keywords ONLY. Merchant names like
-    # "บริษัท กรุงศรี ฟู้ดส์" must not flip detection to a new issuer.
+    # 1b. Merchant company name: legacy bank keywords ONLY, so a merchant such as
+    # "บริษัท กรุงศรี ฟู้ดส์" cannot flip detection to a new issuer.
     if company_name:
         if "กรุงเทพ" in company_name:
             return "BBL"
@@ -97,8 +90,7 @@ def detect_bank_code(
 
     doc = (doc_name or "").upper()
 
-    # 2. Document-name keyword fallbacks — same specific-first chain as the
-    # other tiers, then English legacy names and SCB document-title keywords.
+    # 2. Document-name fallbacks: the same chain, then English legacy names and SCB title keywords.
     if doc:
         if code := _match(doc, doc):
             return code
@@ -111,8 +103,4 @@ def detect_bank_code(
         if "ใบนำฝาก" in doc or "ใบสรุปยอดขายบัตรเครดิต" in doc:
             return "SCB"
 
-    # There was a `raw_text` tier here until 2026-09-03. It never fired: no prompt has
-    # ever asked the model to return `raw_text`, so it was always "". Two diagnoses
-    # blamed it for a wrong bank before anyone checked — deleted rather than fixed,
-    # since tier 0 now asks the reader directly.
     return None

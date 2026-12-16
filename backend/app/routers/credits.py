@@ -45,17 +45,16 @@ from app.utils.image_processing import resize_if_needed
 from app.utils.pagination import paginate
 from app.utils.tax import vat_on_top
 
-# Slips only need to be legible (read the digits) — not archival quality. Downscale +
-# JPEG re-encode before storing to keep the bucket small. Aggressive vs. the OCR path
-# (2200/92) since no LLM reads these — a human just eyeballs the transfer amount.
+# Slips only need to be legible to a human; downscale + JPEG re-encode keeps the bucket
+# small (more aggressive than the OCR path's 2200/92, since no LLM reads these).
 _SLIP_MAX_DIMENSION = 1600
 _SLIP_JPEG_QUALITY = 70
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/credits", tags=["Credits"])
 
-# Orders still "open" and blocking a new purchase / acceptable for slip-upload
-# or self-serve cancel. Mirrors the partial unique index in the DB.
+# Orders still open: they block a new purchase and accept a slip or a self-serve cancel.
+# Mirrors the partial unique index uq_credit_orders_one_open_per_tenant.
 _OPEN_STATUSES = (CreditOrderStatus.IN_PROGRESS, CreditOrderStatus.ON_HOLD)
 
 
@@ -108,7 +107,6 @@ async def create_order(
     Create a pending top-up order. Returns the PromptPay QR payload and a proforma invoice.
     Credits are NOT granted here — an admin approves the slip to fulfill.
     """
-    # Block if tenant already has any open order (in_progress or on_hold)
     has_open = (
         await db.execute(
             select(CreditOrder.id)
@@ -132,18 +130,17 @@ async def create_order(
     if pack is None or not pack.is_active:
         raise HTTPException(status_code=404, detail="Credit pack not found")
 
-    # No purchase guard: a smaller tier and annual→monthly are the buyer's call. What
-    # they cost is disclosed at slip upload instead — an order on its own is free to
-    # cancel, so that is the first step money actually turns on.
-    # ponytail: no proration credit — provider wants full price on every purchase.
-    # credit_service.proration_credit() stays for an easy re-enable if that changes.
+    # No purchase guard: a smaller tier and annual to monthly are the buyer's call; the
+    # cost is disclosed at slip upload, where money first turns on.
+    # ponytail: no proration credit, the provider wants full price on every purchase;
+    # services/shared/credits.py proration_credit() stays for an easy re-enable.
 
     # Annual = 12 months at a 10% discount; subscriptions only (top-ups never expire).
     is_annual = body.billing_period == "annual" and pack.kind == "subscription"
     billing_period = "annual" if is_annual else "monthly"
     net = annual_price(str(pack.price_thb)) if is_annual else Decimal(str(pack.price_thb))
-    # Same rate the proforma is issued at, so amount_thb (what the buyer transfers)
-    # and billing_documents.total (what post_ar sends to Carmen) stay equal.
+    # Same rate the proforma uses, so amount_thb and billing_documents.total (sent to
+    # Carmen by post_ar) stay equal.
     _sub, _vat, gross = vat_on_top(net, await bds.get_vat_rate(db))
     order = CreditOrder(
         tenant_id=session.tenant_id,
@@ -157,10 +154,9 @@ async def create_order(
     )
     try:
         db.add(order)
-        await db.flush()  # get order.id before issuing the document
+        await db.flush()  # order.id is needed to issue the document
     except IntegrityError:
-        # Lost a race against a concurrent create — the per-tenant open-order
-        # unique index caught it. Same outcome as the pre-check above.
+        # Lost a race to a concurrent create; the open-order unique index caught it.
         await db.rollback()
         raise HTTPException(
             status_code=409,
@@ -251,13 +247,9 @@ async def upload_slip(
             detail=f"Cannot upload slip for an order in status '{order.status}'",
         )
 
-    # Validate file type and size (reuse existing file_service logic)
-    # validate_and_read returns (bytes, filename); content_type comes from the upload header
-    # ponytail: storage upload then DB update isn't one atomic step — if the commit
-    # below fails after a successful upload, the slip is orphaned in FileService.
-    # FileService mints a new fileId per upload (no delete endpoint), so a re-upload
-    # also leaks the prior file. Not lost data (the pointer tracks the newest); the
-    # orphans are small and rare, accepted — no cleanup job.
+    # ponytail: the storage upload and the DB update are not atomic: a failed commit
+    # orphans the slip, and FileService (no delete endpoint, new fileId per upload) leaks
+    # the prior file on a re-upload. Orphans are small and rare; no cleanup job.
     data, _ = await FileService.validate_and_read(file)
     content_type = file.content_type or "application/octet-stream"
 
@@ -265,9 +257,7 @@ async def upload_slip(
     if content_type not in allowed:
         raise HTTPException(status_code=422, detail=f"Unsupported file type: {content_type}")
 
-    # Compress images before storing (PDFs pass through untouched). Fall back to the
-    # original bytes if re-encoding fails — a smaller slip is nice-to-have, never worth
-    # dropping the upload over.
+    # PDFs pass through; if re-encoding fails keep the original bytes.
     if content_type in ("image/jpeg", "image/png"):
         try:
             data, content_type = resize_if_needed(
@@ -276,9 +266,8 @@ async def upload_slip(
         except Exception:
             logger.warning("slip compression failed for order %s; storing original", order_id)
 
-    # Store under the order's creation month (yyyymm), on the same UTC basis as the
-    # proforma running number (PF-YYYYMM-NNNN) so slips file alongside their proforma.
-    # Upload can happen a later month than creation, so use created_at, not now().
+    # File under the order's creation month (yyyymm, UTC, as the proforma number
+    # PF-YYYYMM-NNNN), not now(): the upload can fall in a later month.
     path = (order.created_at or datetime.now(UTC)).astimezone(UTC).strftime("%Y%m")
 
     try:
@@ -291,12 +280,9 @@ async def upload_slip(
     except StorageError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
-    # Re-read the row under FOR UPDATE and re-check status before mutating. The
-    # upload above is a slow network call during which an admin approve/reject
-    # can flip the order to a decided state; without this lock+re-check the write
-    # below would silently revert a PAID order to IN_PROGRESS, making it decidable
-    # again and letting credits be granted twice. (cancel_order locks for the same
-    # reason.) The lock is taken only after the upload, so it is held briefly.
+    # Re-read FOR UPDATE and re-check status: an admin may decide the order during the
+    # slow upload, and without this the write below would revert a PAID order to
+    # IN_PROGRESS and let credits be granted twice (cancel_order locks for the same reason).
     await db.refresh(order, with_for_update=True)
     if order.status not in _OPEN_STATUSES:
         raise HTTPException(
@@ -306,8 +292,7 @@ async def upload_slip(
 
     order.slip_object_key = key  # type: ignore[assignment]
     order.slip_uploaded_at = datetime.now(UTC)  # type: ignore[assignment]
-    # A slip arriving on a held order means the buyer engaged — put it back in
-    # the normal review queue instead of the "needs contact" bucket.
+    # A slip on a held order means the buyer engaged: back to the normal review queue.
     order.status = CreditOrderStatus.IN_PROGRESS  # type: ignore[assignment]
     await db.commit()
 
@@ -321,8 +306,8 @@ async def cancel_order(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Discard a pending or awaiting-review order. Uses FOR UPDATE to prevent
-    race conditions with admin approve/reject.
+    Discard a pending or awaiting-review order. FOR UPDATE guards against a concurrent
+    admin approve/reject.
     """
     order = (
         await db.execute(
@@ -365,9 +350,8 @@ async def list_orders(
 ):
     """List this tenant's credit orders, newest first.
 
-    `open_only` is a boolean rather than a free `status` filter because the only split
-    the UI makes is open-vs-settled, and `_OPEN_STATUSES` is defined here. Exposing raw
-    statuses would make the frontend re-declare that set and drift from it.
+    `open_only` is a boolean, not a `status` filter, so the frontend does not re-declare
+    `_OPEN_STATUSES` and drift from it.
     """
     stmt = select(CreditOrder).where(
         CreditOrder.tenant_id == session.tenant_id,
@@ -414,7 +398,6 @@ async def list_order_documents(
     db: AsyncSession = Depends(get_db),
 ):
     """Return all billing documents (proforma + tax invoice) for an order."""
-    # Verify ownership
     order = (
         await db.execute(
             select(CreditOrder).where(
