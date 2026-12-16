@@ -264,12 +264,12 @@ async def suggest_fixed_fields(
             "Input Tax": (tax_filtered or balance_acc or [{}])[0].get("code"),
             "Bank Account": (bank_filtered or balance_acc or [{}])[0].get("code"),
         }
-        for field in FIXED_TYPES:
-            entry = suggestions.get(field) or {}
-            if not entry.get("acc") and fallback_acc[field] in valid_acc:
+        for fixed_type in FIXED_TYPES:
+            entry = suggestions.get(fixed_type) or {}
+            if not entry.get("acc") and fallback_acc[fixed_type] in valid_acc:
                 dept = "GEN" if "GEN" in valid_dept else entry.get("dept")
-                if _pair_ok(dept, fallback_acc[field], dept_allowed):
-                    suggestions[field] = {"acc": fallback_acc[field], "dept": dept}
+                if _pair_ok(dept, fallback_acc[fixed_type], dept_allowed):
+                    suggestions[fixed_type] = {"acc": fallback_acc[fixed_type], "dept": dept}
 
         logger.info(f"[{TOOL_FIXED}] completed — {len(suggestions)} fields suggested")
         return ToolResult(
