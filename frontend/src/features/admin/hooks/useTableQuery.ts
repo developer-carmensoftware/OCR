@@ -6,10 +6,8 @@ import { readRowsPerPage, writeRowsPerPage } from '@/shared/hooks/useRowsPerPage
  * Filters, sort, and page for one admin table — held in the URL rather than in
  * component state.
  *
- * Every admin page used to keep its filters in `useState`, so leaving the page and
- * coming back reset them, and there was no way to hand a colleague the view you were
- * looking at. `AdminLayout` already routes on `hash.split('?')[0]`, so a query string
- * after the hash was free.
+ * So a view survives navigation and can be pasted to a colleague. `AdminLayout` routes
+ * on `hash.split('?')[0]`, so a query string after the hash does not disturb routing.
  *
  * Values equal to their default are omitted from the URL — an untouched page keeps a
  * clean `#/admin/llm-logs`.
@@ -128,9 +126,7 @@ export function useTableQuery<E extends Extra>(opts: {
     [state, defaults]
   )
 
-  // Hoisted and stable. Inlined into the object below it would be a new function every
-  // render, and DataTable's "report my measured page size" effect depends on its
-  // identity — it would re-run on every render instead of when the measurement moves.
+  // Hoisted so `onChange` keeps one identity across renders.
   const onServerChange = useCallback<ServerTable['onChange']>(
     // The table only ever patches sort/dir/offset/limit — a strict subset of the state
     // — but TS can't see that through the generic filter type.

@@ -32,8 +32,8 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       .then(setAdmin)
       // Deliberately not clearing the token here. A 401 already does, through the
       // `admin:unauthorized` event below (adminFetch dispatches it); anything else — a
-      // 429 from reloading fast, a 5xx, the network — says nothing about the token, and
-      // clearing it logged the admin out on the next reload for no reason.
+      // 429 from reloading fast, a 5xx, the network — says nothing about the token, so
+      // clearing it would log the admin out for no reason.
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [])

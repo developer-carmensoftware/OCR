@@ -30,7 +30,7 @@ interface Props {
  * so the same component sits in the bell dropdown, under a full-width order list, and
  * under every admin table without a variant.
  *
- * ponytail: a native `<select>` and two arrows. No page-number buttons — numbered pages
+ * ponytail: an `InlineSelect` and two arrows. No page-number buttons — numbered pages
  * need ellipsis logic the moment there are more than a handful, and a range says the
  * same thing in one line at any total.
  */

@@ -3,15 +3,13 @@ import { useEffect } from 'react'
 /**
  * Locks background scrolling while `active`, counted across every caller.
  *
- * Four dialogs each used to save `document.body.style.overflow`, set it to `hidden`,
- * and put the saved value back on cleanup. That pattern is not composable: whenever
- * two of them overlapped, the inner one saved `'hidden'` and restored `'hidden'` —
- * and if it unmounted *after* the outer one (which React does for a whole deleted
- * subtree: parent cleanup first, then child), the page was left unscrollable with
- * nothing on screen to explain it. Only a reload cleared it.
+ * Saving and restoring `document.body.style.overflow` per dialog is not composable:
+ * when two overlap, the inner one saves `'hidden'` and restores `'hidden'`, and if it
+ * unmounts after the outer one (React runs parent cleanup first for a deleted subtree)
+ * the page stays unscrollable until a reload.
  *
  * A counter cannot get that wrong. The first lock remembers the page's own overflow,
- * the last one out restores it, and the order they arrive and leave in stops mattering.
+ * the last one out restores it, and arrival order stops mattering.
  *
  * Global, not per-hook, on purpose — the thing being locked is global.
  */

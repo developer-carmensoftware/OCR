@@ -1,5 +1,4 @@
 export const en = {
-  // — Admin maintenance page —
   'admin.maintenance.title': 'Maintenance Mode',
   'admin.maintenance.globalTitle': 'System-wide maintenance',
   'admin.maintenance.globalHint': 'Blocks all users. Admins and health checks stay reachable.',
@@ -17,7 +16,6 @@ export const en = {
   'admin.maintenance.bringOnlineFor': 'Bring {tenant} back online',
   'admin.maintenance.saved': 'Maintenance setting saved',
   'admin.maintenance.saveError': 'Failed to save: {error}',
-  // — Admin: scheduled window —
   'admin.maintenance.scheduleTitle': 'Scheduled window',
   'admin.maintenance.scheduleHint':
     'System goes offline automatically at start and reopens at end (times in ICT).',
@@ -42,7 +40,6 @@ export const en = {
 } as const
 
 export const th: Record<keyof typeof en, string> = {
-  // — Admin maintenance page —
   'admin.maintenance.title': 'โหมดปิดปรับปรุง',
   'admin.maintenance.globalTitle': 'ปิดปรับปรุงทั้งระบบ',
   'admin.maintenance.globalHint': 'บล็อกผู้ใช้ทุกคน แต่ผู้ดูแลและ health check ยังเข้าได้',
@@ -60,7 +57,6 @@ export const th: Record<keyof typeof en, string> = {
   'admin.maintenance.bringOnlineFor': 'เปิดใช้งาน {tenant} คืน',
   'admin.maintenance.saved': 'บันทึกการตั้งค่าแล้ว',
   'admin.maintenance.saveError': 'บันทึกไม่สำเร็จ: {error}',
-  // — Admin: scheduled window —
   'admin.maintenance.scheduleTitle': 'ตั้งเวลาปิดปรับปรุง',
   'admin.maintenance.scheduleHint':
     'ระบบจะปิดอัตโนมัติเมื่อถึงเวลาเริ่ม และเปิดคืนเมื่อถึงเวลาสิ้นสุด (เวลาไทย ICT)',

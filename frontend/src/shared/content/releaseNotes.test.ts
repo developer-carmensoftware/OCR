@@ -77,7 +77,6 @@ describe('release notes', () => {
     expect(RELEASE_NOTES[0]?.version).toBe(__APP_VERSION__)
   })
 
-  // ---- Language guards ---------------------------------------------------------
   // The note is read by a Thai accounting clerk and an English reader, so a number
   // or a product name that exists in only one language is a wrong fact, not a
   // style issue. These are cheap, mechanical checks; they do not replace reading it.

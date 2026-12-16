@@ -3,8 +3,8 @@
  *
  * `AuthContext.login()` is the only place that detects a tenant switch, and the branch
  * that clears the previous BU's residue (`AuthContext.tsx`, the `ocr_last_tenant`
- * comparison) had no test at all. On a shared accounting workstation this is the whole
- * defence: without it BU-B opens the app and finds BU-A's GL mapping already filled in.
+ * comparison). On a shared accounting workstation this is the whole defence: without it
+ * BU-B opens the app and finds BU-A's GL mapping already filled in.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'

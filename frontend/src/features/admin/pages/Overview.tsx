@@ -22,10 +22,7 @@ function fmtNum(v: number) {
 export default function Overview() {
   const { t } = useT()
   const [tenantId, setTenantId] = useState('')
-  // One range for the whole screen. The KPI cards used to call /usage-summary/totals
-  // with no dates at all — month-to-date — while the charts below them passed the last
-  // 30 days, so on the 2nd of the month the cards described one day and the charts a
-  // month, with nothing on screen saying which was which.
+  // One range for the whole screen, so the KPI cards and the charts describe the same days.
   const [period, setPeriod] = useState(() => lastDays(30))
   const [totals, setTotals] = useState<Record<string, number>>({})
   const [trend, setTrend] = useState<Record<string, unknown>[]>([])
@@ -75,9 +72,8 @@ export default function Overview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, granularity, tenantId])
 
-  // errors counts FAILED ocr_tasks, so the denominator must be documents. It used to be
-  // llm_calls, which is extract + GL-suggestion calls: the suggestions inflated the
-  // denominator and quietly understated the real failure rate.
+  // errors counts FAILED ocr_tasks, so the denominator must be documents, not llm_calls
+  // (extract + GL-suggestion calls), which would understate the failure rate.
   const errorRate =
     totals.documents > 0 ? ((totals.errors / totals.documents) * 100).toFixed(1) + '%' : '—'
 
