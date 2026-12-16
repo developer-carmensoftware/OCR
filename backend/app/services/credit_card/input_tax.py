@@ -1,5 +1,5 @@
 """Credit-card input-tax (ACTX) builder — server-side twin of
-frontend/src/components/credit-card/InputTaxReconciliation.tsx.
+frontend/src/features/credit-card/components/InputTaxReconciliation.tsx.
 
 A statement produces two Carmen documents, not one: the GLJV, then an input-tax
 record claiming the VAT the bank charged. The wizard does the second on step 4
@@ -9,10 +9,9 @@ lives here.
 Kept deliberately in step with InputTaxReconciliation.tsx. `test_cc_input_tax.py`
 pins the arithmetic and the date/prefix derivation.
 
-`file_input_tax_for_card` is the third caller: a posted JV whose record never followed —
-the wizard's step 4 died or was skipped, an email reviewer unticked the box, or the filing
-was refused — filed afterwards from the activity table out of the two sums stamped on the
-card with the JV (CA-111). `mark_input_tax_keyed` is the other way to settle it.
+`file_input_tax_for_card` is the third caller: a posted JV whose record never followed is
+filed afterwards from the activity table out of the two sums stamped on the card with the JV
+(CA-111). `mark_input_tax_keyed` is the other way to settle it.
 """
 
 from __future__ import annotations
@@ -41,17 +40,15 @@ logger = logging.getLogger(__name__)
 # declared rate is the document's, within a hair.
 _RATE_TOLERANCE = 0.01
 
-# A tax invoice that states no branch was issued by the head office, and the Revenue
-# Department's code for that is "00000" — so this is the printed convention, not a guess
-# standing in for a fact nobody read. Which is why branch is not a refusal the way the
-# vendor's name and tax ID are: those have no correct default, and this one does.
+# A tax invoice that states no branch was issued by the head office, coded "00000" by the
+# Revenue Department. Branch is therefore not a refusal like the vendor's name and tax ID,
+# which have no correct default.
 _HEAD_OFFICE = "00000"
 
 # Input tax not claimed in the month the tax invoice names may be claimed in a later month,
 # up to six after it (Revenue Code s.82/3) — the window a late filing can choose from.
 _CLAIM_MONTHS = 6
-# The month a claim is filed in is Thailand's. Same value as `activity.ICT`, copied rather
-# than imported: activity.py imports this module.
+# Same value as `activity.ICT`, copied: activity.py imports this module.
 _ICT = timezone(timedelta(hours=7))
 
 
@@ -61,21 +58,17 @@ def _now() -> datetime:
 
 
 def _clean(value: Any) -> str:
-    """A trimmed string, or `''` — the only two things worth testing for.
-
-    Every identity field on this record reaches Carmen verbatim, and Carmen treats a field
-    of spaces as the empty field it rejects the record for. Whitespace is therefore absence,
-    both for the refusals below and for the values that get posted.
-    """
+    """A trimmed string, or `''`: Carmen treats a field of spaces as the empty field it
+    rejects the record for, so whitespace is absence for both the refusals and the posted
+    values."""
     return str(value).strip() if value is not None else ""
 
 
 def _profiles(raw: Any) -> list[dict]:
     """Carmen's tax-profile list → [{code, desc, rate}].
 
-    Same normalisation as `fetchTaxProfiles` in frontend/src/lib/api/carmen.ts,
-    including dropping inactive profiles — filing against a retired one is the kind
-    of thing nobody notices until the VAT return.
+    Same normalisation as `fetchTaxProfiles` in frontend/src/shared/api/carmen.ts, including
+    dropping inactive profiles.
     """
     rows = raw.get("Data") if isinstance(raw, dict) else raw
     out = []
@@ -157,25 +150,19 @@ def build_input_tax_payload(
 ) -> tuple[dict | None, str | None]:
     """(payload, reason it was skipped) — exactly one of the two is ever set.
 
-    A partial record is never returned. A wrong tax period files the claim in the
-    wrong month and a guessed rate misstates it; both are things someone has to go
-    and correct in Carmen, which is worse than the record that was never created.
+    A partial record is never returned: a wrong period or a guessed rate has to be corrected
+    in Carmen, which is worse than no record.
 
-    The reason is returned rather than only logged because a skip that nobody sees
-    is a VAT claim quietly lost — the caller puts it on the ledger. `None, None`
-    means there was genuinely nothing to claim, which needs no announcement.
+    The reason is returned, not only logged, so the caller puts it on the ledger: a skip
+    nobody sees is a VAT claim quietly lost. `None, None` means nothing to claim.
 
-    The reason opens "Input tax not recorded" because it goes on screen unedited, in the
-    same cell as `_post_input_tax`'s own failure note — see that docstring for why the two
-    share one prefix rather than each inventing its own.
+    The reason opens "Input tax not recorded" because it goes on screen unedited beside
+    `_post_input_tax`'s own failure note (see that docstring for the shared prefix).
 
-    The last three arguments are the review screen's corrections, and they are what
-    turns two of those skips into a record: a bank with no registered identity and a
-    document at a rate no profile declares are both dead ends for the machine and one
-    field for a human. Deliberately narrow — the amounts still come from `details`, the
-    period still comes from the document date, and a named profile's rate and wording are
-    still read back from Carmen's own list. A browser may say *which* profile; it may
-    never define one.
+    `vendor_name`, `tax_id` and `profile_code` are the review screen's corrections, turning
+    a bank with no registered identity or a rate no profile declares into a record. Amounts
+    still come from `details`, the period from the document date, and a named profile's rate
+    and wording from Carmen's own list: a browser may say *which* profile, never define one.
 
     `period` (YYYY, MM) is the one exception to "the period is the document's": a claim
     filed late (`file_input_tax_for_card`) may land in a later month of the claim window.
@@ -185,23 +172,17 @@ def build_input_tax_payload(
     if tax <= 0 or net <= 0:
         return None, None  # no VAT on this document — nothing was lost
 
-    # The month the claim is filed in is the document's own, and deliberately not a field:
-    # it is a fact about the statement, and the document date two fields up is where a
-    # misread one is corrected. Filing late is the exception, and the caller checks it.
+    # The month is the document's own, not a field: a misread one is corrected at the
+    # document date. Filing late is the exception, and the caller checks it.
     parts = _iso_parts(doc_date)
     if parts is None:
         return None, f"Input tax not recorded: document date {doc_date!r} has no readable day"
     doc_year = parts[0]
     year, month = period or parts
 
-    # Both halves of the vendor's identity, and both are refusals. Carmen accepts a record
-    # with `TaxId: ""` and rejects it silently afterwards, which is the failure mode this
-    # module exists to avoid — see the incident note in InputTaxReconciliation.tsx, whose
-    # Submit button has blocked on the same pair since. `""` here was the one field left
-    # that could still reach Carmen empty.
-    # Stripped before it is tested, or a typed space passes the guard and reaches Carmen as
-    # the empty field the guard exists to stop. The review screen's own check trims for the
-    # same reason; this is the one both paths cross.
+    # Both halves of the vendor's identity are refusals: Carmen accepts a record with
+    # `TaxId: ""` and rejects it silently afterwards (see the note in
+    # InputTaxReconciliation.tsx). Stripped before testing, or a typed space passes the guard.
     legal_name = _clean(vendor_name) or _clean(
         getattr(bank, "legal_name", None) if bank is not None else None
     )
@@ -211,11 +192,9 @@ def build_input_tax_payload(
         what = "name" if not legal_name else "tax ID"
         return None, f"Input tax not recorded: bank {code} has no registered {what} on file"
 
-    # The profile's canonical rate is what we post, but the document's own VAT amount
-    # is what we claim: a slightly-off extracted figure must not silently become
-    # "7% of net" in the books. Unmatched rate ⇒ the document is not standard-rated,
-    # so there is no profile to file it under — unless a reviewer names one, which is
-    # the answer to exactly that question.
+    # The profile's rate is posted, but the document's own VAT amount is claimed: a slightly
+    # off extracted figure must not silently become "7% of net". An unmatched rate means no
+    # profile to file under, unless a reviewer names one.
     ratio = round(tax / net * 100, 2)
     profiles = _profiles(tax_profiles_raw)
     if profile_code:
@@ -226,9 +205,8 @@ def build_input_tax_payload(
         profile = resolve_tax_profile(ratio, profiles)
         if profile is None:
             return None, f"Input tax not recorded: no active tax profile at {ratio:.2f}%"
-    # Carmen lists a profile without a declared rate now and then. Resolution by rate can
-    # never return one; a named one can, and the document's own ratio is the only honest
-    # figure left to post.
+    # Carmen sometimes lists a profile with no rate; a named one can be such, and the
+    # document's ratio is the only honest figure left.
     rate = profile["rate"] if profile["rate"] is not None else ratio
 
     last_day = calendar.monthrange(int(year), int(month))[1]
@@ -241,8 +219,7 @@ def build_input_tax_payload(
         "ToDate": f"{year}-{month}-{last_day:02d}",
         "InvhTInvNo": doc_no or "",
         "InvhTInvDt": f"{doc_year}-{mon.zfill(2)}-{day.zfill(2)}T00:00:00.000Z",
-        # The JV's own rendering, so the two records from one statement read the same —
-        # this used to append the date itself and post any `{Tag}` raw.
+        # The JV's own rendering, so the two records from one statement read the same.
         "InvhDesc": render_description(
             description, doc_date=doc_date, doc_no=doc_no, bank_name=getattr(bank, "code", None)
         ),
@@ -268,9 +245,8 @@ def build_input_tax_payload(
 def owes_input_tax(card: Any) -> bool:
     """A posted JV that carried VAT and whose input-tax record never followed.
 
-    The queue's "input tax not recorded" note and the wizard's restore prompt both ask
-    this, so it is said once. A card posted before `tax_amt` was stamped owes nothing we
-    can name.
+    The queue's "input tax not recorded" note and the wizard's restore prompt both ask this.
+    A card posted before `tax_amt` was stamped owes nothing we can name.
     """
     return bool(
         card.submitted_at is not None and (card.tax_amt or 0) > 0 and card.input_tax_at is None
@@ -280,9 +256,8 @@ def owes_input_tax(card: Any) -> bool:
 async def _live_card(
     db: AsyncSession, tenant_id: uuid.UUID, card_id: uuid.UUID, *, lock: bool = False
 ) -> Any:
-    """This BU's card unless deleted, else `NotFoundError`. One rule for which card a BU may
-    act on, shared by the GET that answers "owed" and the POST that files it, so the two can
-    never disagree. `lock` holds it FOR UPDATE until the session closes."""
+    """This BU's card unless deleted, else `NotFoundError`; shared by the GET that answers
+    "owed" and the POST that files it. `lock` holds it FOR UPDATE until the session closes."""
     stmt = select(CreditCard).where(
         CreditCard.id == card_id,
         CreditCard.tenant_id == tenant_id,
@@ -303,7 +278,6 @@ def _assert_owed(card: Any) -> None:
     if card.input_tax_at is not None:
         raise ConflictError("The input tax for this document has already been recorded")
     if card.tax_amt is None:
-        # Posted before the sums were stored — there is nothing to build the record from.
         raise ConflictError("This document predates input-tax tracking; key it in Carmen")
 
 
@@ -312,9 +286,8 @@ async def _resolve(
 ) -> None:
     """Stamp the card resolved and commit.
 
-    Also clears the note on the posted email row this card came from, if any: on a posted
-    row `error_message` only ever holds "Input tax not recorded …", and leaving it would keep
-    saying so beside a record that is now there. No-op for a manual scan, which has no row.
+    Also clears the note on the posted email row this card came from: on a posted row
+    `error_message` only ever holds "Input tax not recorded …". No-op for a manual scan.
     """
     card.input_tax_at = datetime.now(UTC)
     card.input_tax_by = user_id
@@ -346,11 +319,10 @@ async def file_input_tax_for_card(
     The card is locked FOR UPDATE through the Carmen call, as `proxy_gljv` does, so two
     presses serialize and the second is refused rather than filing twice.
 
-    The amounts come from the card, never from a browser: the two sums were stamped with the
-    JV. `overrides` (`LateInputTaxIn`) carries what the late dialog lets a person correct —
-    vendor, tax ID, profile, branch, the same as the approve panel — and the period, which
-    must be one `claim_periods` still offers. A reason `build_input_tax_payload` refuses on
-    is raised as it stands — it opens "Input tax not recorded" and names what is missing.
+    The amounts come from the card, never from a browser. `overrides` (`LateInputTaxIn`)
+    carries the late dialog's corrections (vendor, tax ID, profile, branch) and the period,
+    which must be one `claim_periods` still offers. A refusal from `build_input_tax_payload`
+    is raised as it stands.
     """
     card = await _live_card(db, tenant_id, card_id, lock=True)
     _assert_owed(card)
@@ -403,10 +375,9 @@ async def mark_input_tax_keyed(
 ) -> None:
     """Record that somebody keyed this card's input tax into Carmen by hand.
 
-    No Carmen call, because there is nothing to ask: Carmen has no search on its input-tax
-    register, so this is a person's word, kept as `input_tax_keyed` beside who said it. No
-    claim-window check either — keying it by hand is exactly what is left once the window
-    has closed.
+    No Carmen call: Carmen has no search on its input-tax register, so this is a person's
+    word, kept as `input_tax_keyed`. No claim-window check: keying by hand is what is left
+    once the window has closed.
     """
     card = await _live_card(db, tenant_id, card_id, lock=True)
     _assert_owed(card)
@@ -417,12 +388,11 @@ async def input_tax_preview(db: AsyncSession, tenant_id: uuid.UUID, card_id: uui
     """Whether this BU's live card still owes its input-tax record, and — when it does — what
     the late-filing dialog shows (`InputTaxOwedOut`).
 
-    `{"owed": False}` on its own otherwise, without the lookups below: the wizard's
-    draft-restore check calls this too and needs only that. `NotFoundError` when the card is
-    another BU's or deleted, which for that check means the same as "nothing owed".
+    `{"owed": False}` alone otherwise: the wizard's draft-restore check needs only that.
+    `NotFoundError` when the card is another BU's or deleted.
 
-    The vendor is the bank's registry entry, the one `file_input_tax_for_card` posts when
-    nobody overrides it — so what the dialog shows is what would post.
+    The vendor is the bank's registry entry, which `file_input_tax_for_card` posts when
+    nobody overrides it.
     """
     card = await _live_card(db, tenant_id, card_id)
     if not owes_input_tax(card):
