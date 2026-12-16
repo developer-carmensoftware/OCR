@@ -406,6 +406,25 @@ describe('where a row came from', () => {
     expect(headers).toEqual(['Status', 'Document', 'Detail', 'Received', 'JV no.', 'Actions'])
   })
 
+  it('translates every column header in Thai (CA-126 TC-13)', async () => {
+    localStorage.setItem('lang', 'th')
+    try {
+      mount([doc()])
+      await screen.findByText('KTC')
+      const headers = screen.getAllByRole('columnheader').map(h => h.textContent)
+      expect(headers).toEqual([
+        'สถานะ',
+        'เอกสาร',
+        'รายละเอียด',
+        'วันที่รับ',
+        'JV no.',
+        'การดำเนินการ',
+      ])
+    } finally {
+      localStorage.removeItem('lang')
+    }
+  })
+
   it('puts the width classes on the header cells, which is what fixed layout measures', async () => {
     // The regression this exists for: `table-layout: fixed` reads column widths from the
     // first row only. While `.rq-c-*` lived solely on the body <td>s the widths in
