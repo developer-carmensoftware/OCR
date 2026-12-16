@@ -330,8 +330,8 @@ Gotchas before trusting a number:
   belongs to `AdminRouter`, which keeps the whole dashboard out of the main bundle.
   For the table itself, follow the pattern below.
 
-**The admin table pattern** (`features/admin/hooks/useTableQuery.ts` + `features/admin/hooks/useTableData.ts`
-+ `features/admin/components/DataTable.tsx`):
+**The admin table pattern** (`features/admin/hooks/useTableQuery.ts`, `features/admin/hooks/useTableData.ts`
+and `features/admin/components/DataTable.tsx`):
 
 - `useTableData(fetcher, deps, errorKey)` owns the fetch: `{ rows, total, loading, reload }`,
   the failure toast, and a monotonic request guard so a slow early response cannot repaint
@@ -461,9 +461,10 @@ Subsequent requests:
 of truth.** Below is only the annotated subset whose *values* carry a decision worth explaining.
 If a var isn't here, read `.env.example`; don't assume it doesn't exist.
 
-**These hard-fail prod boot if unset or left at a dev default** (see `app/config.py` validators):
-`ADMIN_JWT_SECRET`, `OCR_JWT_SECRET`, `SESSION_ENCRYPTION_KEY`, `ALLOWED_ORIGINS` (no wildcard),
-`ALLOWED_CARMEN_HOSTS`. `TRUST_PROXY` + `TRUSTED_PROXY_HOPS` must match the actual proxy depth, or
+**These hard-fail prod boot** (see `app/config.py`): `ADMIN_JWT_SECRET` empty or equal to
+`OCR_JWT_SECRET`, `OCR_JWT_SECRET` or `SESSION_ENCRYPTION_KEY` left at a dev default, and a wildcard
+`ALLOWED_ORIGIN_REGEX`. `ALLOWED_ORIGINS` left at localhost or containing `*`, and an empty
+`ALLOWED_CARMEN_HOSTS`, only log. `TRUST_PROXY` + `TRUSTED_PROXY_HOPS` must match the actual proxy depth, or
 client-IP logging and rate limiting read a spoofable header.
 
 ```env
