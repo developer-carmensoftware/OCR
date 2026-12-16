@@ -25,8 +25,9 @@ SKIPPED_DIRS = (
 )
 IMPORT_LINE = re.compile(r"^\s*(from|import)\s")
 # Decision logs record what was true when each decision was made, and QA reports cite
-# the code as it was on the day they were written, line numbers included.
-SKIPPED_FILES = re.compile(r"(^|/)06-decision-log\.md$|^docs/.+/qa/")
+# the code as it was on the day they were written, line numbers included. This script
+# names example files to explain itself.
+SKIPPED_FILES = re.compile(r"(^|/)06-decision-log\.md$|^docs/.+/qa/|^scripts/docs/check_refs\.py$")
 
 # Names that are patterns or placeholders, or files kept out of git on purpose.
 ALLOWED = {
