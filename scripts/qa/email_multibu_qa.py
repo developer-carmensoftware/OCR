@@ -1352,7 +1352,7 @@ async def phase_set_passwords(_args) -> None:
         else rows[0]["rules"]
     )
     # A rule's pdf_password_enc is produced with the same Fernet helper as the Carmen
-    # token (`_merge_rule`, email_settings_service.py:586) — no separate PDF-password path.
+    # token (`_merge_rule` in email_automation/ingest_settings.py) — no separate PDF-password path.
     from app.auth.session import encrypt_carmen_token
     from app.config import settings as app_settings
 
@@ -1382,7 +1382,7 @@ async def phase_toggle(args) -> None:
     elif args.action == "s4-enable":
         # Re-enable stamps enabled_at fresh — anything that arrived while off is meant to
         # become `ingest_paused`, never silently replayed as if it were new (§ the
-        # `enabled_at` comment in email_ingest_service.py`_process_message`).
+        # `enabled_at` comment in email_automation/ingest.py `_process_message`).
         await sql(
             "update email_ingest_settings set enabled=true, enabled_at=now()"
             " where tenant_id=$1::uuid",
@@ -2988,7 +2988,7 @@ async def phase_report(_args) -> None:
         "## Findings that are not about routing/isolation, found while running this",
         "",
         "- **(Medium) Settings writes silently drop unknown fields on a rule.** "
-        "`_merge_rule` (`email_settings_service.py`) rebuilds every rule from only the keys "
+        "`_merge_rule` (`email_automation/ingest_settings.py`) rebuilds every rule from only the keys "
         "`RuleIn` knows (`bank_code`, `bank_sender_email`, `filename_patterns`, `is_active`, "
         "`pdf_password_enc`). `carmencloud`'s real KBANK rule carried an extra "
         '`"doc_type": "ar_reconcile"` key that this run\'s `PUT /settings`-equivalent call '

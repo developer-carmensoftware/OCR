@@ -441,7 +441,7 @@ def fetch_pending(limit: int) -> tuple[list[dict[str, Any]], int]:
 
     `SMALLER` filters at the server, before `FETCH` pulls the whole message — including
     every attachment — into this process's memory. That is the byte-size cap the ingest
-    path never had: `MAX_FILE_SIZE_MB` is enforced in `file_service.py`, which only the
+    path never had: `MAX_FILE_SIZE_MB` is enforced in `services/shared/file.py`, which only the
     interactive upload path calls.
 
     `SINCE` is the other half of the hold-and-retry behaviour (`mark_done`): mail the

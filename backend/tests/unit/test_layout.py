@@ -1,11 +1,8 @@
 """Architecture guards, checked by parsing app/ with ast rather than importing it.
 
-Two of these rules are live today (nothing under app/services/ may import app/routers/).
-The other two describe the domain-package layout the refactor (see
-codebase-refactor-recursive-scroll.md) introduces from Phase 1 onward — until those
-packages exist, the checks simply find no matching files and pass. They are written now
-so the very first PR that creates app/services/shared/ or app/services/email_automation/
-is already covered, instead of the guard arriving after the first violation could.
+Nothing under app/services/ may import app/routers/, and the domain packages under
+app/services/ (`_DOMAINS`) keep the import directions checked below. A domain name with
+no directory contributes zero files, so a new package is covered from its first PR.
 """
 
 import ast
@@ -15,13 +12,11 @@ import pytest
 
 APP = Path(__file__).resolve().parents[2] / "app"
 
-# The domain packages the refactor plan settles on for app/services/. Not all of these
-# exist yet; a name with no matching directory contributes zero files to every check
-# below, which is exactly the "not enforced until it exists" behaviour this file wants.
+# The domain packages under app/services/.
 _DOMAINS = {"email_automation", "credit_card", "ap_invoice", "billing", "admin"}
 
-# Carmen/LLM calls email_automation must route through the module, not a bound name —
-# see "Patch ที่ค้างต้องพังเสียงดัง" in the refactor plan: a dry-run script (e.g.
+# Carmen/LLM calls email_automation must route through the module, not a bound name:
+# a dry-run script (e.g.
 # scripts/qa/email_multibu_qa.py) stubs Carmen by patching the source module's attribute
 # (`patch.object(carmen, "post_gljv", ...)` on `app.services.shared.carmen`), and a
 # `from ...carmen import post_gljv` binding inside the package would silently escape

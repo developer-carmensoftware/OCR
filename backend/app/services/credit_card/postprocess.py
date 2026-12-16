@@ -493,7 +493,7 @@ def _clean_transaction_labels(extracted: ExtractedCreditCardData) -> None:
     Two cuts, both conservative: the first non-empty line, and any date token in it.
     **Digits otherwise survive** — this BU really has both `04-4100-03 SiamPay …`
     and `04-4100-04 SiamPay …`, which are different accounts one character apart,
-    the same reason `_fold` in cc_jv.py leaves digits alone. A label that cleans
+    the same reason `_fold` in `credit_card/jv.py` leaves digits alone. A label that cleans
     away to nothing keeps what it had: a row with no name at all is worse than a
     noisy one.
     """

@@ -12,7 +12,7 @@ import type { ARPreview } from './arReconcile'
 import type { Page } from '@/shared/api/page'
 
 /** Why a parked document might be worth opening. Computed once at park time and stored,
- *  because neither survives a list query: see `_review_flags` in email_ingest_service.py. */
+ *  because neither survives a list query: see `_review_flags` in email_automation/ledger.py. */
 export type ReviewFlag =
   | 'unbalanced'
   | 'mapping_guessed'
@@ -23,7 +23,7 @@ export type ReviewFlag =
   // `foreign_tax_id` has nothing to check unless the CSV sidecar (ticket 04) supplied
   // one by merchant ID. Not a conflict — that is `tax_id_mismatch`, a terminal reason
   // code raised earlier and never reaching a flag — just an unattended post this
-  // document has not earned yet. See `_review_flags` in email_ingest_service.py.
+  // document has not earned yet. See `_review_flags` in email_automation/ledger.py.
   | 'tin_unverified'
 
 /** Which filter chip a row lives under — see `_chip_expr` in routers/credit_card_activity.py,

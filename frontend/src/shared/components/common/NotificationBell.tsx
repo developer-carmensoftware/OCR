@@ -60,7 +60,7 @@ function docLabel(p: Record<string, unknown>): string {
 }
 
 // `document_blocked`/`document_failed` collapse per reason since 2026-09-23 — see
-// `notify_collapsed` in email_ingest_service.py. A collapsed row carries `count` and no
+// `notify_collapsed` in services/shared/notification.py. A collapsed row carries `count` and no
 // `document_id`; a row from before that change (or `document_posted`, never collapsed)
 // still has one, and `isCollapsed` is what tells the two apart everywhere below.
 function isCollapsed(p: Record<string, unknown>): boolean {

@@ -242,7 +242,7 @@ class MonthlyUsageSummary(Base, TimestampMixin):
 
 class AnomalyAlert(Base, TimestampMixin):
     """
-    Anomaly detected by anomaly_service.py nightly.
+    Anomaly detected by `services/shared/anomaly.py` nightly.
     resolved_at = NULL means still open. Duplicate check: one open alert per (tenant, metric).
     """
 

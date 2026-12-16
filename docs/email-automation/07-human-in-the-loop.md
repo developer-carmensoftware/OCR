@@ -328,9 +328,8 @@ somewhere you go on purpose.
 ([`:138-140`](../../frontend/src/main.tsx#L138)), so this is four lines in the existing switch,
 not a router.
 
-**The wizard does not change.** The current body of
-[`CreditCardOCR.tsx`](../../frontend/src/pages/CreditCardOCR.tsx) — `StepWizard` plus the four
-step branches — moves to `features/credit-card/pages/ManualScan.tsx` unedited, and `useOcrWizard` is untouched. This
+**The wizard does not change.** The wizard's body, `StepWizard` plus the four
+step branches, moves to `features/credit-card/pages/ManualScan.tsx` unedited, and `useOcrWizard` is untouched. This
 makes the split *cheaper* to build than a single screen that shape-shifts: nothing has to merge.
 
 **The cost, stated plainly.** Every BU today has email ingestion off, so on day one the
@@ -784,7 +783,7 @@ chips instead of tabs, and an explicit action button only where there is an acti
 | 19 | **Decision #2 stands; decision #18 falls.** The page lists email documents **and** manual scans. | A `Source` column that says "Email" on every row is not a column. #18's reasoning — "a manual scan is already in Carmen" — is true and is exactly what the row now says, in the Source and JV columns, instead of being a reason to hide it. |
 | 20 | **Manual rows are `submitted_at IS NOT NULL` only.** | A draft someone abandoned mid-wizard is not a notification. They were sitting right there. |
 | 21 | **`credit_cards.jv_no` is a new column** (`20260831000000`), stamped in `proxy_gljv` from Carmen's `InternalMessage`. | Without it a Manual row cannot link into Carmen the way an Email row does. Nullable, no backfill — scans posted before the migration render `—`, because we genuinely do not know. |
-| 22 | **`GET /api/v1/credit-card/activity` is its own router**, not another route on `email_review.py`. | That file's contract is email documents; a manual scan in it would make its own docstring a lie. Approve / reject / detail / status are unchanged and stay there. |
+| 22 | **`GET /api/v1/credit-card/activity` is its own router**, not another route on `routers/email_automation/review.py`. | That file's contract is email documents; a manual scan in it would make its own docstring a lie. Approve / reject / detail / status are unchanged and stay there. |
 | 23 | **`DataTable` is still the wrong tool** — the note in §6 survives the reshape. | Rows are one line now, so the columnar objection is gone, but its URL-state and measured-page high-water-mark machinery still solve problems this list does not have. A plain `<table>` plus the existing `<Pager>` is smaller. |
 | 24 | **The `Function` column from the mockup is not built.** | At Credit-Card-only scope it is 1:1 with `Source` on every row ("Email → Credit Card Commission Tax", "Manual → JV Creation"). Add it the day AP invoice or bank e-Tax joins the table. |
 | 25 | **The Actions cell is keyed on `reason_code`, not on `status`.** | Status looks like the natural key and is the wrong one. `status = "skipped" if charged is None else "failed"` is a *billing* split — did we charge a credit before this failed — and says nothing about whether a person can act. Keying on it renders **zero buttons on all 154 rows** of the live dev database, because every customer-clearable cause (`no_rule_match` ×46, `sender_not_allowed` ×8, `wrong_pdf_password` ×5, `ingest_paused` ×2) is filed `skipped`, under the chip #24 above calls "mostly noise". That is the 2026-08-28 `sender_not_allowed` incident in UI form: the fix was one field away and nothing pointed at it. |
@@ -1569,8 +1568,8 @@ true of it.
 > merges on omit. #100's "second client" and #101's links to Carmen's screen do not.
 > `#/CreditCardOCR/email-settings` is the switch's only screen, and every fix button opens it in this tab.
 
-`auto_post` had two writers. The queue's own gear (`QueueSettings.tsx`, `.rq-settings`,
-`PUT /api/v1/email/settings/auto-post`) wrote only the switch, carefully. The Settings API
+`auto_post` had two writers. The queue's own gear (`.rq-settings` and
+`PUT /api/v1/email/settings/auto-post`, both since deleted) wrote only the switch, carefully. The Settings API
 Carmen calls wrote it as part of a **full replace** that defaults the field to `False` — so
 anyone saving settings without knowing about the field turned review back on.
 

@@ -110,7 +110,7 @@ describe('buildJvRows', () => {
 
 // Ticket D (2026-09-22): one description mechanism, not two. The fee-invoice path's
 // plain `base - docDate` concatenation and a settlement JV's template both go through
-// the same decision now — twin of cc_jv.py's render_description/build_gljv_payload
+// the same decision now — twin of credit_card/jv.py's render_description/build_gljv_payload
 // tests, so a change to one side without the other shows up here.
 describe('buildGljvPayload — Description', () => {
   // 2026-09-30: no auto ` - docDate` any more — the date is there only where a tag puts it.
