@@ -72,10 +72,7 @@ describe('purchase tutorial figures', () => {
     expect(container.querySelector('.slip-drop')).toBeNull()
   })
 
-  /**
-   * The tour used to type its prices and had drifted from the catalog (no Lite, no
-   * Micro). Every price line is now written from the catalog it is given.
-   */
+  /** Every price line is written from the catalog the tour is given, never typed in. */
   it('quotes every price from the catalog, not from its own copy', () => {
     const step = (spot: string) => PURCHASE_TUTORIAL.find(s => s.spot === spot)!
     const topup = step('topup-credits').en.body.join(' ')

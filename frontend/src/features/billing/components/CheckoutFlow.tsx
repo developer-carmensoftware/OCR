@@ -114,9 +114,8 @@ export default function CheckoutFlow({
       await c.submitSlip(file)
       toast.success(t('checkout.slipSubmittedToast'))
     } catch (e) {
-      // submitSlip re-throws after setting c.error; without this catch the failure was
-      // silent (SlipUpload swallows it) and the buyer saw the spinner stop with no
-      // feedback. Read the thrown error, not c.error — state is stale in this tick.
+      // submitSlip re-throws after setting c.error and SlipUpload swallows it, so this catch
+      // is what gives the buyer feedback. Read the thrown error, not c.error: stale in this tick.
       toast.error((e as Error).message || t('checkout.slipError'))
     }
   }

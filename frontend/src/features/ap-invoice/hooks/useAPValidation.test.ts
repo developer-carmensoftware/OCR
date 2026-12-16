@@ -162,7 +162,7 @@ describe('repairDocFigure', () => {
 
 // Mirrors useAPInvoice.adjustField: pin-based plugs (sub then tax) + syncLineTotals. Proves the
 // Grand "master reconcile" lands Σsub and Σtax on the document exactly and grand = sub + tax
-// follows — without the steps re-breaking each other (the old whack-a-mole).
+// follows — without the steps re-breaking each other.
 const header = (over: Partial<APInvoiceHeader>): APInvoiceHeader =>
   ({
     subTotal: '0',
@@ -244,8 +244,6 @@ describe('Grand master reconcile (pin-based, no re-break)', () => {
     expect(sum(out, 'lineTotal')).toBeCloseTo(219.5, 2)
   })
 })
-
-// ─── adjustField (proportional distribution) + sums ──────────────────────────
 
 function makeItem(overrides: Partial<APLineItem> = {}): APLineItem {
   return {

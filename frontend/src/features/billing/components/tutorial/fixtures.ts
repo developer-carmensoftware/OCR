@@ -4,7 +4,7 @@
  * The figures mount the REAL pricing components, so this is the only thing that
  * has to be made up. Typed against `shared/api/credits.ts` on purpose: if a shape
  * changes under us, the build breaks here instead of the tutorial quietly
- * drawing something the product no longer looks like.
+ * drawing something the product does not look like.
  *
  * **Prices are not made up here.** The tour draws the live catalog the pricing
  * page has already loaded, and the sample proforma/order below take their amounts

@@ -14,15 +14,14 @@ import type { EmailRule } from '@/features/email-settings/api/emailAutomation'
  *
  * `PUT /api/v1/carmen/settings` is a FULL REPLACE of the rules array. The form holds that
  * array in a draft, so any field the draft does not carry is a field it deletes from every
- * rule the moment someone saves. `auto_post` already had to be given a merge rule after
- * exactly that happened in production (2026-09-08); `doc_type` is the next field with the
- * same exposure, and losing it turns a settlement report back into a commission invoice —
- * read with the wrong layout, posted to the wrong accounts.
+ * rule the moment someone saves. `auto_post` has a merge rule for exactly that reason;
+ * `doc_type` has the same exposure, and losing it turns a settlement report back into a
+ * commission invoice, read with the wrong layout and posted to the wrong accounts.
  *
- * Since 2026-09-10 the page is a dirty form with one Save, so the dirty-form cases cover that
- * too: nothing may reach the server before Save, and Discard must put back exactly what the
- * server last confirmed. Since 2026-10-01 rules are summary rows edited in place, so a test
- * opens a rule (`openRule`) before reaching its fields.
+ * The page is a dirty form with one Save, so the dirty-form cases cover that too: nothing
+ * may reach the server before Save, and Discard must put back exactly what the server last
+ * confirmed. Rules are summary rows edited in place, so a test opens a rule (`openRule`)
+ * before reaching its fields.
  */
 
 const save = vi.fn(async () => true)

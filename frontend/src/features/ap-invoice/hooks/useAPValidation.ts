@@ -106,12 +106,9 @@ export function useAPValidation({ headerData, lineItems, fieldMappings, t }: APV
   // UI shows a warning instead of an Adjust button that would loop forever.
   const isDocInconsistent = tgtGrand > 0 && Math.abs(tgtSubTotal + tgtTax - tgtGrand) > 0.005
 
-  // Discount is deliberately NOT here. It is a display figure — Carmen has no line
-  // discount field and the payload no longer reads discountAmt at all — so a cent of
-  // drift against the document has no effect on what gets posted. Gating submit on it
-  // stranded users behind an Adjust button whose only action was to write a fabricated
-  // discount onto the last row. The diff is still surfaced in the summary; it just
-  // doesn't block. Sub/Tax/Grand DO gate: those are the posted amounts.
+  // Discount is deliberately NOT here: it is a display figure (Carmen has no line discount
+  // field and the payload never reads discountAmt), so drift in it cannot change what posts.
+  // The diff is still shown in the summary. Sub/Tax/Grand DO gate: those are the posted amounts.
   const validationErrors: string[] = [
     isSubDiff && t?.('ap.subTotal'),
     isTaxDiff && t?.('ap.tax'),
