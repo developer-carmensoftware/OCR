@@ -36,9 +36,6 @@ def _make_db(all_rows=None, first_row=None):
     return db
 
 
-# ── _fetch_billing_configs ────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_fetch_configs_unwraps_json_quotes():
     rows = [
@@ -64,9 +61,6 @@ async def test_fetch_configs_numeric_value():
     db = _make_db(all_rows=rows)
     cfg = await _fetch_billing_configs(db)
     assert cfg["billing.vat_rate"] == "7"
-
-
-# ── get_seller_snapshot ───────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -96,9 +90,6 @@ async def test_get_seller_snapshot_defaults_when_empty():
     assert snap["vat_rate"] == "7"  # hard-coded default
 
 
-# ── get_promptpay_id ──────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_get_promptpay_id_returns_configured_value():
     rows = [("billing.promptpay_id", '"0815659547"')]
@@ -112,9 +103,6 @@ async def test_get_promptpay_id_returns_empty_when_missing():
     db = _make_db(all_rows=[])
     pid = await get_promptpay_id(db)
     assert pid == ""
-
-
-# ── issue_document ────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -257,9 +245,6 @@ async def test_issue_document_empty_buyer_fields_are_none():
     assert doc.buyer_name is None
     assert doc.buyer_tax_id is None
     assert doc.buyer_address is None
-
-
-# ── get_last_buyer_info ───────────────────────────────────────────────────────
 
 
 def _buyer_row(**overrides):

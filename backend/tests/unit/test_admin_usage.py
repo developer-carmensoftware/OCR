@@ -22,8 +22,6 @@ import pytest
 from app.exceptions import ValidationError
 from app.utils.list_query import ListQuery
 
-# ── helpers ──────────────────────────────────────────────────────────────────
-
 
 def _make_admin(is_global: bool = True, tenant_scope: str | None = None):
     admin = MagicMock()
@@ -86,9 +84,6 @@ class _DictMapping(dict):
         return super().get(key, default)
 
 
-# ── _resolve_tenant ───────────────────────────────────────────────────────────
-
-
 class TestResolveTenant:
     def _call(self, is_global, tenant_scope, param):
         from app.routers.admin.usage import _resolve_tenant
@@ -108,9 +103,6 @@ class TestResolveTenant:
 
     def test_scoped_admin_no_param_returns_own_scope(self):
         assert self._call(False, "t-owned", None) == "t-owned"
-
-
-# ── get_usage_summary ─────────────────────────────────────────────────────────
 
 
 class TestGetUsageSummary:
@@ -227,9 +219,6 @@ class TestGetUsageSummary:
         assert result["data"][0]["submissions"] == 3
 
 
-# ── get_usage_totals ──────────────────────────────────────────────────────────
-
-
 class TestGetUsageTotals:
     async def _call(self, db, admin=None, **kwargs):
         from app.routers.admin.usage import get_usage_totals
@@ -307,9 +296,6 @@ class TestGetUsageTotals:
             await self._call(_make_db(), from_date=date(2020, 1, 1), to_date=date.today())
 
 
-# ── get_llm_usage ─────────────────────────────────────────────────────────────
-
-
 class TestGetLlmUsage:
     def _make_log_row(self, **kwargs):
         row = MagicMock()
@@ -366,8 +352,7 @@ class TestGetLlmUsage:
         assert result["offset"] == 0
 
     async def test_A3_total_is_the_whole_match_not_the_page(self):
-        # The reason this endpoint moved to server-side sorting at all: a page of 5 out
-        # of 340 must say 340, or the UI cannot tell the reader what it is hiding.
+        # A page of 5 out of 340 must say 340, or the UI cannot tell the reader what it is hiding.
         result = await self._call(self._db([self._make_log_row() for _ in range(5)], total=340))
         assert result["total"] == 340
         assert len(result["data"]) == 5
@@ -395,9 +380,6 @@ class TestGetLlmUsage:
     async def test_A3_unknown_sort_key_is_refused(self):
         with pytest.raises(ValidationError):
             await self._call(self._db([]), sort="cost")
-
-
-# ── tenant_ranking ────────────────────────────────────────────────────────────
 
 
 class TestTenantRanking:
@@ -509,9 +491,6 @@ class TestTenantRanking:
         assert mock_rank.await_args.kwargs["tenant_id"] is None
 
 
-# ── user_usage ────────────────────────────────────────────────────────────────
-
-
 class TestUserUsage:
     async def _call(self, db, **kwargs):
         from app.routers.admin.usage import user_usage
@@ -575,8 +554,7 @@ class TestUserUsage:
 
     async def test_A5_username_resolved_from_sessions(self):
         # llm_usage_logs stores only the opaque id; ocr_sessions is the only table
-        # holding the human-readable name, which is why the hourly purge now scrubs
-        # sessions instead of deleting them.
+        # holding the human-readable name.
         sess = _DictMapping({"carmen_user_id": "u-999", "username": "ADMGDS"})
         result = await self._call(self._db([self._usage_row()], [sess]))
         assert result["data"][0]["username"] == "ADMGDS"
@@ -592,9 +570,6 @@ class TestUserUsage:
         result = await self._call(self._db([]))
         assert "from" in result
         assert "to" in result
-
-
-# ── error_breakdown ───────────────────────────────────────────────────────────
 
 
 class TestErrorBreakdown:

@@ -234,9 +234,6 @@ def _group(status, reason_code, value):
     return [SimpleNamespace(chip=_chip_of(status, reason_code), n=n, today=today)]
 
 
-# ── The anti-join ────────────────────────────────────────────────────────────
-
-
 def test_manual_rows_exclude_anything_email_ingest_already_owns():
     """The regression guard for double-counted documents. Compiled, not executed: a mock
     DB never runs SQL, and this predicate is the whole correctness of the Manual source."""
@@ -261,9 +258,6 @@ def test_each_chip_asks_for_the_manual_scans_it_holds():
     assert "credit_cards.submitted_at IS NOT NULL" in sql(True)
     assert "credit_cards.submitted_at IS NULL" in sql(False)
     assert "submitted_at IS" not in sql(None)
-
-
-# ── Charged but never posted ────────────────────────────────────────────────
 
 
 def test_an_unposted_manual_scan_is_listed_under_not_posted():
@@ -300,7 +294,7 @@ def test_an_unposted_manual_scan_is_listed_under_not_posted():
     ],
 )
 def test_a_manual_row_says_when_its_input_tax_is_still_owed(overrides, owed):
-    """A session that died on step 4 used to lose the VAT claim with no trace anywhere."""
+    """A session that died on step 4 must leave a trace of the VAT claim."""
     card = _manual(**overrides)
     db = _db(statuses={}, manual_count=1, emails=[], manuals=[card])
     with make_test_client(db, session=SESSION) as client:
@@ -363,9 +357,6 @@ def test_a_pending_email_row_costs_no_card_lookup():
     with make_test_client(db, session=SESSION) as client:
         row = client.get(BASE, headers=AUTH).json()["data"][0]
     assert (row["card_id"], row["input_tax_owed"]) == (None, False)
-
-
-# ── The merged list ──────────────────────────────────────────────────────────
 
 
 def test_both_sources_appear_in_one_list_newest_first():
@@ -533,7 +524,6 @@ def test_a_clearable_refusal_is_an_ordinary_row_under_not_posted():
     assert body["counts"]["unposted"] == 18
     assert body["total"] == 18
     assert [r["reason_code"] for r in body["data"]] == ["wrong_pdf_password"]
-    # No fold left anywhere in the envelope.
     assert "causes" not in body
 
 
@@ -595,9 +585,6 @@ def test_an_unknown_filter_lands_on_all_rather_than_400ing():
 
     assert res.status_code == 200
     assert res.json()["total"] == 2
-
-
-# ── Today ────────────────────────────────────────────────────────────────────
 
 
 def test_today_counts_every_status_and_the_bus_own_scans():
@@ -731,7 +718,7 @@ def test_the_chip_expression_reads_status_alone_for_review():
 
 
 def test_the_chip_is_grouped_by_name_not_by_a_second_case():
-    """The 500 of 2026-09-03, and the reason no other test in this file caught it.
+    """A 500 that no other test in this file would catch.
 
     `GROUP BY <the CASE>` reads as the obvious way to write this and is invalid: SQLAlchemy
     renders the expression again with a *fresh set of bind parameters*, so Postgres cannot
@@ -749,7 +736,7 @@ def test_the_chip_is_grouped_by_name_not_by_a_second_case():
     assert "group by chip" in sql
 
 
-# ── PMS days (CA-119) ──────────────────────────────────────────────────────────
+# PMS days (CA-119)
 
 
 def _pms_day(**overrides):
@@ -827,7 +814,7 @@ def test_the_pms_queries_hide_a_day_being_read_and_select_by_chip():
     assert "pms_events.status IN ('pending_review', 'posted', 'rejected', 'failed')" in counted
 
 
-# ── The reader's narrowing: search / source / bank / range ──────────────────────
+# The reader's narrowing: search / source / bank / range
 
 
 def _sql(stmt) -> str:
@@ -879,7 +866,7 @@ def test_range_is_the_bu_midnight_n_days_back_and_unknown_is_ignored():
     assert parse_narrow("", "", "", "forever").since is None
 
 
-# ── The guard: PMS days carry no bank, so the two cannot be asked for together ────────────
+# The guard: PMS days carry no bank, so the two cannot be asked for together
 
 
 @pytest.mark.parametrize(
@@ -951,10 +938,10 @@ def _sql_of(stmt) -> str:
     return str(stmt.compile(compile_kwargs={"literal_binds": True})).lower()
 
 
-# ── Parameter edges the matrix could not see ──────────────────────────────────────────────
-# Found by probing the route with hostile input: a NUL in `q` or `bank` reached Postgres (which
-# refuses it in a text parameter) and came back as a 500, and an `offset` past int64 overflowed
-# `limit + offset` the same way. Both are now refused at the boundary with a 422.
+# Parameter edges the matrix could not see
+# Hostile input: a NUL in `q` or `bank` would reach Postgres (which refuses it in a text
+# parameter) as a 500, and an `offset` past int64 would overflow `limit + offset` the same way.
+# Both must be refused at the boundary with a 422.
 
 
 @pytest.mark.parametrize("qs", ["q=%00", "q=a%00b", "bank=%00", "bank=KB%00ANK"])
@@ -999,7 +986,7 @@ def test_other_odd_text_is_answered_not_crashed(qs):
     assert r.status_code == 200, r.text
 
 
-# ── The BU's day, at the edges the browser suite cannot reach ──────────────────────────────
+# The BU's day, at the edges the browser suite cannot reach
 
 
 class _Frozen(datetime):
@@ -1046,7 +1033,7 @@ def test_the_date_filters_are_cut_on_the_bu_midnight_not_utc(
     assert svc.parse_narrow("", "", "", "30d").since == midnight(thirty)
 
 
-# ── The deep page: keys first, rows only for the page ──────────────────────────────────────
+# The deep page: keys first, rows only for the page
 #
 # Past `DEEP_WINDOW` rows `list_activity` stops hydrating `limit + offset` rows per source
 # (1.1 s at the last page of 20,000) and builds the page from `(id, when)` keys. The real-DB

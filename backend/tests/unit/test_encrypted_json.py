@@ -75,7 +75,7 @@ def test_assigning_none_is_always_a_change():
 
 
 def test_a_row_written_before_encryption_reads_as_it_stands():
-    """No `enc` key = a plaintext row from before this type, or from the old code during a
+    """No `enc` key = a plaintext row from before this type, or from older code during a
     rolling deploy. Read it, don't fail on it; the backfill encrypts it later."""
     assert EncryptedJSON().process_result_value(PAYLOAD, PG) == PAYLOAD
 

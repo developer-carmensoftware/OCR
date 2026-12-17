@@ -33,7 +33,7 @@ def _fake_record():
     return r
 
 
-# ── I2: POST /correction (single) ────────────────────────────────────────────
+# I2: POST /correction (single)
 
 
 def test_I2_1_single_correction_returns_200():
@@ -70,7 +70,7 @@ def test_single_correction_missing_field_returns_422():
         assert resp.status_code == 422
 
 
-# ── I2: POST /corrections (batch) ─────────────────────────────────────────────
+# I2: POST /corrections (batch)
 
 
 def test_I2_1_batch_one_changed_saved_1_skipped_0():

@@ -38,9 +38,6 @@ def _order(status=CreditOrderStatus.IN_PROGRESS, tenant_id="t-001", **kw):
     return SimpleNamespace(**fields)
 
 
-# ── The decidable guard ───────────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize("status", [CreditOrderStatus.IN_PROGRESS, CreditOrderStatus.ON_HOLD])
 def test_open_orders_are_decidable(status):
     cos.ensure_decidable(_order(status))  # no raise
@@ -55,9 +52,6 @@ def test_settled_orders_are_not_decidable(status):
         cos.ensure_decidable(_order(status))
 
 
-# ── Tenant scope ──────────────────────────────────────────────────────────────
-
-
 def test_global_admin_is_in_scope_for_any_tenant():
     assert cos._in_scope(_order(tenant_id="t-999"), is_global=True, tenant_scope="t-001")
 
@@ -66,9 +60,6 @@ def test_scoped_admin_is_in_scope_only_for_their_own_tenant():
     order = _order(tenant_id="t-001")
     assert cos._in_scope(order, is_global=False, tenant_scope="t-001")
     assert not cos._in_scope(order, is_global=False, tenant_scope="t-002")
-
-
-# ── reject / hold / cancel ────────────────────────────────────────────────────
 
 
 def test_reject_voids_with_a_reason():
@@ -112,9 +103,6 @@ def test_cancel_refuses_a_settled_order():
         cos.cancel(_order(CreditOrderStatus.PAID))
 
 
-# ── Lookup ────────────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fetch", [cos.get_order, cos.get_order_for_update])
 async def test_missing_order_raises_not_found(fetch):
@@ -128,9 +116,6 @@ async def test_missing_order_raises_not_found(fetch):
 async def test_get_slip_url_without_a_slip_raises_not_found():
     with pytest.raises(NotFoundError):
         await cos.get_slip_url(_order(slip_object_key=None))
-
-
-# ── approve: the two fulfilment paths ─────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -187,9 +172,6 @@ async def test_approve_falls_back_to_credits_when_the_pack_is_unknown():
 
     grant.assert_awaited_once()
     assert order.status == CreditOrderStatus.PAID
-
-
-# ── hold_batch: per-order outcomes ────────────────────────────────────────────
 
 
 def _db_returning(orders: dict):

@@ -27,9 +27,7 @@ from tests.conftest import make_mock_db
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
-# ────────────────────────────────────────────────────────────────────────────
 # IDOR — tenant scoping
-# ────────────────────────────────────────────────────────────────────────────
 
 
 class TestIDORTenantScoping:
@@ -123,9 +121,7 @@ class TestIDORTenantScoping:
             app.dependency_overrides.clear()
 
 
-# ────────────────────────────────────────────────────────────────────────────
 # SSRF — Carmen uri allowlist + DNS resolution
-# ────────────────────────────────────────────────────────────────────────────
 
 
 class TestSSRFHardening:
@@ -182,9 +178,7 @@ class TestSSRFHardening:
         assert client.follow_redirects is False
 
 
-# ────────────────────────────────────────────────────────────────────────────
 # CORS — wildcard regex never grants credentials
-# ────────────────────────────────────────────────────────────────────────────
 
 
 class TestCORSHardening:
@@ -259,9 +253,7 @@ class TestCORSHardening:
             assert r.headers.get("access-control-allow-origin") == "https://good.example.com"
 
 
-# ────────────────────────────────────────────────────────────────────────────
 # Config — production refuses to start with insecure config
-# ────────────────────────────────────────────────────────────────────────────
 
 
 class TestProductionStartupGuards:

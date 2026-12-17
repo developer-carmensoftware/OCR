@@ -85,7 +85,7 @@ async def test_inserts_a_type_that_has_no_row_at_all():
     assert (added.field_type, added.dept_code, added.acc_code) == ("MCA", "GEN", "1130M")
     assert added.is_custom is True  # not one of commission/tax/net
     # Scoped to the bank it was filled for, not left null — a second bank must not
-    # inherit this guess (the bug 20260924000000 fixes).
+    # inherit this guess.
     assert added.bank_code == "SCB"
 
 
@@ -100,7 +100,7 @@ async def test_a_half_filled_suggestion_is_dropped_not_written():
     db.commit.assert_not_awaited()
 
 
-# ── description_for: a bank's own wording, or nothing (no fallback since 2026-09-30) ──
+# description_for: a bank's own wording, or nothing (decision-log #33)
 
 
 class _Cfg(SimpleNamespace):
@@ -136,7 +136,6 @@ def test_no_description_anywhere_is_none_not_a_crash():
     assert description_for(_cfg(), "SCB") is None
 
 
-# ── patch_config — the review screen's writer ────────────────────────────────
 #
 # Third writer of this table, and the one that overwrites. What these pin is the
 # difference from BOTH siblings: unlike `fill_missing_mappings` it replaces a value the
@@ -276,9 +275,9 @@ async def test_a_description_lands_on_the_bank_entry_that_actually_wins():
 async def test_a_description_starts_this_banks_own_entry_when_it_had_none():
     """The edit was made about one bank's documents, so it lands on that bank.
 
-    It used to write the BU-wide field whenever the bank had no entry yet, which took a
-    correction to SCB's wording and applied it to every other bank the BU receives — and
-    then read back as the field's placeholder rather than the value that was typed, because
+    It must not write the BU-wide field when the bank has no entry yet: that would apply a
+    correction to SCB's wording to every other bank the BU receives — and read back as the
+    field's placeholder rather than the value typed, because
     the review screen shows this bank's own entry (as the wizard's editor always has).
     """
     row = SimpleNamespace(id=1, file_prefix=None, description="Generic", bank_descriptions={})
@@ -292,7 +291,7 @@ async def test_a_description_starts_this_banks_own_entry_when_it_had_none():
 
 @pytest.mark.asyncio
 async def test_a_description_with_no_bank_is_dropped_not_parked_in_the_retired_column():
-    """There is no BU-wide description to write since 2026-09-30, and nothing would read
+    """There is no BU-wide description to write (decision-log #33), and nothing would read
     it back — so with no bank named, a description alone is a no-op."""
     row = SimpleNamespace(id=1, file_prefix=None, description="Generic", bank_descriptions={})
     db = _db(row, [])
@@ -314,7 +313,7 @@ async def test_naming_nothing_writes_nothing():
     db.commit.assert_not_awaited()
 
 
-# ── get_accounting_config: a bank reads its own entries ─────────────────────────
+# get_accounting_config: a bank reads its own entries
 
 
 def _config_row(bank_code=None):
@@ -346,8 +345,8 @@ def _reads(config_row, *entry_batches):
 
 @pytest.mark.asyncio
 async def test_a_bank_read_is_that_banks_own_entries_and_borrows_nothing():
-    """A bank-less entry used to answer for every bank that lacked the field (F-8,
-    2026-09-25), which the mapping page could not clear: a payment type deleted there came
+    """A bank-less entry must not answer for every bank that lacks the field (F-8),
+    which the mapping page could not clear: a payment type deleted there came
     back. 20261001000000 copied them to the banks that used them, so a bank's entries are
     its own — and one read, no second query for the bank-less."""
     from app.services.credit_card.accounting_config import get_accounting_config

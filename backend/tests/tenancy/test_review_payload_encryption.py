@@ -58,7 +58,7 @@ async def _sql_null(table, row_id):
 
 @pytest.fixture
 def plaintext_rows(real_engine, tenants):
-    """One email document and one PMS day written the way they were before 2026-10-29,
+    """One email document and one PMS day written the way they were before encryption at rest (decision-log #49),
     plus an email row already cleared by `_finish`."""
     email_id, cleared_id, pms_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 
@@ -157,7 +157,7 @@ def test_the_settlement_sample_still_finds_an_encrypted_report(plaintext_rows, t
     assert total_row == {"commis_amt": "582.99", "tax_amt": "40.81"}
 
 
-# ── Every way in and out of the column, on real rows ─────────────────────────
+# Every way in and out of the column, on real rows
 #
 # The type decrypts in SQLAlchemy's result processing, so each *kind* of read is pinned once:
 # an ORM entity (`get_day`), a column select (`_already_pending`), a `.returning()` claim
@@ -265,7 +265,7 @@ def test_d04_approve_claims_the_row_decrypted_and_finish_clears_it(real_engine, 
     assert claimed.review_payload["extracted"]["details"][0]["transaction"] == f"{THAI} 0"
 
     run(ledger._finish(row_id, status="rejected", notify=False))
-    # SQL NULL, not the JSON `null` the plain JSON type used to write (found 2026-10-29).
+    # SQL NULL, not the JSON `null`.
     assert run(_sql_null("email_documents", row_id)) is True
 
 
@@ -379,7 +379,7 @@ def test_d07_a_payload_another_key_wrote_degrades_instead_of_failing(real_engine
     assert run(_raw("email_documents", row_id))["enc"] == foreign
 
     # Put away, it is cleared like any other. It reads as None, so an ORM assignment of None
-    # looked like no change and left the ciphertext behind (found by the E2E, 2026-10-29).
+    # looked like no change and left the ciphertext behind.
     run(ledger._finish(row_id, status="rejected", notify=False))
     assert run(_sql_null("email_documents", row_id)) is True
 
@@ -438,8 +438,8 @@ def test_d09_a_large_thai_payload_round_trips_through_postgres(real_engine, tena
 
 
 def test_d10_a_row_the_old_finish_left_as_json_null_is_not_plaintext(real_engine, tenants):
-    """Before this type, `_finish` stored Python None as the JSON value `null` (77 such rows on
-    dev, 2026-10-29). There is nothing in one to encrypt: the backfill must neither count it
+    """The plain JSON type stored Python None as the JSON value `null` (77 such rows on
+    dev). There is nothing in one to encrypt: the backfill must neither count it
     nor touch it."""
     doc_no = f"ENC-D10-{uuid.uuid4().hex[:8]}"
     row_id = _received(real_engine, tenants.a, doc_no, status="rejected", payload_sql="null")
@@ -449,8 +449,6 @@ def test_d10_a_row_the_old_finish_left_as_json_null_is_not_plaintext(real_engine
     _backfill(tenants.a)
     assert run(_sql_null("email_documents", row_id)) is False  # left exactly as it was
 
-
-# ── Corrections and bug-report screenshots (`EncryptedText`) ─────────────────
 
 CORR_NEW = "correction_feedback.corrected_value"
 SCREENSHOT = "bug_reports.screenshot_b64"
@@ -644,14 +642,14 @@ def test_d14_a_text_token_another_key_wrote_reads_as_none_and_is_left_alone(real
     assert raw == (foreign, foreign)  # a token, so not plaintext: not rewritten
 
 
-# ── A contact person's details (decision-log #49, extended) ─────────────────
+# A contact person's details (decision-log #49, extended)
 #
 # Needs migration 20261029010000 (the contact columns widened to text): a token does not fit
 # varchar(50). Run against a database that has it — the local Supabase stack until it ships.
 
 CONTACT = "คุณสมหญิง ใจดี ฝ่ายบัญชีเจ้าหนี้ สำนักงานใหญ่ กรุงเทพมหานคร"
 TEL = "02-123-4567 ต่อ 1234"
-# 200 characters: its token would not fit even the old varchar(255).
+# 200 characters: its token would not fit even a varchar(255).
 LONG_EMAIL = "accounts.payable.team." + "x" * 158 + "@example.co.th"
 CONTACT_COLS = "buyer_contact_name, buyer_tel, buyer_email"
 
@@ -897,7 +895,7 @@ def test_d18_the_backfill_encrypts_contacts_written_in_plaintext(real_engine, te
 
 
 def test_d19_the_backfill_encrypts_an_error_message_written_in_plaintext(real_engine, tenants):
-    """Encrypted since 2026-10-30 (#323): a refused mail's addresses written before that sit in
+    """Encrypted at rest (#323): a refused mail's addresses written before that sit in
     plaintext until the backfill — which must count, encrypt and leave them readable."""
     doc_no = f"ENC-D19-{uuid.uuid4().hex[:8]}"
     message = "None of this BU's registered addresses appear — this mail carries ap@exampel.co.th"

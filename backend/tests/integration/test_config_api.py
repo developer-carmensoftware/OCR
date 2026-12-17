@@ -58,7 +58,7 @@ def _accounting_payload(**kwargs):
     return base
 
 
-# ── I3: GET /accounting ───────────────────────────────────────────────────────
+# I3: GET /accounting
 
 
 def test_I3_1_no_config_returns_empty_mappings():
@@ -80,14 +80,14 @@ def test_get_accounting_with_config_returns_file_prefix():
         resp = client.get(f"{BASE}/accounting", headers=AUTH)
         assert resp.status_code == 200
         assert resp.json()["file_prefix"] == "PRE"
-        # 2026-09-30: the BU-wide description is retired — the row still holds "Monthly",
-        # but nothing may read it back, so no screen can show it as a fallback again.
+        # The BU-wide description is retired (decision-log #33): the row still holds "Monthly",
+        # but nothing may read it back, so no screen can show it as a fallback.
         assert "description" not in resp.json()
 
 
 def test_put_accounting_ignores_a_stale_bu_wide_description():
-    """A tab loaded before 2026-09-30 still sends `description`; it must not land in the
-    retired column (or anywhere) — only `bank_descriptions` carries wording now."""
+    """A stale tab still sends `description`; it must not land in the
+    retired column (or anywhere) — only `bank_descriptions` carries wording."""
     row = _config_row(description="Monthly")
     mock_db = make_mock_db()
     mock_db.execute.return_value.scalar_one_or_none.return_value = row
@@ -97,9 +97,6 @@ def test_put_accounting_ignores_a_stale_bu_wide_description():
         )
         assert resp.status_code == 200
     assert row.description == "Monthly"
-
-
-# ── Concurrent edits ─────────────────────────────────────────────────────────
 
 
 def _stamped_row(updated_at, descriptions=None):
@@ -142,7 +139,7 @@ def test_put_goes_through_when_nothing_changed_since_it_was_loaded():
 
 
 def test_put_without_a_version_is_accepted_as_before():
-    """A tab loaded before this check existed sends none."""
+    """A tab that predates the version check sends none."""
     from datetime import datetime
 
     mock_db = make_mock_db()
@@ -170,9 +167,6 @@ def test_an_empty_description_clears_only_that_bank():
     assert row.bank_descriptions == {"SCB": "scb wording"}
 
 
-# ── Branch No ─────────────────────────────────────────────────────────────────
-
-
 def test_put_accounting_refuses_a_branch_that_is_not_five_digits():
     """The input-tax record posts `branch` as stored, and `0000` (typed that way on one BU)
     is not a Revenue Department branch number. The mapping page checks first; this is the
@@ -198,7 +192,7 @@ def test_put_accounting_accepts_a_five_digit_branch_or_none():
         assert resp.status_code == 200, branch
 
 
-# ── I3: PUT /accounting ───────────────────────────────────────────────────────
+# I3: PUT /accounting
 
 
 def test_I3_2_put_new_config_returns_ok():
@@ -246,7 +240,7 @@ def test_I3_4_custom_types_entries_inserted():
     assert mock_db.add.call_count >= 2
 
 
-# ── I4: GET /ap-mapping/{vendor_tax_id} ──────────────────────────────────────
+# I4: GET /ap-mapping/{vendor_tax_id}
 
 
 def test_I4_1_no_mapping_returns_null():
@@ -283,7 +277,7 @@ def test_I4_3_vendor_tax_id_url_encoded():
         assert resp.status_code == 200
 
 
-# ── I4: PUT /ap-mapping/{vendor_tax_id} ──────────────────────────────────────
+# I4: PUT /ap-mapping/{vendor_tax_id}
 
 
 def test_I4_2_put_new_mapping_returns_ok():
@@ -324,9 +318,6 @@ def test_put_mapping_commits():
     mock_db.commit.assert_called_once()
 
 
-# ── Analytics endpoint ────────────────────────────────────────────────────────
-
-
 def test_analytics_no_filter_returns_error_message():
     mock_db = make_mock_db()
     with make_test_client(mock_db) as client:
@@ -344,7 +335,7 @@ def test_analytics_with_acc_code_returns_results():
         assert "results" in resp.json()
 
 
-# ── PATCH /accounting — the review screen's partial write ────────────────────
+# PATCH /accounting — the review screen's partial write
 
 
 def _patch_body(dept="OPS", acc="511300"):

@@ -1,7 +1,7 @@
 """
 Regression guard for the combined-prompt contradiction that caused wrong
 fee-invoice extraction (KTC/GHL/PAYPAL/SIAMPAY): the shared ROW_RULES skip-list
-and OUTPUT_RULES pay_amt definition used to silently override each fee layout's
+and OUTPUT_RULES pay_amt definition must not silently override each fee layout's
 own "add a TOTAL summary row" / "line amount -> commis_amt" instructions.
 """
 
@@ -49,7 +49,7 @@ def test_get_ocr_prompt_default_is_combined_and_includes_fee_layouts():
         assert code in prompt
 
 
-# ── The issuer the model matched, in every prompt's output contract ───────────
+# The issuer the model matched, in every prompt's output contract
 
 
 def test_every_prompt_asks_the_model_to_name_the_issuer():

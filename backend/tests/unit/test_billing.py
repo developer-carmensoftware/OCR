@@ -13,8 +13,6 @@ import pytest
 from app.services.billing import promptpay as promptpay_service
 from app.utils.tax import split_inclusive
 
-# ── tax.split_inclusive ───────────────────────────────────────────────────────
-
 
 def test_split_inclusive_standard():
     sub, vat = split_inclusive(Decimal("990"))
@@ -40,9 +38,6 @@ def test_split_inclusive_custom_rate():
     sub, vat = split_inclusive(Decimal("107"), rate=Decimal("0.07"))
     assert sub == Decimal("100.00")
     assert vat == Decimal("7.00")
-
-
-# ── promptpay_service.build_payload ──────────────────────────────────────────
 
 
 def test_payload_starts_with_version():
@@ -84,9 +79,6 @@ def test_crc_is_deterministic():
     p1 = promptpay_service.build_payload("0815659547", 990.0)
     p2 = promptpay_service.build_payload("0815659547", 990.0)
     assert p1 == p2
-
-
-# ── billing_document_service._next_document_number ───────────────────────────
 
 
 @pytest.mark.asyncio

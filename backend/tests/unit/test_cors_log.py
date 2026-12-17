@@ -2,7 +2,7 @@
 
 A same-origin request (the Vite dev proxy, or a frontend served from the API's own host)
 needs no Access-Control-Allow-Origin at all, so its missing header is not a block. The
-warning used to fire for every same-origin POST/PUT, which buried the real ones.
+warning must not fire for a same-origin POST/PUT, which buries the real ones.
 """
 
 import logging
