@@ -37,7 +37,7 @@ The original migration declared `ingest_tag varchar(32) not null unique`. Three 
 `20260805000000` dropped the column entirely (a short-lived design that routed on tax ID
 alone, see [06-decision-log.md #4](06-decision-log.md)), and `20260806000000` re-added it
 **nullable**, with a partial unique index instead of a plain one. The ORM at
-`models/email_automation.py:41,69-76` matches the *current* shape (nullable and partial-unique).
+`models/email_automation.py` matches the *current* shape (nullable and partial-unique).
 If you read only the first migration file, the column looks mandatory when
 it no longer is.
 
@@ -65,7 +65,7 @@ trail for every outcome, `reason_code` taxonomy included.
 | `reviewed_by_name` | `varchar(100)`, nullable | Their username, from the same session claims. Stored because an opaque uuid answers nobody's question about who posted a JV |
 | `reviewed_at` | `timestamptz`, nullable | When they did |
 | `posting_started_at` | `timestamptz`, nullable | **The approve/reject claim.** Set by `_claim_for_review`'s compare-and-set (`UPDATE … WHERE status='pending_review' AND (null OR older than POSTING_CLAIM_TTL)`), given back by `_release_claim` on every exit before Carmen accepts, cleared by `_finish`. Non-null and younger than 5 min = someone is acting on the row; a second approve/reject gets 409. A timestamp rather than a status so no tab or count moves, and a claim left by a dead process expires instead of stranding the document. Replaced a `FOR UPDATE` that was released before `post_gljv` ran (DEF-1, 2026-09-24 QA) |
-| `dismissed_at` | `timestamptz`, nullable | **Read-only since §18** — nothing writes it any more. It survives because the 2026-09-03 migration back-dated every historical `failed`/`rejected`/`skipped` row as dismissed, and `_attention` subtracts them so that pile does not light the queue's dot for ever. The gesture it was added for is gone: dismissal existed to stop `review` filling with rows it could never clear (§13 #54), and `review` holds only `pending_review` now. Not a soft delete, and this table has no `deleted_at` for it to be confused with |
+| `dismissed_at` | `timestamptz`, nullable | **Unused.** Nothing has written it since §18, and nothing has read it since the queue's dot was dropped (§24). The 2026-09-03 migration back-dated every historical `failed`/`rejected`/`skipped` row as dismissed so that pile would not light the dot. The gesture it was added for is gone: dismissal existed to stop `review` filling with rows it could never clear (§13 #54), and `review` holds only `pending_review` now. Not a soft delete, and this table has no `deleted_at` for it to be confused with |
 | `auth_verdict` | `varchar(100)`, nullable | Our own MX's verdict on the sender, from the topmost `Authentication-Results` header only if its authserv-id is `mx.google.com` (`imap.auth_verdict`), e.g. `dmarc=pass dkim=pass spf=softfail`. Stamped per message by `_record_auth` after `_process_message`. **Measurement only** — no gate reads it until real auto-forwards have been seen to pass (item 26 in `backend/db/queries.sql`) |
 
 **Retention** (`fn_purge_email_documents`, pg_cron `email-documents-purge` daily 03:50 UTC): `skipped` rows are deleted at 90 days; every other status except `pending_review` is scrubbed at 90 days (`review_payload`, `reviewed_by`, `reviewed_by_name`, `error_message` nulled, `attachment` → `scrubbed:<id>` because it is part of the unique key — screens read `shown_attachment()`) and deleted at 2 years. `pending_review` never expires: it was charged and only a human retires it, and it is capped at 50 per BU. A deliberate exception to "soft delete everywhere": this is a processing ledger, Carmen holds the JV. Safe for dedupe because 90 days ≫ `IMAP_HOLD_DAYS`. `job_runs` rows go at 90 days in the same job.
@@ -88,7 +88,7 @@ and that pattern is invisible if a failed row forgets which bank it came from.
 
 ### Why `email_documents` is its own table
 
-From the migration header (`20260803000000_email_automation.sql:1-8`):
+From the migration header (`20260803000000_email_automation.sql`):
 
 > `ocr_tasks` / `credit_cards` are both created **after** a document credit is charged, so
 > a mail that fails earlier (wrong PDF password, no attachment, unknown tag) leaves no
@@ -127,7 +127,7 @@ call), `credit_ledger` (the charge, and any refund), and one `job_runs` row per 
 
 Everything else in this folder points back to this table. It was cross-checked against
 every raise site in `_run_document()` / `_open_or_fail()` and the three `except` clauses at
-`email_automation/pipeline.py:548-596`.
+`email_automation/pipeline.py`.
 
 | `reason_code` | Raised from | Charged first? | Refunded? | Final `status` |
 |---|---|---|---|---|

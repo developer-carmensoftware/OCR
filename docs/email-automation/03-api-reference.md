@@ -26,6 +26,8 @@ human-in-the-loop queue reads and writes through it. See
 | DELETE | `/api/v1/carmen/settings/token?uri=&bu=` | Caller | Drop our copy (does **not** revoke it on Carmen's side) |
 | GET | `/api/v1/carmen/notifications?uri=&bu=&since=` | Caller | `{"has_notification": bool}` — a badge, not a feed. **Interim poll substitute** for the unbuilt webhook (`../CARMEN_INTEGRATION.md §3.2`) |
 | POST | `/api/v1/carmen/email-ingest/run?limit=1..100` | `require_maintenance_auth` | Run one mailbox poll |
+| POST | `/api/v1/carmen/email-ingest/confirmations` | `require_maintenance_auth` | Follow any Gmail forwarding-confirmation link in the mailbox. The `email-confirm` cron runs it every minute |
+| POST | `/api/v1/carmen/email-ingest/purge?dry_run=` | `require_maintenance_auth` | Move mail older than `IMAP_HOLD_DAYS` (14) to the Trash. The `email-mailbox-purge` cron runs it daily; `dry_run` only counts |
 | POST | `/api/v1/carmen/email-ingest/health` | `require_maintenance_auth` | Re-verify every enabled BU's stored credential |
 
 ### The review queue (`/api/v1/email`, session JWT)
@@ -117,7 +119,7 @@ omit, so a caller that does not send it changes nothing.
 
 ## Auth model
 
-Two callers are accepted (`_caller()`, `email_automation.py:130`):
+Two callers are accepted (`_caller()`, `routers/email_automation/settings_api.py`):
 
 1. **`Bearer <admin JWT>`** is our own operator path, for fixing a customer's settings
    without asking them for a token. The router decodes it with `decode_admin_principal`
@@ -146,7 +148,7 @@ for the full sequence.
 ### Abuse guards on the unauthenticated probe surface
 
 A request with an invalid token still costs a DB read, a DNS lookup and an outbound HTTP
-call before it's known to be junk. Three layers keep that cheap (`email_automation.py:58-118`):
+call before it's known to be junk. Three layers keep that cheap (`routers/email_automation/settings_api.py`):
 
 1. `_token_is_plausible()`. A Carmen token is `<hash>|<user_uuid>`. Requiring the `|`
    separator and a length ≤ 512 drops random junk with no I/O.
@@ -209,7 +211,7 @@ Validation codes, all raised from `save_settings()` (`email_automation/ingest_se
 The payload replaces the BU's rule list wholesale. **Send the complete current list, not
 a delta.** A rule's `pdf_password` field is the one exception to "whatever you send is what
 gets stored". Omit it to keep the existing password, send `""` to clear it, or send a value to
-set it (`_merge_rule()`, `email_automation/ingest_settings.py:534`).
+set it (`_merge_rule()`, `email_automation/ingest_settings.py`).
 
 The ingest tag is allocated inside this call and only here, the first time `enabled` is
 set `true` for a BU that doesn't already have one (`save_settings():516`). It is never
@@ -330,5 +332,5 @@ right there.
 | `503` | Carmen unreachable | Stays `pending_review`. *Check whether the JV posted before approving again* |
 
 Both `/email-ingest/*` routes share `require_maintenance_auth`
-(`backend/app/routers/admin/deps.py:78`). They accept an admin JWT **or** `INTERNAL_JOB_TOKEN` via
+(`backend/app/routers/admin/deps.py`). They accept an admin JWT **or** `INTERNAL_JOB_TOKEN` via
 constant-time compare, the same auth that every other pg_net cron callback in this codebase uses.

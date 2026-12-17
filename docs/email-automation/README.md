@@ -21,7 +21,7 @@ which BU's books to write to. The system reads the tag before any LLM call, so i
 ## Where this fits
 
 This is the inbound half of a wider "documents in, JV out" pattern shared with the
-Credit Card OCR wizard (`CLAUDE.md`, section *Credit Card OCR (5-step wizard)*). It uses the same extraction
+Credit Card OCR wizard (`CLAUDE.md`, section *Credit Card OCR (4-step wizard)*). It uses the same extraction
 code, GL-mapping service, Carmen posting call and `credit_cards` table. Two things differ:
 how the document arrives, and who stands between it and Carmen.
 
@@ -38,7 +38,7 @@ waits for a person under either setting. See
 |---|---|
 | [01-requirements.md](01-requirements.md) | What the feature must do, who it's for, the business rules |
 | [02-architecture.md](02-architecture.md) | How it works — sequence diagrams for every flow, the cost/refund gate ladder |
-| [03-api-reference.md](03-api-reference.md) | All 14 endpoints across both routers, auth model, error shapes |
+| [03-api-reference.md](03-api-reference.md) | All 16 endpoints across both routers, auth model, error shapes |
 | [04-data-model.md](04-data-model.md) | The two tables, migration lineage, the `reason_code` taxonomy |
 | [05-operations.md](05-operations.md) | Env vars, cron, observability, runbook, tests, known gaps |
 | [06-decision-log.md](06-decision-log.md) | What was decided, why, and what was tried and reverted |
@@ -82,7 +82,7 @@ this folder adds the two cron-only routes that neither of the other documents co
 | `backend/app/services/email_automation/review.py` | The human's two verbs: `approve_document()` / `reject_document()` |
 | `backend/app/services/email_automation/ingest_settings.py` | Settings store and its validation, tag allocation, tax-ID checks, readiness |
 | `backend/app/services/email_automation/credential.py` | The two secrets (PDF passwords, Carmen posting token): decrypt, verify, store, token health |
-| `backend/app/routers/email_automation/settings_api.py` | The Settings API + the two cron-triggered ingest routes (407 lines) |
+| `backend/app/routers/email_automation/settings_api.py` | The Settings API + the four cron-triggered `/email-ingest/*` routes |
 | `backend/app/routers/email_automation/review.py` | The review queue's own API, on our session JWT rather than the customer's Carmen token |
 | `backend/app/models/email_automation.py` | ORM: `EmailIngestSettings`, `EmailDocument` |
 | `backend/app/models/schemas/email_automation.py` | Request payloads: `RuleIn`, `SettingsIn`, `TokenIn` |

@@ -66,7 +66,7 @@ before you touch `_caller`, `_resolve` or `_safe_carmen_uri`.
 ```mermaid
 sequenceDiagram
     participant Carmen as Carmen (caller)
-    participant Router as email_automation.py
+    participant Router as settings_api.py
     participant Limiter as Rate limiters
     participant DB as Postgres (tenants)
     participant TargetCarmen as Customer's Carmen (target)
@@ -93,7 +93,7 @@ sequenceDiagram
     Router->>TargetCarmen: GET /Carmen.API/api/interface/department, with the token
     alt Carmen answers 401
         TargetCarmen-->>Router: 401
-        Router->>Router: remember_rejection() — cache the "no"
+        Router->>Router: _remember_rejection() — cache the "no"
         Router-->>Carmen: 401 re-login to Carmen
     else Carmen unreachable
         TargetCarmen--x Router: timeout / network error
@@ -195,7 +195,7 @@ just as it used to be left unread.
 
 ## Diagram 6 — one document, happy path
 
-The exact order from `_run_document()` (`email_automation/pipeline.py:140`). The ordering is
+The exact order from `_run_document()` (`email_automation/pipeline.py`). The ordering is
 deliberate. Every step before "first charge" is free, and every step before "first LLM
 spend" is a database read, not a network call to a model.
 
@@ -349,14 +349,14 @@ posted), or an identical document is already waiting. See the taxonomy in
 [04-data-model.md](04-data-model.md#reason_code-taxonomy).
 
 The other four states are terminal. There is still no retry sweep, and `attempts` is always written as
-`1` (`ponytail` note, `email_automation/ingest.py:43`). Failures are not retried. Most of them
+`1` (`ponytail` note, `email_automation/ingest.py`). Failures are not retried. Most of them
 were never failures, and a person can now finish them
 (see [05-operations.md](05-operations.md#known-gaps--roadmap)).
 
 ## Trust model of mail headers
 
 Routing reads three delivery headers plus a `Received:` fallback (`_DELIVERY_HEADERS`,
-`_RECEIVED_FOR`, `email_automation/imap.py:72-85`). It **never reads `To:`**. On an auto-forward,
+`_RECEIVED_FOR`, `email_automation/imap.py`). It **never reads `To:`**. On an auto-forward,
 `To:` is still the customer's own mailbox address, not the ingest address, because a
 forward preserves the original envelope's display headers. Reading it would route every
 real auto-forward nowhere.
@@ -381,7 +381,7 @@ A cron job has no HTTP request, so nothing has populated the ContextVars that
 `carmen_service`, `consume_document`, `assert_module_enabled` and `log_llm_usage` normally
 read from request middleware. `_process_attachment()` sets `current_tenant_id` and
 `current_carmen_uri` itself before calling into the shared pipeline, and resets them in a
-`finally` (`email_automation/ingest.py:650-673`). If you add a step to the pipeline that
+`finally` (`email_automation/ingest.py`). If you add a step to the pipeline that
 calls shared service code, these vars already exist and are already set. Don't thread
 `tenant_id` through as an extra parameter where the rest of the codebase reads it from context.
 
@@ -389,8 +389,8 @@ calls shared service code, these vars already exist and are already set. Don't t
 
 | Key | Catches | Where |
 |---|---|---|
-| `(tenant_id, message_id, attachment)` unique index | The same **mail** processed twice (a re-delivered or re-polled message) | `_claim()`, `email_automation/ledger.py:56` |
-| `credit_cards.submitted_at` + partial unique `(tenant, bank_code, doc_no) WHERE submitted_at IS NOT NULL` | The same **document** arriving in two different mails (e.g. forwarded automatically *and* by hand) | `_mark_submitted()`, `email_automation/ledger.py:227`; `is_duplicate` check upstream in `finalize_extraction` |
+| `(tenant_id, message_id, attachment)` unique index | The same **mail** processed twice (a re-delivered or re-polled message) | `_claim()`, `email_automation/ledger.py` |
+| `credit_cards.submitted_at` + partial unique `(tenant, bank_code, doc_no) WHERE submitted_at IS NOT NULL` | The same **document** arriving in two different mails (e.g. forwarded automatically *and* by hand) | `_mark_submitted()`, `email_automation/ledger.py`; `is_duplicate` check upstream in `finalize_extraction` |
 
 Both exist because they answer different questions. The ledger key is checked first and is
 free. The document key can only be known after extraction, because it depends on the printed
@@ -410,7 +410,7 @@ copy of a screen Carmen was to build. It has four deliberate properties:
 - **The posting credential shows status only.** There is no paste or delete (removed 2026-10-06, because a
   customer has no token to paste). The link's `token` is stored as the credential before
   anything is read, and the page says so at the top if that fails (decision-log #35, #38).
-- **It bypasses `apiFetch`** (`features/email-settings/api/emailAutomation.ts:108-128`). It sends the raw Carmen
+- **It bypasses `apiFetch`** (`features/email-settings/api/emailAutomation.ts`). It sends the raw Carmen
   token with no `Bearer` scheme, which is what `_caller()` expects and what Carmen
   itself sends. A 401 here means *Carmen* rejected the token, and the page renders that
   inline. The shared `apiFetch` would treat a 401 as "our own session

@@ -2,7 +2,7 @@
 
 ## Config
 
-All in `backend/app/config.py:193-206`, documented at `backend/.env.example:126-152`.
+All in `backend/app/config.py`, documented at `backend/.env.example`.
 
 | Var | Default | Effect |
 |---|---|---|

@@ -47,15 +47,15 @@ Each is traceable to the code that implements it.
 
 | # | Requirement | Implementation |
 |---|---|---|
-| FR-1 | The owning BU is identified from the envelope, before any LLM spend | `tag_from_recipients()` (`email_automation/imap.py:595`), `resolve_by_tag()` (`email_automation/ingest_settings.py:104`) |
-| FR-2 | A tax ID printed on the document is checked as an independent second signal; disagreement parks the document rather than picking a winner | `foreign_tax_id()` (`email_automation/ingest_settings.py:176`) |
-| FR-3 | An attachment is only processed if it passes two free gates: the BU's sender allow-list, then its filename rules | `sender_allowed()` (`email_automation/imap.py:722`), `match_rules()` (`email_automation/imap.py:766`) |
-| FR-4 | A file is opened (magic-byte check, then this BU's PDF passwords) before anything is charged | `_open_or_fail()` (`email_automation/pipeline.py:781`) |
-| FR-5 | The same mail is never processed twice, and the same document arriving in two different mails is never posted twice | IMAP keyword `$OcrDone` (never `\Seen`, which anyone can set) + atomic `_claim()` on `(tenant_id, message_id, attachment)`; `credit_cards.submitted_at` stamped post-post (`_mark_submitted()`, `email_automation/ledger.py:227`) |
-| FR-6 | Extraction runs through the same pipeline the wizard uses; a GL mapping the BU never configured is filled by AI and saved for next time | `_suggest_missing_mappings()` (`email_automation/pipeline.py:714`) |
-| FR-7 | The GL JV is posted, then the input-tax record; the second can never fail the first | `_post_input_tax()` (`email_automation/pipeline.py:629`) |
+| FR-1 | The owning BU is identified from the envelope, before any LLM spend | `tag_from_recipients()` (`email_automation/imap.py`), `resolve_by_tag()` (`email_automation/ingest_settings.py`) |
+| FR-2 | A tax ID printed on the document is checked as an independent second signal; disagreement parks the document rather than picking a winner | `foreign_tax_id()` (`email_automation/ingest_settings.py`) |
+| FR-3 | An attachment is only processed if it passes two free gates: the BU's sender allow-list, then its filename rules | `sender_allowed()` (`email_automation/imap.py`), `match_rules()` (`email_automation/imap.py`) |
+| FR-4 | A file is opened (magic-byte check, then this BU's PDF passwords) before anything is charged | `_open_or_fail()` (`email_automation/pipeline.py`) |
+| FR-5 | The same mail is never processed twice, and the same document arriving in two different mails is never posted twice | IMAP keyword `$OcrDone` (never `\Seen`, which anyone can set) + atomic `_claim()` on `(tenant_id, message_id, attachment)`; `credit_cards.submitted_at` stamped post-post (`_mark_submitted()`, `email_automation/ledger.py`) |
+| FR-6 | Extraction runs through the same pipeline the wizard uses; a GL mapping the BU never configured is filled by AI and saved for next time | `_suggest_missing_mappings()` (`email_automation/pipeline.py`) |
+| FR-7 | The GL JV is posted, then the input-tax record; the second can never fail the first | `_post_input_tax()` (`email_automation/pipeline.py`) |
 | FR-8 | Every attachment's outcome is recorded with a stable `reason_code`, whether it posted, parked, was skipped, or failed | `_finish()` and `_park_for_review()` — full taxonomy in [04-data-model.md](04-data-model.md#reason_code-taxonomy) |
-| FR-9 | Gmail's forwarding-confirmation handshake is completed automatically — no support call needed | `auto_confirm_forwarding()` (`email_automation/imap.py:674`) |
+| FR-9 | Gmail's forwarding-confirmation handshake is completed automatically — no support call needed | `auto_confirm_forwarding()` (`email_automation/imap.py`) |
 | FR-10 | The feature requires an active monthly package, checked both when the BU switches it on and on every poll (a lapsed package doesn't rewrite settings) | `is_entitled()` gate in `save_settings()` and `_process_message()` |
 | FR-11 | **A document the BU was charged for stays reviewable.** A refusal after a successful extraction parks with its reason recorded, so the reading it paid for can be corrected and posted rather than discarded | `_park_or_finish()` in `_run_document` — decision-log [#22](06-decision-log.md), [§13](07-human-in-the-loop.md) |
 | FR-12 | **The queue shows everything that wants a human in one chip**, whether it needs a decision or a settings change, and a row nobody will act on can be put away so the pile can reach zero | `_chip_expr()` (`services/credit_card/activity.py`), `POST /activity/{id}/dismiss`, `email_documents.dismissed_at` |
@@ -71,18 +71,18 @@ Each is traceable to the code that implements it.
   [02-architecture.md](02-architecture.md#diagram-7--gate-ladder-and-the-cost-boundary).
 - **Tenant isolation.** One BU's PDF passwords are never tried against another BU's file.
   The tag establishes ownership before any file is opened (`rule_passwords()`,
-  `email_automation/credential.py:46`).
+  `email_automation/credential.py`).
 - **Secret handling.** PDF passwords and the Carmen posting token are Fernet-encrypted at
   rest and never returned by any endpoint. Logs and support identify them only by a
   fingerprint (first 8 hex of a SHA-256 hash).
 - **SSRF protection.** Every outbound request this feature makes (token verification, JV
   posting) targets an origin rebuilt from `tenants.host` and run through the same
-  `_validate_uri` check that `/auth/exchange` uses. No raw value from the request payload
+  `validate_uri` check that `/auth/exchange` uses. No raw value from the request payload
   is used.
 - **Abuse resistance on the unauthenticated probe surface.** A caller with no valid Carmen
   token still costs us a DB read and an outbound HTTP call before being rejected. Three
   limits bound that cost: a plausibility pre-check, per-IP and global rate limits, and a
-  30-second negative cache of rejected tokens (`email_automation.py:58-118`).
+  30-second negative cache of rejected tokens (`routers/email_automation/settings_api.py`).
 - **Throughput.** `IMAP_BATCH_SIZE` messages per poll. Attachments within a message are
   processed serially. A full batch costs roughly `batch_size × (one vision call + two
   Carmen posts)`, which sets a practical floor on the poll interval (≥10 minutes; see
