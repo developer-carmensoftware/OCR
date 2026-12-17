@@ -5,8 +5,8 @@ contract each endpoint now owes its table: a `total` counted off the *unlimited*
 the window it was actually given back, and a 400 rather than a silent re-sort when the
 `sort` key is not one it supports.
 
-Every one of these used to answer `total: len(rows)`, i.e. capped at `limit`, so a page
-could never tell the reader how much it was hiding.
+None of these may answer `total: len(rows)`, i.e. capped at `limit`: a page
+must tell the reader how much it is hiding.
 """
 
 from datetime import datetime
@@ -57,9 +57,6 @@ def _paged_db(rows, total, extra_batches=()):
     return db
 
 
-# ── /alerts ───────────────────────────────────────────────────────────────────
-
-
 class TestListAlerts:
     @staticmethod
     def _alert():
@@ -104,9 +101,6 @@ class TestListAlerts:
     async def test_unknown_sort_key_is_refused(self):
         with pytest.raises(ValidationError, match="Cannot sort by"):
             await self._call(_paged_db([], 0, [[]]), sort="whenever")
-
-
-# ── /jobs ─────────────────────────────────────────────────────────────────────
 
 
 class TestListJobs:
@@ -160,9 +154,6 @@ class TestListJobs:
         assert str(stmt.compile(dialect=postgresql.dialect())).lower().count("ilike") == 2
 
 
-# ── /performance-logs ─────────────────────────────────────────────────────────
-
-
 class TestPerformanceLogs:
     @staticmethod
     def _log():
@@ -194,17 +185,14 @@ class TestPerformanceLogs:
         )
 
     async def test_reports_the_real_backlog_behind_a_small_window(self):
-        # There are ~96k rows in this table. The page used to fetch 300 and say nothing,
-        # so "slowest request" meant "slowest of the 300 most recent".
+        # ~96k rows in this table: `total` must be the real backlog, or "slowest request"
+        # silently means "slowest of the newest few".
         result = await self._call(_paged_db([self._log()], 96_016, [[]]), limit=3)
         assert result["total"] == 96_016
 
     async def test_sorting_by_duration_is_allowed_because_it_is_a_real_column(self):
         result = await self._call(_paged_db([self._log()], 1, [[]]), sort="duration_ms")
         assert result["data"][0]["duration_ms"] == 158204.1
-
-
-# ── /sessions ─────────────────────────────────────────────────────────────────
 
 
 class TestListSessions:
@@ -235,7 +223,7 @@ class TestListSessions:
 
     async def test_login_history_reports_its_real_size(self):
         # Sessions are scrubbed after an hour but retained 30 days, so this list is login
-        # history. It was capped at 100 with total=len(rows), i.e. permanently 100.
+        # history. Its total must not be len(rows).
         result = await self._call(_paged_db([self._session()], 123, [[]]), limit=3)
         assert result["total"] == 123
 
@@ -251,9 +239,6 @@ class TestListSessions:
     async def test_unknown_sort_key_is_refused(self):
         with pytest.raises(ValidationError):
             await self._call(_paged_db([], 0, [[]]), sort="tenant_name")
-
-
-# ── credit ledger ─────────────────────────────────────────────────────────────
 
 
 class TestCreditLedger:
@@ -283,8 +268,7 @@ class TestCreditLedger:
         )
 
     async def test_entry_101_is_reachable(self):
-        # The whole reason this moved: a flat newest-100 with no dates and no note, on
-        # the one table whose entire purpose is being auditable.
+        # A flat newest-100 with no dates and no note is not auditable: entry 101 must be reachable.
         rows, total = await self._call(_paged_db([self._entry()], 340), limit=25, offset=100)
         assert total == 340
         assert len(rows) == 1

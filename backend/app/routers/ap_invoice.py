@@ -41,8 +41,7 @@ async def extract_ap_invoice(
 ):
     """Stateless AP Invoice OCR extraction using Vision LLM.
 
-    DB sessions are scoped tightly — the long-running LLM call (2-10s) runs
-    with no connection held, so the pool can't be exhausted under burst load.
+    DB sessions are scoped tightly: the LLM call (2-10s) holds no connection.
     """
     current_document_ref.set(file.filename or "")
     await audit_service.log_action(
@@ -53,13 +52,11 @@ async def extract_ap_invoice(
         ip_address=get_client_ip(request),
     )
 
-    # Validate cheap config/input BEFORE consuming a credit, so a misconfigured
-    # server or a malformed request can't burn a document credit for nothing.
+    # Validate cheap config/input BEFORE consuming a credit.
     if not settings.openrouter_api_key:
         raise HTTPException(status_code=500, detail="OPENROUTER_API_KEY is not configured")
 
-    # Optional page selection (JSON-encoded 0-based list, e.g. "[0,1,3]"). Form data
-    # can't carry a list directly. None/empty → service processes all pages.
+    # JSON-encoded 0-based list, e.g. "[0,1,3]" (form data cannot carry a list); empty = all pages.
     try:
         parsed_pages = parse_selected_pages(selected_pages)
     except ValueError as exc:
@@ -69,27 +66,23 @@ async def extract_ap_invoice(
     if not filename:
         filename = "invoice"
 
-    # Open the PDF before consuming a credit so an encrypted/corrupt PDF fails first
-    # (PdfPasswordRequired → 400 / ExtractionError → 422) without burning a credit.
-    # The page count comes back from the same open — it is what the scan is priced on.
+    # Open the PDF before charging so an encrypted/corrupt one fails first; the same open
+    # returns the page count the scan is priced on.
     page_count = await ensure_pdf_openable(file_bytes, filename, pdf_password)
 
-    # Access gate before any charge — 403 if an admin disabled this module.
+    # Before any charge: 403 if an admin disabled this module.
     await assert_module_enabled(Module.AP_INVOICE)
 
-    # One credit per page sent to the LLM: a 3-page selection costs 3, not 1. Bounded
-    # by MAX_PAGES_PER_CALL, the same cap the extraction itself truncates to.
+    # One credit per page sent to the LLM, bounded by MAX_PAGES_PER_CALL (the extraction's own cap).
     # ponytail: the whole N is charged to a single pool (subscription OR credits) —
     # a tenant with 3 allowance left scanning 5 pages pays 5 credits and strands the 3.
     # Split across pools inside consume_document if that is ever reported.
     pages = billable_pages(page_count, parsed_pages)
     charged = await consume_document(increment=pages)
 
-    # Past this point the credit is charged; refund it if anything below fails so a
-    # failed document (LLM error/timeout) never costs the user.
+    # Charged from here: refund if extraction fails.
     task_id: str | None = None
     try:
-        # Short DB session: create the task row, then release the connection.
         async with async_session() as db:
             task = await create_task(
                 db,
@@ -97,12 +90,11 @@ async def extract_ap_invoice(
                 module_id=Module.AP_INVOICE,
                 original_filename=filename,
                 carmen_user_id=session.carmen_user_id,
-                # `charged` is None when consume_document failed open — nothing was taken.
+                # 0 when consume_document failed open (`charged` is None).
                 charged_docs=pages if charged else 0,
             )
             task_id = str(task.id)
 
-        # LLM extraction — no DB connection held during this call.
         data = await extract_ap_invoice_data(
             file_bytes, filename, task_id, selected_pages=parsed_pages, pdf_password=pdf_password
         )
@@ -111,7 +103,6 @@ async def extract_ap_invoice(
         vendor_name = data.get("vendorName")
         is_duplicate = False
 
-        # Short DB session: duplicate check + insert AP invoice row.
         async with async_session() as db:
             if doc_no and vendor_name:
                 is_duplicate = await has_submitted_doc(

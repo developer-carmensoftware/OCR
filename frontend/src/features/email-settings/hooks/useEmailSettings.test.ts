@@ -61,11 +61,10 @@ const sentBody = () => {
 }
 
 /** `PUT /settings` is a full replace with exactly one exception: `auto_post` is kept when
- *  the payload omits it. That exception only buys anything if this hook actually omits it —
- *  which is the bug it was written for. A BU on auto-post that corrected a filename pattern
- *  used to go back to approving every document, silently. A Save button does not remove
- *  that race (a colleague flipping the switch on Carmen's screen while this tab sat open),
- *  it lengthens it. */
+ *  the payload omits it. That exception only buys anything if this hook actually omits it:
+ *  otherwise a BU on auto-post that corrected a filename pattern goes back to approving every
+ *  document, silently. A Save button does not remove that race (a colleague flipping the
+ *  switch on Carmen's screen while this tab sat open), it lengthens it. */
 describe('the one field that must not ride along', () => {
   it('sends no auto_post when the switch was not touched', async () => {
     const result = await loaded()

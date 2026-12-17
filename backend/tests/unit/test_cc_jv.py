@@ -2,7 +2,7 @@
 Unit tests for services/credit_card/jv.py, the Python twin of
 frontend/src/features/credit-card/lib/ccJv.ts, used by
 email automation (no browser, no human review) to build the same JV a wizard
-user would build by hand. Cases mirror frontend/src/lib/ccJv.test.ts so the two
+user would build by hand. Cases mirror frontend/src/features/credit-card/lib/ccJv.test.ts so the two
 implementations stay provably in sync.
 """
 
@@ -133,7 +133,6 @@ def test_unmapped_payment_types_empty_when_everything_is_mapped():
     assert unmapped_payment_types(details, CONFIG) == []
 
 
-# ── Misread payment types (canonical_payment_type) ────────────────────────────
 #
 # The extractor drops Thai vowel/tone marks often enough that a type the BU
 # mapped months ago arrives unrecognisable. Folding those away must never fold
@@ -214,16 +213,14 @@ def test_genuinely_new_type_still_parks():
     assert unmapped_payment_types(details, THAI_CONFIG) == ["Alipay"]
 
 
-# ── Cross-language contract ───────────────────────────────────────────────────
 #
-# Everything above pins the Python side against hand-written expectations. That was
-# never enough: the wizard builds the same Carmen body in TypeScript
-# (frontend/src/lib/ccJv.ts + hooks/credit-card/useOcrSubmission.ts), the module
-# docstring says the two are "kept deliberately in step", and nothing checked that
-# they were. A drift posts wrong money and no test goes red.
+# Everything above pins the Python side against hand-written expectations. The wizard builds
+# the same Carmen body in TypeScript (frontend/src/features/credit-card/lib/ccJv.ts +
+# hooks/useOcrSubmission.ts) and the module docstring says the two are "kept deliberately in
+# step"; a drift posts wrong money with no test going red.
 #
 # contracts/cc-jv.contract.json is the shared source of truth.
-# frontend/src/lib/ccJv.contract.test.ts asserts the other half against the same file.
+# frontend/src/features/credit-card/lib/ccJv.contract.test.ts asserts the other half against the same file.
 # Change an expectation there and this fails too — that is the whole point.
 
 CONTRACT = json.loads(
@@ -296,16 +293,11 @@ def test_contract_fixture():
         assert body == case["expected"], f"{case['name']}"
 
 
-# ── Settlement report -- the `grouping=`/`total_row=` branch ---------------------
 #
-# Ported from tests/unit/test_ar_reconcile_jv.py (deleted 2026-09-22) when
-# app/services/ar_reconcile_jv.py folded into this module -- decision #28's collapse
-# made the two builders' shapes identical enough that they became one function with
-# two optional keyword arguments rather than two functions. Figures are the real ones
-# from KB1P554V2_SUM_451005282039001_20260721.pdf (settlement 21/07/2026, tax invoice
-# 210726E00035291) rather than invented round numbers, because the thing most likely
-# to break here is grouping a scheme label wrongly, and only real labels have the
-# shape that catches it.
+# Figures are the real ones from KB1P554V2_SUM_451005282039001_20260721.pdf (settlement
+# 21/07/2026, tax invoice 210726E00035291) rather than invented round numbers, because the thing
+# most likely to break here is grouping a scheme label wrongly, and only real labels have the
+# shape that catches it (decision-log #28, #29).
 #
 # Covers FRD QA matrix TC-REC-001 (Detail), TC-REC-002 (Summary) and TC-REC-005
 # (template tag replacement).
@@ -366,7 +358,7 @@ def _ar_summary_mappings():
 def _ar_cc_mappings(commission="5001", tax="5002", net="1010"):
     """The BU's existing credit-card commission/tax/net mapping -- the same dict the
     fee-invoice branch above reads, merged into the one `mappings` dict every real
-    caller now passes (decision #3: no separate table for these three)."""
+    caller now passes (decision-log #29: no separate table for these three)."""
     return {
         "commission": {"dept": "GEN", "acc": commission},
         "tax": {"dept": "GEN", "acc": tax},
@@ -377,7 +369,7 @@ def _ar_cc_mappings(commission="5001", tax="5002", net="1010"):
 def _ar_build(post_type, credit_mappings, detail=None, total_row=AR_TOTAL_ROW, cc_maps=None):
     """`build_jv_rows` exercised with the merged single dict every real caller uses:
     commission/tax/net plus this post type's credit-side keys, looked up by one
-    `mappings.get(key)` -- there is no separate `cc_mappings` parameter any more."""
+    `mappings.get(key)`; there is no separate `cc_mappings` parameter."""
     merged = {**(cc_maps if cc_maps is not None else _ar_cc_mappings()), **credit_mappings}
     return build_jv_rows(
         detail if detail is not None else _ar_rows(),
@@ -387,7 +379,7 @@ def _ar_build(post_type, credit_mappings, detail=None, total_row=AR_TOTAL_ROW, c
     )
 
 
-# -- TC-REC-001: Detail ---------------------------------------------------------
+# TC-REC-001: Detail
 
 
 def test_settlement_detail_posts_one_credit_per_printed_payment_type():
@@ -399,14 +391,14 @@ def test_settlement_detail_posts_one_credit_per_printed_payment_type():
     assert [d["debit"] for d in debits] == [582.99, 40.81, 24467.20]
     assert all(d["credit"] == 0 for d in debits)
     assert [d["acc"] for d in debits] == ["5001", "5002", "1010"]
-    # The payment type alone -- no `Tax Inv.# <doc_no> - ` prefix since 2026-09-29.
+    # The payment type alone, with no `Tax Inv.# <doc_no> - ` prefix.
     assert [c["desc"] for c in credits] == [t for t, _ in AR_SAMPLE]
     assert is_balanced(out)
     assert sum(c["credit"] for c in credits) == AR_TOTAL
     assert sum(d["debit"] for d in debits) == AR_TOTAL
 
 
-# -- TC-REC-002: Summary ---------------------------------------------------------
+# TC-REC-002: Summary
 
 
 def test_settlement_summary_folds_schemes_onto_their_first_token():
@@ -425,7 +417,7 @@ def test_settlement_leg_carries_the_group_it_posts_under():
     """The review pane joins printed lines to legs on `key`, not by parsing `desc`.
 
     `desc` is the posted wording, which is free to change without breaking the join
-    (it carried a `Tax Inv.# ... - ` prefix until 2026-09-29). None of the three fixed debit legs belongs to a group and
+    (no `Tax Inv.# ... - ` prefix). None of the three fixed debit legs belongs to a group and
     all three say so with an empty key -- same as the fee-invoice legs above.
     """
     detail = _ar_build(PostType.DETAIL, _ar_detail_mappings())
@@ -457,7 +449,7 @@ def test_group_key_leaves_detail_labels_alone():
     assert group_key("JCB", PostType.SUMMARY) == "JCB"
 
 
-# -- TC-REC-004: an unseen scheme parks instead of joining a group -------------
+# TC-REC-004: an unseen scheme parks instead of joining a group
 
 
 def test_settlement_new_scheme_becomes_its_own_unmapped_key():
@@ -522,7 +514,7 @@ def test_settlement_missing_fixed_debit_key_is_unmapped_regardless_of_amount():
     ]
 
 
-# -- FRD Sec.8 case 5: refunds and chargebacks ------------------------------------
+# FRD Sec.8 case 5: refunds and chargebacks
 #
 # The debit side does not derive from the credit rows (decision #28), so these
 # fixtures supply a `total_row` whose three figures sum to whatever the synthetic
@@ -562,9 +554,6 @@ def test_settlement_lone_negative_group_still_posts_as_a_debit_leg():
     assert not is_balanced(out), "nothing on the debit side answers the refund"
 
 
-# -- Degenerate input --------------------------------------------------------------
-
-
 def test_settlement_document_with_no_amounts_produces_no_jv():
     assert _ar_build(PostType.DETAIL, _ar_detail_mappings(), detail=[]) == []
     zero_row = _ar_rows([("VS INTER PREM", "0.00")])
@@ -579,7 +568,7 @@ def test_settlement_unmapped_key_still_appears_in_the_rows_so_the_reviewer_can_s
     assert is_balanced(out)
 
 
-# -- TC-REC-005: description template ----------------------------------------------
+# TC-REC-005: description template
 
 
 def test_settlement_template_tags_are_replaced():
@@ -614,13 +603,10 @@ def test_settlement_every_tag_is_supported_and_unset_ones_collapse():
     )
 
 
-# -- Ticket D (2026-09-22): one description mechanism, not two ---------------------
+# One description mechanism (decision-log #30, #32)
 #
-# `render_jv_description` used to be settlement-only; the fee-invoice path did its own
-# plain `base - doc_date` concatenation inside `build_gljv_payload`. Both now go
-# through `render_description`. Until 2026-09-30 a value with no tag had ` - doc_date`
-# appended; now the saved text is the whole sentence and the date appears only where a
-# `{Settlement_Date}` tag puts it.
+# Settlement and fee-invoice JVs both go through `render_description`. A saved value with no
+# tag posts as written; the date appears only where a `{Settlement_Date}` tag puts it.
 
 
 def test_render_description_with_no_tag_posts_exactly_as_saved():
@@ -662,9 +648,8 @@ def test_resolve_jv_description_reads_the_bank_scoped_config_entry():
 
 
 def test_build_gljv_payload_default_description_is_tag_aware():
-    """The exact fallback `_ar_description` used to compute by hand before it was
-    deleted (Ticket D) -- proof the merge did not change what a settlement JV posts,
-    only where the wording comes from."""
+    """The default description stays the settlement JV's exact wording. Only where the
+    wording comes from is shared with the fee-invoice path (decision-log #30)."""
     config = SimpleNamespace(
         file_prefix="IC",
         file_source="ACKB",
@@ -691,7 +676,7 @@ def test_build_gljv_payload_default_description_is_tag_aware():
 
 
 def test_build_gljv_payload_default_description_without_a_tag_has_no_date():
-    """No auto date since 2026-09-30, deliberately not migrated: a description saved
+    """No auto date (decision-log #32), deliberately not migrated: a description saved
     before then posts as saved until its BU inserts `{Settlement_Date}`."""
     config = SimpleNamespace(
         file_prefix="IC",
@@ -723,7 +708,6 @@ def test_build_gljv_payload_an_explicit_description_overrides_the_default():
     assert payload["Description"] == "Already rendered"
 
 
-# -- total_row missing --------------------------------------------------------------
 #
 # `_normalize_ar_settlement` already warns when the anchor row cannot be found on the
 # real document -- this is the arithmetic's own behaviour in that case, not a
@@ -737,12 +721,9 @@ def test_settlement_missing_total_row_posts_zero_on_every_debit_leg():
     assert not is_balanced(out), "credits still post; debits do not -- a real imbalance"
 
 
-# -- is_balanced is a real check now -----------------------------------------------
 #
-# Before 2026-09-18 the debit leg was derived from the sum of the very rows it was
-# compared against, so this could never return False for the builder's own output
-# (decision #28). The two sides are now independent readings of the same page and
-# can disagree.
+# The debit leg and the grouped rows are independent readings of the same page, so they can
+# disagree (decision-log #28); the check must be able to return False.
 
 
 def test_settlement_is_balanced_catches_a_total_row_that_disagrees_with_the_grouped_rows():

@@ -56,9 +56,6 @@ def _global():
     return admin_client(tenant_scope="")
 
 
-# ── Credits: the `_assert_scope` family ──────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     "method,path",
     [
@@ -119,9 +116,6 @@ def test_the_order_list_is_narrowed_to_the_scope(tenants, order_b):
     assert order_b in all_ids, "a global admin could not see the order either"
 
 
-# ── Tenants / modules ────────────────────────────────────────────────────────
-
-
 def test_a_scoped_admin_cannot_open_another_bus_tenant_page(tenants):
     with _scoped(tenants) as c:
         r = c.get(f"{ADMIN}/tenants/{tenants.b}")
@@ -152,9 +146,6 @@ def test_a_scoped_admin_cannot_toggle_another_bus_module(tenants, real_engine):
             )
 
     assert run(_enabled()) is True, "a scoped admin disabled another BU's module"
-
-
-# ── Sessions ─────────────────────────────────────────────────────────────────
 
 
 def test_the_session_list_is_narrowed_to_the_scope(tenants):
@@ -189,9 +180,6 @@ def test_a_scoped_admin_cannot_revoke_another_bus_session(tenants, real_engine):
     assert run(_active()) is True, "a scoped admin revoked another BU's session"
 
 
-# ── Maintenance ──────────────────────────────────────────────────────────────
-
-
 def test_a_scoped_admin_cannot_put_another_bu_into_maintenance(tenants, real_engine):
     """`PUT /admin/maintenance/tenant/{id}` takes a client-supplied tenant id. If it does
     not consult `tenant_scope`, an admin scoped to one BU can take another BU offline."""
@@ -224,9 +212,6 @@ def test_a_scoped_admin_cannot_put_another_bu_into_maintenance(tenants, real_eng
         f"a scoped admin was allowed to switch maintenance for another BU "
         f"({r.status_code}); override written: {landed!r}"
     )
-
-
-# ── Email ingestion ──────────────────────────────────────────────────────────
 
 
 def test_the_email_document_list_is_narrowed_to_the_scope(tenants, real_engine):
@@ -270,9 +255,6 @@ def test_the_business_unit_list_does_not_hand_out_every_bus_ingest_tag(tenants):
     )
 
 
-# ── AR customer profiles ─────────────────────────────────────────────────────
-
-
 def test_ar_profiles_are_not_handed_to_a_scoped_admin_wholesale(tenants):
     """These carry buyer names and tax IDs for every paying customer."""
     with _scoped(tenants) as c:
@@ -280,9 +262,6 @@ def test_ar_profiles_are_not_handed_to_a_scoped_admin_wholesale(tenants):
     assert r.status_code in (403, 404) or r.json() == [], (
         f"a scoped admin received {len(r.json())} AR customer profiles across all BUs"
     )
-
-
-# ── The global admin still works ─────────────────────────────────────────────
 
 
 def test_a_global_admin_reaches_both_bus(tenants):

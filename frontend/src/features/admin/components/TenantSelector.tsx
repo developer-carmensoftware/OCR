@@ -20,7 +20,7 @@ interface TenantSelectorProps {
   placeholder?: string
 }
 
-/** The endpoint's maximum. It defaulted to 200, so BU #201 was simply not in the list. */
+/** The endpoint's maximum, so every BU is in the list. */
 const TENANT_LIMIT = 500
 
 const label = (t: Tenant) => `${t.name || t.host} (${t.bu_code})`
@@ -67,7 +67,7 @@ export default function TenantSelector({
         onChange={e => {
           const next = e.target.value
           setText(next)
-          // Empty box means "all tenants" — the same thing the old blank <option> did.
+          // Empty box means "all tenants".
           if (!next.trim()) {
             if (value) onChange('')
             return

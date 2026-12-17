@@ -22,8 +22,6 @@ interface ErrorRow {
 export default function ErrorsPage() {
   const { t } = useT()
   const [groupBy, setGroupBy] = useState<GroupBy>('module')
-  // The old dropdown stopped at 7 days — narrower even than the 30 the API allowed, and
-  // both are now a year. "Has this module ever failed?" was unanswerable here.
   const [period, setPeriod] = useState(() => lastDays(7))
   const [tenantId, setTenantId] = useState('')
   const [rows, setRows] = useState<ErrorRow[]>([])
@@ -45,8 +43,6 @@ export default function ErrorsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupBy, hours, tenantId])
 
-  // Was a hand-rolled <table> with no sorting at all — on the page whose whole job is
-  // "which module is failing", the one thing you could not do was order by error rate.
   const columns: Column<ErrorRow>[] = [
     {
       key: 'group',

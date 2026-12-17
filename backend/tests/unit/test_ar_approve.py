@@ -76,9 +76,6 @@ async def _approve(db, row, *, built, rows_from_client=None, carmen_result=None)
     return result, build
 
 
-# ── What posts ────────────────────────────────────────────────────────────────
-
-
 def _as_sent(built):
     """`built`'s rows as the review screen sends them: the fixed legs keyed."""
     keys = iter(["commission", "tax", "net"])
@@ -212,7 +209,7 @@ async def test_a_copy_already_posted_is_refused_with_a_code_the_screen_can_read(
 
 @pytest.mark.asyncio
 async def test_a_settlement_report_files_its_own_input_tax_record():
-    """Since decision #28 the fee invoice that used to file this is no longer processed
+    """Since decision-log #28 the fee invoice is not processed
     once AR reconciliation covers a bank, so the settlement report claims the VAT itself —
     from its own `total_row`, not `extracted.details` (whose per-scheme rows print no
     commission/VAT of their own, only dashes)."""
@@ -259,7 +256,7 @@ async def test_a_settlement_report_with_no_total_row_claims_nothing():
 @pytest.mark.asyncio
 async def test_a_fee_invoice_still_posts_the_rows_it_was_given():
     """The AR branch must not capture the path it was added beside."""
-    row = _pending_row()  # no doc_type in the payload — everything parked before today
+    row = _pending_row()  # no doc_type in the payload — a row parked before the field existed
     db = _ReviewDB(row)
     edited = [{"dept": "OPS", "acc": "9999", "debit": 42.0, "credit": 0.0}]
 
@@ -273,9 +270,6 @@ async def test_a_fee_invoice_still_posts_the_rows_it_was_given():
 
     assert build.call_args.args[0] == edited
     assert build.call_args.kwargs["description"] is None, "config-derived wording, as before"
-
-
-# ── What refuses ──────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -293,7 +287,7 @@ async def test_approving_with_an_unmapped_type_refuses_and_names_it():
 async def test_an_unbalanced_entry_refuses_rather_than_posting():
     """Since decision #28 the debit side (commission/VAT/net) comes from the report's own
     total row, independent of the credit rows it is compared against — so `balanced` is a
-    real check now, not the tautology it used to be, and this is what stands between a
+    a real check, not a tautology, and this is what stands between a
     genuine mismatch and Carmen. `_review_flags` already parks a document in this state;
     this is the belt to that brace on the direct-approve path."""
     row = _ar_row()

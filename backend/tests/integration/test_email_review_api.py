@@ -90,9 +90,6 @@ def _paginated(rows, total=None):
     return _fake
 
 
-# ── GET /documents ───────────────────────────────────────────────────────────
-
-
 def test_the_queue_reports_the_gross_total_not_the_net(monkeypatch):
     """Σ pay_amt is what lands on the credit side of the JV, so it is the number a
     reviewer is agreeing to. Summing `total` instead would show the net and quietly
@@ -139,11 +136,8 @@ def test_the_queue_asks_only_for_this_tenants_pending_rows(monkeypatch):
 
     assert "tenant_id" in seen["sql"] and "status" in seen["sql"]
     assert uuid.UUID(TENANT) in seen["params"].values()
-    # The status filter is an IN over the tab's statuses now, so it binds as a list.
+    # The status filter is an IN over the tab's statuses, so it binds as a list.
     assert ["pending_review"] in seen["params"].values()
-
-
-# ── GET /documents/{id} ──────────────────────────────────────────────────────
 
 
 def test_opening_a_document_returns_the_payload_the_screen_edits():
@@ -232,9 +226,6 @@ def test_a_fee_invoice_carries_no_ar_jv():
     assert body["ar_jv"] is None
 
 
-# ── GET /status ──────────────────────────────────────────────────────────────
-
-
 def test_status_reuses_the_settings_services_blockers(monkeypatch):
     """Re-deriving "is this BU set up" here would let the queue screen and the settings
     screen disagree about it."""
@@ -278,9 +269,6 @@ def test_status_reuses_the_settings_services_blockers(monkeypatch):
         # the row shows, but not in what is now owed.
         "counts": {"review": 3, "posted": 7, "problem": 3, "skipped": 101},
     }
-
-
-# ── Tabs ─────────────────────────────────────────────────────────────────────
 
 
 def test_each_tab_asks_for_its_own_statuses(monkeypatch):
@@ -342,9 +330,6 @@ def test_a_resolved_row_reports_its_ledger_columns_not_a_zero_amount(monkeypatch
     assert row["jv_no"] == "JV-9001"
     assert row["reviewed_by_name"] == "somchai"
     assert row["total"] == 0.0 and row["doc_date"] is None and row["flags"] == []
-
-
-# ── The auto-post switch ─────────────────────────────────────────────────────
 
 
 def test_this_router_cannot_write_the_switch():

@@ -128,8 +128,7 @@ describe('NotificationBell — release notes', () => {
   })
 })
 
-// These carry no order_id, so before the detail dialog existed they dumped the
-// user on the credit-order history page — an unrelated surface.
+// These carry no order_id, so they open the detail dialog, not the credit-order history.
 describe('NotificationBell — email automation rows', () => {
   beforeEach(() => {
     items = [failedRow]
@@ -175,9 +174,9 @@ describe('NotificationBell — email automation rows', () => {
   })
 })
 
-// Blocked/failed rows collapse per reason since 2026-09-23 (notify_collapsed in
+// Blocked/failed rows collapse per reason (notify_collapsed in
 // services/shared/notification.py): a `count` and no `document_id`, so there is no single
-// document left to open a dialog for.
+// document to open a dialog for.
 describe('NotificationBell — collapsed blocked/failed rows', () => {
   const blockedRow: BellItem = {
     id: 'uuid-4',
@@ -207,12 +206,9 @@ describe('NotificationBell — collapsed blocked/failed rows', () => {
   })
 })
 
-// The other shape `document_blocked` carries in existing data: a bare `{blocked: N}`
-// queue-level count from before 2026-09-23, written by the `_notify_pending` this session
-// deleted. No document_id, so — unlike the collapsed-per-reason shape above — there was
-// never a document to show, and the old code opened an empty detail dialog for it (found
-// via Playwright MCP against real dev data: Document —, Bank —, Doc no. —, "The document
-// could not be processed.").
+// The other `document_blocked` shape in existing data: a bare `{blocked: N}` queue-level
+// count from before 2026-09-23. It has no document_id, so there is no document to show;
+// the bell must not open an empty detail dialog for it.
 describe('NotificationBell — orphaned {blocked: N} rows (pre-2026-09-23 shape)', () => {
   const orphanRow: BellItem = {
     id: 'uuid-6',

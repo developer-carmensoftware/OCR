@@ -82,8 +82,7 @@ export default function UsagePage() {
   const [loading, setLoading] = useState(false)
   const { from, to } = period
   // Past 92 days the daily query is unbounded in rows, so the API answers from the
-  // monthly rollup instead. That is what makes a year of history reachable here at all
-  // — it used to be a red "Date range too wide" toast.
+  // monthly rollup instead, which keeps a year of history reachable.
   const granularity = granularityFor(period)
 
   useEffect(() => {

@@ -5,8 +5,8 @@
  * has no tenant column, so isolation is entirely the `t:<tenant>:` prefix that `appKey()`
  * puts on every business key, plus the wipe on tenant switch.
  *
- * `draft.test.ts` covers this for drafts. Nothing covered `storage.ts` itself, which is
- * where the accounting config, the GL mapping and the wizard state live.
+ * `draft.test.ts` covers this for drafts; this covers `storage.ts` itself, where the
+ * accounting config, the GL mapping and the wizard state live.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'

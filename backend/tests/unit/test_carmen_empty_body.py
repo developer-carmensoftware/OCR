@@ -16,9 +16,6 @@ from app.services.shared.carmen import get_jv_by_source, get_vendor_invoices
 SVC = "app.services.shared.carmen"
 
 
-# ── Helpers ──────────────────────────────────────────────────────────────────
-
-
 def _mock_resp(status=200, body=b"", json_data=None):
     resp = MagicMock()
     resp.status_code = status
@@ -48,9 +45,6 @@ def _patch_carmen(resp, method="get"):
         patch(f"{SVC}._base_url", return_value="http://fake"),
         patch(f"{SVC}._headers", return_value={"Authorization": "Bearer tok"}),
     ]
-
-
-# ── get_vendor_invoices ──────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -105,9 +99,6 @@ async def test_vendor_invoices_500_raises():
             p.stop()
 
 
-# ── get_jv_by_source ────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_jv_by_source_empty_body_returns_empty_list():
     patches = _patch_carmen(_mock_resp(200, b""))
@@ -133,10 +124,9 @@ async def test_jv_by_source_valid_json():
             p.stop()
 
 
-# ── post_input_tax ──────────────────────────────────────────────────────────
 #
-# A rejection with a JSON body used to be handed back as if it were the created record,
-# so the wizard toasted "Input Tax added" over a document Carmen never filed.
+# A rejection with a JSON body must raise, not be handed back as if it were the created
+# record, or the wizard toasts "Input Tax added" over a document Carmen never filed.
 
 
 @pytest.mark.asyncio
@@ -156,13 +146,11 @@ async def test_post_input_tax_rejection_with_json_body_raises():
             p.stop()
 
 
-# ── every write call, not just post_input_tax ────────────────────────────────
 #
-# post_input_tax was fixed for the JSON-body rejection alone. Its four siblings kept
-# `return resp.json()` without ever reading the status, so on 2026-08-28 a 401 answered
-# with `{"Message": "Authorization has been denied…"}` reached email_ingest_service as an
-# ordinary result with no `Code`, and three documents were filed as "Carmen rejected the
-# JV" when the BU's posting token was simply dead. Reverting `_json_or_raise` fails here.
+# Every write call must read the status, not just `return resp.json()`: a 401 answered with
+# `{"Message": "Authorization has been denied…"}` would reach the email pipeline as an ordinary
+# result with no `Code`, and documents would be filed as "Carmen rejected the JV" when the BU's
+# posting token was simply dead. Reverting `_json_or_raise` fails here.
 
 
 @pytest.mark.asyncio
@@ -201,9 +189,6 @@ async def test_post_input_tax_success_returns_body():
     finally:
         for p in patches:
             p.stop()
-
-
-# ── fetch_vendor_history ─────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio

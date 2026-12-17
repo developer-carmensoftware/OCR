@@ -87,8 +87,7 @@ async def list_notifications(
     `unread_count` deliberately ignores the window: the bell's badge must report every
     unread notification, not just the unread ones that happen to be on this page.
     """
-    # Total and unread are two aggregates over the same rows: one statement, then the page. (It was
-    # `paginate()`'s COUNT, its page, and a separate unread COUNT: three round trips for two numbers.)
+    # Total and unread are two aggregates over the same rows: one statement, then the page.
     total, unread = (
         await db.execute(
             select(

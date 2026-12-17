@@ -49,7 +49,7 @@ def _make_db(*batches):
 def _make_failures_db(*batches, total=None):
     """`_make_db` plus the leading COUNT that get_extraction_failures now runs.
 
-    `total` used to be len(rows), which could never reveal that the 500-row cap had
+    `total` must not be len(rows), which could never reveal that the 500-row cap had
     bitten and left the page's grouped cause counts describing a sample.
     """
     db = AsyncMock()
@@ -73,9 +73,6 @@ def _task(task_id, *, error="boom", filename="doc.pdf", tenant=None, module="cre
     return t
 
 
-# ── /extraction-failures ─────────────────────────────────────────────────────
-
-
 class TestExtractionFailuresEndpoint:
     async def _call(self, db, admin=None, **kwargs):
         from app.routers.admin.usage import extraction_failures
@@ -91,8 +88,7 @@ class TestExtractionFailuresEndpoint:
         )
 
     async def test_rejects_range_wider_than_a_year(self):
-        # The guard must fire before any query runs. The ceiling is a year, not the old
-        # 92 days: this endpoint is bounded by its own row limit, and the reason the cap
+        # The guard must fire before any query runs. The ceiling is a year: this endpoint is bounded by its own row limit, and the reason the cap
         # existed (an unbounded row count) only ever applied to /usage-summary.
         db = _make_failures_db()
         with pytest.raises(ValidationError, match="max 366 days"):
@@ -100,8 +96,7 @@ class TestExtractionFailuresEndpoint:
         db.execute.assert_not_called()
 
     async def test_accepts_a_full_year(self):
-        # The complaint this whole change answers: a range past 30-ish days used to come
-        # back as a red toast instead of data.
+        # A range past 30-ish days answers with data, not a red toast.
         db = _make_failures_db([])
         result = await self._call(db, from_date=date(2026, 1, 1), to_date=date(2026, 7, 1))
         assert result["from"] == "2026-01-01"
@@ -126,9 +121,6 @@ class TestExtractionFailuresEndpoint:
             db, admin=_make_admin(is_global=False, tenant_scope="t-owned"), tenant_id="t-other"
         )
         assert result["tenant_id"] == "t-owned"
-
-
-# ── get_extraction_failures ──────────────────────────────────────────────────
 
 
 class TestGetExtractionFailures:
@@ -210,9 +202,6 @@ class TestGetExtractionFailures:
         assert len(result["data"]) == 1
 
 
-# ── get_tenant_engagement_map ────────────────────────────────────────────────
-
-
 class TestTenantEngagementMap:
     async def _call(self, db, tenant_uuids, today=None):
         from app.services.admin.usage_analytics import get_tenant_engagement_map
@@ -290,7 +279,7 @@ class TestTenantEngagementMap:
         assert row["days_idle"] == 8
 
 
-# ── call_type: extract vs suggest must never blend ───────────────────────────
+# call_type: extract vs suggest must never blend
 
 
 class TestCallTypeSplit:
@@ -335,9 +324,6 @@ class TestCallTypeSplit:
             )
 
         assert captured["row"].call_type == "suggest"
-
-
-# ── GET /admin/tenants — the include_engagement default ──────────────────────
 
 
 class TestListTenantsEngagementFlag:

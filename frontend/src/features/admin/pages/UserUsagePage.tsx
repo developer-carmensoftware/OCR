@@ -51,9 +51,6 @@ function getCols(t: ReturnType<typeof useT>['t']): Column<UserRow>[] {
 
 export default function UserUsagePage() {
   const { t } = useT()
-  // The "order by" dropdown is gone — it offered three of the five orders the column
-  // headers appear to promise, and the headers used to disagree with it anyway. Both
-  // now drive the same server-side sort over the whole aggregate.
   const { params, set, server } = useTableQuery({
     defaultSort: 'total_calls',
     filters: { tenant_id: '', from: daysAgo(30), to: today() },

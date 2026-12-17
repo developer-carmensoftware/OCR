@@ -90,7 +90,7 @@ def test_garbage_is_401_not_an_exception_from_the_jwt_library():
     assert exc.value.status_code == 401
 
 
-# ── The maintenance dependency still gates on configs:write ───────────────────
+# The maintenance dependency still gates on configs:write
 
 
 def test_maintenance_auth_refuses_a_signed_token_without_the_permission():

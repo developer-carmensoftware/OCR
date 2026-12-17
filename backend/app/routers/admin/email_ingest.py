@@ -1,17 +1,13 @@
-"""Admin endpoints for Email Automation — the read side of a write-only feature.
+"""Admin endpoints for Email Automation: what happened to a document a BU forwarded.
 
-`email_documents` records every mail the pipeline reached a verdict on, and until now
-nothing read a row of it: the only query anywhere was a per-BU `COUNT` on the customer's
-own settings screen. Answering "what happened to the document this BU forwarded" meant
-opening a SQL client, and the two admin pages that look adjacent both miss it —
-`#/admin/extractions` reads `ocr_tasks`, so it only sees documents that got past
-`consume_document` (every `no_rule_match` and `sender_not_allowed` is invisible there),
-and `#/admin/jobs` reads `job_runs`, which carries no tenant for these jobs.
+`email_documents` records every mail the pipeline reached a verdict on. The adjacent
+admin pages miss it: `#/admin/extractions` reads `ocr_tasks`, so every `no_rule_match` and
+`sender_not_allowed` is invisible there, and `#/admin/jobs` reads `job_runs`, which has no
+tenant for these jobs.
 
-The poll triggers live here rather than being called on `/api/v1/carmen/email-ingest/*`
-(which would already accept an admin JWT) for two reasons: `middleware/maintenance.py`
-allowlists the `/api/v1/admin` prefix only, so the carmen route 503s exactly when an
-operator most needs it, and one prefix keeps the page's client uniform.
+The poll triggers live here, not on `/api/v1/carmen/email-ingest/*`, because
+`middleware/maintenance.py` allowlists only the `/api/v1/admin` prefix (the carmen route
+503s when an operator most needs it) and one prefix keeps the page's client uniform.
 """
 
 import asyncio
@@ -38,12 +34,11 @@ from .deps import require_permission
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# How long the browser waits for a poll before the endpoint answers "still running".
-# `adminFetch` aborts at 30s while a full batch runs minutes, so the wait is bounded
-# here instead of letting the request die in the client with the work still in flight.
+# How long the endpoint waits for a poll before answering "still running": `adminFetch`
+# aborts at 30s while a full batch runs minutes.
 POLL_WAIT_SECONDS = 25
 
-# The window `email-confirm` itself uses — see `CONFIRM_WINDOW_HOURS` in the service.
+# The window `email-confirm` itself uses (`CONFIRM_WINDOW_HOURS` in the service).
 AWAITING_WINDOW_HOURS = 24
 
 
@@ -60,10 +55,8 @@ async def list_email_documents(
 ):
     """One row per (message, attachment) the pipeline reached a verdict on.
 
-    `counts` is returned beside the rows because the first question about a BU's mail is
-    almost never about one document — it is "how many of these failed, and all for the
-    same reason?". It is computed over the same filters minus `status`, so selecting a
-    status narrows the table without making the tallies lie about what else is there.
+    `counts` is computed over the same filters minus `status`, so selecting a status
+    narrows the table without the tallies hiding what else is there.
     """
     scope = tenant_id if admin.is_global else admin.tenant_scope
 
@@ -95,8 +88,7 @@ async def list_email_documents(
         ).all()
     }
 
-    # Left join: a row that never reached `consume_document` has no task, and those are
-    # precisely the rows this page exists to show.
+    # Left join: a row that never reached `consume_document` has no task.
     q = (
         _filters(select(EmailDocument, OCRTask.charged_docs, OCRTask.original_filename))
         .join(OCRTask, OCRTask.id == EmailDocument.task_id, isouter=True)
@@ -124,8 +116,7 @@ async def list_email_documents(
                 "error_message": doc.error_message,
                 "auth_verdict": doc.auth_verdict,
                 "task_id": str(doc.task_id) if doc.task_id else None,
-                # Name first: the id is here for the rare case two people share a
-                # display name, but nobody debugging a JV wants to read a UUID.
+                # Name first; the id disambiguates a shared display name.
                 "reviewed_by_name": doc.reviewed_by_name,
                 "reviewed_by": doc.reviewed_by,
                 "reviewed_at": doc.reviewed_at.isoformat() if doc.reviewed_at else None,
@@ -141,11 +132,9 @@ async def list_email_documents(
 async def _cron_health(db: AsyncSession) -> dict | None:
     """Last run of each `email-*` pg_cron job, straight from pg_cron's own bookkeeping.
 
-    Deliberately not `job_runs`: `_record_run` writes nothing for a poll that found no
-    mail, so on that table a healthy quiet mailbox and a dead scheduler look identical.
-    `cron.job_run_details` records every firing, which is the only source that separates
-    the two. Returns None where pg_cron is absent (a plain Postgres, a test database) so
-    the page can say "not scheduled" instead of erroring.
+    Not `job_runs`: `_record_run` writes nothing for a poll that found no mail, so a quiet
+    mailbox and a dead scheduler look identical there; `cron.job_run_details` records every
+    firing. Returns None where pg_cron is absent so the page can say "not scheduled".
     """
     try:
         rows = (
@@ -218,8 +207,7 @@ async def email_ingest_health(
     }
 
     return {
-        # `job_runs` says what the last poll that found mail did; pg_cron says whether
-        # the scheduler fired at all. The page needs both to tell quiet from dead.
+        # job_runs: what the last poll with mail did; pg_cron: whether the scheduler fired.
         "cron": await _cron_health(db),
         "last_runs": jobs,
         "documents_24h": documents_24h,
@@ -242,14 +230,11 @@ async def list_email_business_units(
 ):
     """Every BU that has configured email ingest, and how far each one got.
 
-    Gated on `configs:write`, not on a read permission, because the row carries the
-    ingest tag — and the tag IS the authority to write documents into that BU's ledger
-    and spend its credits. `viewer` holds every `*:read`, so a read gate would hand that
-    out. Same reasoning `PUT /carmen/settings` already applies to `ingest_address`.
+    Gated on `configs:write`, not a read permission: the row carries the ingest tag, which
+    IS the authority to write documents into that BU's ledger and spend its credits, and
+    `viewer` holds every `*:read` (as for `ingest_address` in `PUT /carmen/settings`).
 
-    That same tag is exactly why a scoped admin narrows here rather than seeing the
-    whole table like `list_email_documents` lets them opt into: unlike a document row,
-    this row's payload IS the credential for another BU's inbound mail.
+    For the same reason a scoped admin is narrowed here, unlike `list_email_documents`.
     """
     scope = None if admin.is_global else admin.tenant_scope
     stmt = (
@@ -261,8 +246,7 @@ async def list_email_business_units(
         stmt = stmt.where(EmailIngestSettings.tenant_id == scope)
     rows = (await db.execute(stmt)).all()
 
-    # One grouped query rather than `document_counts` per tenant: that helper takes a
-    # single settings row and would be N round trips here.
+    # One grouped query: `document_counts` takes a single settings row (N round trips).
     totals = {
         str(r.tenant_id): (r.n, r.last)
         for r in (
@@ -309,12 +293,10 @@ async def poll_now(
     limit: int | None = Query(None, ge=1, le=100),
     _admin: AdminPrincipal = Depends(require_permission("configs", "write")),
 ):
-    """Run one mailbox poll now instead of waiting up to ten minutes for the cron.
+    """Run one mailbox poll now instead of waiting for the cron.
 
-    Bounded wait, unbounded work: `asyncio.shield` keeps the poll running when the wait
-    expires, because cancelling mid-document would abandon a charged credit and a
-    half-posted JV. A slow batch therefore answers "running" and finishes in the
-    background; the operator refreshes rather than being told it failed.
+    `asyncio.shield` keeps the poll running when the wait expires: cancelling mid-document
+    would abandon a charged credit and a half-posted JV. A slow batch answers "running".
     """
     if not settings.imap_host:
         return {"status": "disabled", "reason": "IMAP not configured"}
@@ -332,7 +314,6 @@ async def sweep_confirmations_now(
 ):
     """Follow any Gmail forwarding-confirmation link waiting in the mailbox.
 
-    Costs nothing: it reads only mail from Google, opens no attachment and calls no
-    model, which is why it is a separate button from the document poll.
+    Costs nothing: it reads only mail from Google and calls no model, hence its own button.
     """
     return await ingest.sweep_confirmations()

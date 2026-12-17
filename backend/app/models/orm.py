@@ -1,7 +1,5 @@
 """
-Backward-compatible re-export hub. All symbols still importable from app.models.orm.
-
-New code should import directly from the domain modules:
+Re-export hub: every model is importable from app.models.orm. Prefer the domain modules:
   app.models.mixins       — TimestampMixin, SoftDeleteMixin, WriterMixin, TenantFKMixin
   app.models.identity     — Plan, Tenant
   app.models.admin        — AdminUser, Role, Permission, RolePermission, AdminUserRole, APIKey, APIKeyUsage

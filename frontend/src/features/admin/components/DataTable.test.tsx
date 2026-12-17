@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 
-// The sort arrow used to render only on the sorted column. `.admin-table` is
-// auto-layout, so that glyph appearing widened the cell and re-flowed every column
-// in the table on each sort click. The slot is now always present and sized in CSS;
-// what a refactor would quietly break is the empty span, so it gets pinned here.
+// `.admin-table` is auto-layout, so a sort arrow that appears only on the sorted column
+// widens the cell and re-flows every column on each sort click. The slot is always present
+// and sized in CSS; what a refactor would quietly break is the empty span, so it is pinned here.
 
 vi.mock('@/i18n/LanguageContext', () => ({
   useT: () => ({ t: (k: string) => k }),
@@ -37,8 +36,8 @@ describe('DataTable sort-icon slot', () => {
   it('renders one slot per sortable column, sorted or not', () => {
     const { container } = render(<DataTable columns={columns} rows={rows} />)
     expect(container.querySelectorAll('.sort-icon')).toHaveLength(2)
-    // Nothing sorted yet: every slot holds the idle ⇅ and is marked as such. The slot
-    // used to be blank, which left hover as the only clue a column could sort at all.
+    // Nothing sorted yet: every slot holds the idle ⇅ and is marked as such, so
+    // hover is not the only clue a column can sort.
     container.querySelectorAll('.sort-icon').forEach(el => {
       expect(el.textContent).toBe('⇅')
       expect(el.className).toContain('sort-icon--idle')

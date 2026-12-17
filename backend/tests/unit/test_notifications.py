@@ -22,9 +22,6 @@ def _notif(tenant_id, *, type_="approved", read_at=None, order_id=None):
     return n
 
 
-# ── notify() ─────────────────────────────────────────────────────────────────
-
-
 def test_notify_adds_row_to_session():
     db = MagicMock()
     tid = uuid.uuid4()
@@ -45,9 +42,6 @@ def test_notify_empty_payload_defaults():
     notification_service.notify(db, tenant_id=uuid.uuid4(), order_id=None, type_="on_hold")
     row = db.add.call_args[0][0]
     assert row.payload == {}
-
-
-# ── notify_collapsed() ──────────────────────────────────────────────────────
 
 
 def _scalar_db(value):
@@ -149,9 +143,6 @@ async def test_notify_collapsed_does_not_fold_into_a_different_reasons_row():
     assert existing.payload == {"count": 4, "key": "unsupported_attachment"}
 
 
-# ── list_notifications() ─────────────────────────────────────────────────────
-
-
 def _paged_db(items, total, unread):
     """Mock AsyncSession for list_notifications: one aggregate (total, unread), then the page."""
     calls = []
@@ -237,9 +228,6 @@ async def test_the_aggregate_counts_unread_with_a_filter_over_the_tenants_rows()
     assert "LIMIT" not in sql and "OFFSET" not in sql
 
 
-# ── has_notification() ───────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("exists_row, expected", [(True, True), (None, False)])
 async def test_has_notification_returns_a_bool_not_a_row(exists_row, expected):
@@ -268,9 +256,6 @@ async def test_has_notification_filters_on_created_at_when_since_is_given():
 
     assert "created_at >" in with_since and "read_at IS NULL" not in with_since
     assert "read_at IS NULL" in without
-
-
-# ── mark_read() ───────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio

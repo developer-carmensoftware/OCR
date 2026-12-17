@@ -37,9 +37,6 @@ def _mock_httpx_client(status_code=200, json_body=None):
     return client
 
 
-# ── guess_ext ─────────────────────────────────────────────────────────────────
-
-
 def test_guess_ext_jpeg():
     assert guess_ext("image/jpeg") == "jpg"
 
@@ -55,9 +52,6 @@ def test_guess_ext_pdf():
 def test_guess_ext_unknown_returns_non_empty_string():
     ext = guess_ext("application/octet-stream")
     assert isinstance(ext, str) and len(ext) > 0
-
-
-# ── upload_slip ───────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -141,9 +135,6 @@ async def test_upload_slip_raises_when_not_configured():
             await upload_slip("o-123", b"data", "image/jpeg", path="202606")
 
 
-# ── signed_url ────────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_signed_url_returns_presigned_url():
     presigned = "https://minio.host/carmen/slips/uuid.jpg?X-Amz-Signature=abc"
@@ -175,7 +166,7 @@ async def test_signed_url_raises_on_non_200():
 @pytest.mark.asyncio
 async def test_signed_url_is_not_found_when_storage_has_no_such_file():
     """FileService answering 404 is a missing file, not a failing server. Slips from
-    before the 2026-07-13 move to FileService were never carried over and 404 for
+    before the move to FileService were never carried over and 404 for
     good — reporting that as a 502 made every look at an old order a server error."""
     with (
         patch("app.services.billing.slip_storage.settings", _mock_settings()),

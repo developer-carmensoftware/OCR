@@ -17,10 +17,8 @@ import {
  * `+ Filter` button, and — only for what is applied — a chip per attribute (`Bank: KBANK ✕`).
  *
  * The chip is the control and its result at once (Stripe's filter chips, Linear and Polaris's
- * index filters): click its label to change the value, ✕ to drop it. A first cut had a popover
- * of seventeen pills *and* a chip row repeating the choice *and* a badge number — three
- * surfaces for one fact, and three rows above the table. Attributes are listed first and
- * values only after one is picked, so nothing is laid out that was not asked for.
+ * index filters): click its label to change the value, ✕ to drop it. Attributes are listed
+ * first and values only after one is picked, so nothing is laid out that was not asked for.
  *
  * Posted / Not posted are the Status attribute, not chips of the strip (§24): they light the
  * All chip, which is where the log lives.

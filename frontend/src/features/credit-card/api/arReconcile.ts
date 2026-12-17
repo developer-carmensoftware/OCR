@@ -4,14 +4,11 @@ import type { FieldMapping } from '@/shared/types/api'
 
 /** A settlement report's per-bank posting profile, and the JV preview it produces.
  *
- * Reshaped 2026-09-22 (decision #3, docs/email-automation/06-decision-log.md #29): the
- * payment-type mapping this feature used to own moved into
- * `bu_accounting_mapping_entries`, saved through `PUT /api/v1/config/accounting`
- * alongside commission/tax/net — not through this module any more. Reshaped again the
- * same day (Ticket D): the JV description template moved there too. And on 2026-09-29
- * `enabled` left as well — whether a bank reconciles is its email rule, set by Carmen's
- * settings API — so `ARSettings` saves only `post_type`. What is left here is that and the
- * JV preview, which still needs the *unsaved* form state to track edits live.
+ * The payment-type mapping and the JV description template live in the page's one accounting
+ * config (`bu_accounting_mapping_entries`, saved through `PUT /api/v1/config/accounting`;
+ * docs/email-automation/06-decision-log.md #29). Whether a bank reconciles is
+ * its email rule, set by Carmen's settings API, so `ARSettings` saves only `post_type`. The
+ * JV preview needs the *unsaved* form state to track edits live.
  */
 
 export type PostType = 'Detail' | 'Summary'
@@ -98,10 +95,9 @@ export async function saveARSettings(payload: ARSettings): Promise<void> {
 export interface ARPreviewRequest {
   bank_code: string
   post_type: PostType
-  /** Keeps its name for minimal diff (Ticket D, 2026-09-22) but is no longer
-   *  settlement-only wording — it is whatever the merged page's one Description field
-   *  currently resolves to for this bank (`descriptionForBank`), tag or no tag,
-   *  rendered server-side the same way a real post would (`render_description`). */
+  /** Not settlement-only: whatever the merged page's one Description field currently
+   *  resolves to for this bank (`descriptionForBank`), tag or no tag, rendered server-side
+   *  the same way a real post would (`render_description`). */
   jv_description_template: string
   /** The merged mapping page's *whole* live mapping dict — commission/tax/net, every
    *  fee-invoice payment type, and this bank's settlement credit-side rows, all in the

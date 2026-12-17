@@ -7,7 +7,6 @@ import { adminDict } from '@/features/admin/i18n'
 // components without going through that chunk's entry, so register it up front.
 registerDict(adminDict)
 
-// Stub sessionStorage / localStorage for all tests
 const makeStorage = () => {
   let store: Record<string, string> = {}
   return {

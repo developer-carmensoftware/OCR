@@ -59,19 +59,18 @@ function docLabel(p: Record<string, unknown>): string {
   return String(p.attachment || '') || [p.bank_code, p.doc_no].filter(Boolean).join(' ') || '—'
 }
 
-// `document_blocked`/`document_failed` collapse per reason since 2026-09-23 — see
-// `notify_collapsed` in services/shared/notification.py. A collapsed row carries `count` and no
-// `document_id`; a row from before that change (or `document_posted`, never collapsed)
-// still has one, and `isCollapsed` is what tells the two apart everywhere below.
+// `document_blocked`/`document_failed` collapse per reason (`notify_collapsed` in
+// services/shared/notification.py). A collapsed row carries `count` and no `document_id`;
+// an older row (or `document_posted`, never collapsed) still has one, and `isCollapsed`
+// tells the two apart everywhere below.
 function isCollapsed(p: Record<string, unknown>): boolean {
   return typeof p.count === 'number'
 }
 
-// The one other shape `document_blocked` carries in existing data: a bare `{blocked: N}`
-// queue-level summary, written by the pre-2026-09-23 `_notify_pending` (deleted today, so
-// nothing writes this shape any more — 53 rows in dev, all before today). It was never
-// about a single document — there is no `document_id` to open a dialog for and nothing to
-// backfill — so it gets the same routing as a collapsed row, not the empty-dialog fallback.
+// The one other shape `document_blocked` carries in existing rows: a bare `{blocked: N}`
+// queue-level summary from an earlier `_notify_pending` (which now writes
+// `document_pending_review` instead). With no `document_id` to open a dialog for, it gets
+// the same routing as a collapsed row, not the empty-dialog fallback.
 function isOrphanBlockedCount(p: Record<string, unknown>): boolean {
   return typeof p.blocked === 'number' && !p.document_id && !isCollapsed(p)
 }
@@ -112,7 +111,7 @@ function notifText(n: BellItem, t: TFn): string {
         doc: docLabel(p),
       })
     // `pending` is the queue's true current count, not just this poll's delta — the row
-    // is kept up to date in place rather than duplicated (see `_notify_pending`).
+    // is kept up to date in place (`_notify_pending` in email_automation/ingest.py).
     case 'document_pending_review':
       return typeof p.blocked === 'number' && p.blocked > 0
         ? t('notif.docPendingReviewBlocked', {

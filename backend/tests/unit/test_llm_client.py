@@ -50,9 +50,6 @@ def _make_response(content, prompt_tokens=10, completion_tokens=5, provider="Goo
     return resp
 
 
-# ── _strip_code_fences ────────────────────────────────────────────────────────
-
-
 class TestStripCodeFences:
     def test_plain_json_unchanged(self):
         from app.llm.client import _strip_code_fences
@@ -81,9 +78,6 @@ class TestStripCodeFences:
         result = _strip_code_fences(text)
         # Should not crash; inner content extracted
         assert "{" in result
-
-
-# ── B5: call_text_llm ─────────────────────────────────────────────────────────
 
 
 class TestCallTextLlm:
@@ -141,7 +135,7 @@ class TestCallTextLlm:
         assert result is None
 
     async def test_B5_5_an_object_missing_only_its_last_brace_is_parsed(self):
-        """The suggestion model ended whole answers without their `}` (2026-11-10)."""
+        """The suggestion model ended whole answers without their `}`."""
         from app.llm.client import call_text_llm
 
         self.mock_client.chat.completions.create.return_value = _make_response(
@@ -195,9 +189,6 @@ class TestCallTextLlm:
             "provider"
         ]
         assert provider["data_collection"] == "deny"
-
-
-# ── B5: call_vision_llm ───────────────────────────────────────────────────────
 
 
 class TestCallVisionLlm:
@@ -356,9 +347,9 @@ class TestProviderPrefs:
     @pytest.mark.parametrize(
         ("model", "allowlist", "unroutable"),
         [
-            # The dev drift of 2026-09-30: a Google model behind the US-host allowlist.
+            # A Google model behind the US-host allowlist is unroutable.
             ("google/gemini-2.5-flash-lite", ["fireworks", "deepinfra", "digitalocean"], True),
-            # The decided pairing (2026-07-13).
+            # The intended pairing: a non-Google model behind the US-host allowlist.
             ("deepseek/deepseek-v4-flash", ["fireworks", "deepinfra", "digitalocean"], False),
             # No allowlist, or one that names Google, routes fine.
             ("google/gemini-2.5-flash-lite", [], False),
@@ -385,7 +376,7 @@ class TestProviderPrefs:
         )
 
 
-# ── Capacity pool: acquire / distribution / failover ──────────────────────────
+# Capacity pool: acquire / distribution / failover
 
 
 def _multi_key_pool(n, vision_limit=5, text_limit=5, clients=None):
@@ -498,7 +489,7 @@ class TestCapacityPool:
                 )
 
     async def test_call_with_pool_fails_over_a_key_out_of_credit(self):
-        """QA 2026-11-11: a spent key in the pool (402) took every overlapping call down."""
+        """A spent key in the pool (402) took every overlapping call down."""
         from app.llm import client
 
         c1, c2 = AsyncMock(), AsyncMock()

@@ -45,7 +45,7 @@ def test_missing_field_defaults_to_empty_list():
     assert ExtractedCreditCardData().tax_ids == []
 
 
-# ── bank_code: the model's own answer, equally untrusted ──────────────────────
+# bank_code: the model's own answer, equally untrusted
 
 
 def _bank(raw) -> str | None:

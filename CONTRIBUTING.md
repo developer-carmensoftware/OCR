@@ -33,9 +33,9 @@ pre-commit run --all-files
 ```
 
 Hooks check:
-- **ruff** — Python lint + format
-- **prettier** — JS/CSS format
-- **trailing whitespace, end-of-file, large files, private keys**
+- ruff: Python lint + format
+- prettier: JS/CSS format
+- trailing whitespace, end-of-file, large files, private keys
 
 ## Running tests
 
@@ -66,8 +66,8 @@ integration branch.
 | `perf/...` `polish/...` | Faster, or better-looking, but the same behaviour. |
 
 [`deploy.yml`](.github/workflows/deploy.yml) maps `dev` → staging and `main` → production.
-`dev` does not currently exist; create it only if you actually want a staging deploy target,
-and expect it to be short-lived.
+`dev` does not exist now. Create it only if you want a staging deploy target, and expect
+it to be short-lived.
 
 ## Commit conventions
 
@@ -83,13 +83,13 @@ docs: update CONTRIBUTING
 
 - [ ] New code has tests (especially for business logic in `services/`)
 - [ ] No secrets committed (`.env` stays local)
-- [ ] `changelog/<today>.md` updated — in the **same commit as the change**, not after CI complains
+- [ ] `changelog/<today>.md` updated in the same commit as the change, before CI complains
 
 ### What CI actually gates on
 
-`pre-commit run --all-files` and `pytest tests/` are the fast local proxy, but
-[`ci.yml`](.github/workflows/ci.yml) checks more than they do. Run the ones your change
-touches before pushing — every item below fails the PR:
+`pre-commit run --all-files` and `pytest tests/` are a fast local check, but
+[`ci.yml`](.github/workflows/ci.yml) checks more than they do. Run the jobs your change
+touches before pushing. Every item below fails the PR:
 
 | Job | Fails on |
 |-----|----------|
@@ -101,13 +101,13 @@ touches before pushing — every item below fails the PR:
 
 ## mypy strict modules
 
-These modules are type-checked strictly — authoritative list in `[[tool.mypy.overrides]]` in [backend/pyproject.toml](backend/pyproject.toml):
+These modules are type-checked strictly. The authoritative list is `[[tool.mypy.overrides]]` in [backend/pyproject.toml](backend/pyproject.toml):
 `app/auth/session.py`, `app/exceptions.py`, `app/constants.py`, `app/context.py`, `app/config.py`, `app/llm/client.py`, `app/middleware/rate_limit.py`, `app/middleware/performance.py`, and services `ap_invoice_postprocess_service` / `usage_service` / `audit_service` / `llm_service`.
 
-When adding new modules, add them to `[[tool.mypy.overrides]]` in `pyproject.toml`.
+Add every new module to `[[tool.mypy.overrides]]` in `pyproject.toml`.
 
 ## Deploy
 
-Push to `main` / `dev` → [.github/workflows/deploy.yml](.github/workflows/deploy.yml) applies DB migrations first (`supabase db push`), then fires the Render deploy hook. Render `autoDeploy` is intentionally off so code never ships ahead of its migration. Frontend deploys via Vercel.
+Push to `main` / `dev` → [.github/workflows/deploy.yml](.github/workflows/deploy.yml) applies DB migrations first (`supabase db push`), then fires the Render deploy hook. Render `autoDeploy` is off on purpose, so code never ships ahead of its migration. The frontend deploys through Vercel.
 
 For schema changes locally: `supabase migration new <name>` → write DDL → `supabase db push`.

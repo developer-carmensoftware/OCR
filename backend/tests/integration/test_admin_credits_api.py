@@ -28,9 +28,6 @@ AUTH = {"Authorization": "Bearer dummy"}
 TENANT_ID = "t-test"  # matches FAKE_SESSION.tenant_id
 
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-
 def _order(
     order_id=None,
     status="in_progress",
@@ -139,9 +136,6 @@ def make_admin_test_client(mock_db, perms=None, tenant_scope=""):
         yield client
 
 
-# ── GET /admin/credit-orders ──────────────────────────────────────────────────
-
-
 def _paged_list_db(orders, total=None):
     """Mock AsyncSession for the paged list endpoint: COUNT(*) first, then the rows.
 
@@ -191,9 +185,6 @@ def test_list_credit_orders_with_explicit_status_filter():
     assert len(resp.json()["data"]) == 1
 
 
-# ── GET /admin/credit-orders/{id}/slip-url ────────────────────────────────────
-
-
 def test_get_slip_url_returns_signed_url():
     order = _order()
     mock_db = make_mock_db()
@@ -227,7 +218,7 @@ def test_get_slip_url_returns_404_when_no_slip():
 
 
 def test_get_slip_url_is_404_when_the_file_is_gone_from_storage():
-    """A slip whose file FileService no longer has (every pre-2026-07-13 upload) is a
+    """A slip whose file FileService no longer has (every upload from before the move to FileService) is a
     404 with a reason, not a 502 that counts as a server error on #/admin/errors."""
     order = _order()
     mock_db = make_mock_db()
@@ -261,9 +252,6 @@ def test_get_slip_url_is_502_when_storage_fails():
         resp = client.get(f"{BASE}/credit-orders/{order.id}/slip-url", headers=AUTH)
 
     assert resp.status_code == 502
-
-
-# ── POST /admin/credit-orders/{id}/approve ────────────────────────────────────
 
 
 def test_approve_order_marks_paid_and_grants_credits():
@@ -330,9 +318,6 @@ def test_approve_order_wrong_status_returns_409():
     assert resp.status_code == 409
 
 
-# ── POST /admin/credit-orders/{id}/reject ─────────────────────────────────────
-
-
 def test_reject_order_sets_void_status_and_reason():
     order_id = str(uuid.uuid4())
     order = _order(order_id=order_id, status="in_progress")
@@ -363,9 +348,6 @@ def test_reject_order_wrong_status_returns_409():
         )
 
     assert resp.status_code == 409
-
-
-# ── POST /admin/credit-orders/{id}/hold (update admin note) ───────────────────
 
 
 def test_update_note_on_in_progress_order():
@@ -399,9 +381,6 @@ def test_update_note_wrong_status_returns_409():
     assert resp.status_code == 409
 
 
-# ── POST /admin/credit-orders/{id}/cancel ─────────────────────────────────────
-
-
 def test_cancel_in_progress_order():
     order = _order(status="in_progress")
     mock_db = make_mock_db()
@@ -423,9 +402,6 @@ def test_cancel_non_in_progress_returns_409():
         resp = client.post(f"{BASE}/credit-orders/{order.id}/cancel", headers=AUTH)
 
     assert resp.status_code == 409
-
-
-# ── POST /admin/credit-orders/post-ar ─────────────────────────────────────────
 
 
 def test_post_ar_marks_complete_with_ref():
@@ -454,14 +430,13 @@ def test_post_ar_marks_complete_with_ref():
     assert results[0]["success"] is True
     assert results[0]["carmen_ar_ref"] == "AR-REF-1"
     assert order.status == "complete"
-    # Exact figures come from the proforma (single source of truth) — no internal
-    # tax invoice is issued/queried anymore.
+    # Exact figures come from the proforma (single source of truth).
     kwargs = posted.call_args.kwargs
     assert kwargs["total"] == 1059.30
     assert kwargs["net"] == 990.00
     assert kwargs["vat"] == 69.30
     assert kwargs["ar_code"] == "AR-TEST001"
-    # Carmen field mapping: DealId = Proforma Invoice No (the FolioNo-overflow fix —
+    # Carmen field mapping: DealId = Proforma Invoice No (a UUID overflows FolioNo —
     # must NOT be the order UUID), ClosingDate = Proforma Date,
     # Remark = Contact Name/Tel/Email (newline-separated).
     assert kwargs["deal_id"] == "PI-202606-0001"
@@ -512,9 +487,6 @@ def test_post_ar_rejects_non_paid_order():
     results = resp.json()["results"]
     assert results[0]["success"] is False
     assert "paid" in results[0]["error"]
-
-
-# ── GET /admin/credit-orders/kpi ──────────────────────────────────────────────
 
 
 def test_kpi_returns_funnel_amounts():
@@ -575,7 +547,7 @@ def test_list_credit_orders_carries_proforma_and_ar_code():
 
 
 def test_list_credit_orders_total_is_the_full_count_not_the_window():
-    """The queue used to truncate at `limit` with nothing on screen saying so."""
+    """A truncated window must still report the full count."""
     mock_db = _paged_list_db([_order(status="paid")], total=137)
 
     with make_admin_test_client(mock_db) as client:
@@ -593,9 +565,6 @@ def test_list_credit_orders_rejects_a_limit_past_the_cap():
     with make_admin_test_client(mock_db) as client:
         assert client.get(f"{BASE}/credit-orders?limit=201", headers=AUTH).status_code == 422
         assert client.get(f"{BASE}/credit-orders?offset=-1", headers=AUTH).status_code == 422
-
-
-# ── AR customer profiles ──────────────────────────────────────────────────────
 
 
 def test_list_ar_profiles():
@@ -632,9 +601,6 @@ def _scalars_result(rows):
     r = MagicMock()
     r.scalars.return_value = m
     return r
-
-
-# ── Sync AR profiles ─────────────────────────────────────────────────────────
 
 
 def test_sync_ar_profiles_inserts_new_buyers():
@@ -683,9 +649,6 @@ def test_sync_ar_profiles_skips_duplicate_empty_tax_id():
     assert resp.json()["inserted"] == 0
 
 
-# ── List order documents ─────────────────────────────────────────────────────
-
-
 def test_list_order_documents_returns_docs():
     order = _order()
     doc = MagicMock()
@@ -727,9 +690,6 @@ def test_list_order_documents_returns_docs():
     assert body[0]["number"] == "PF-202606-0001"
 
 
-# ── Scope guard ───────────────────────────────────────────────────────────────
-
-
 def test_scoped_admin_cannot_access_other_tenants_order():
     """A scoped admin (tenant_scope='other-tenant') must not see TENANT_ID's order."""
     order = _order(tenant_id=TENANT_ID)
@@ -740,9 +700,6 @@ def test_scoped_admin_cannot_access_other_tenants_order():
         resp = client.get(f"{BASE}/credit-orders/{order.id}/slip-url", headers=AUTH)
 
     assert resp.status_code == 403
-
-
-# ── order_reviewer role: orders:* only, never quotas:* ────────────────────────
 
 
 def test_order_reviewer_can_work_the_queue_but_not_credit_balances():
@@ -766,9 +723,6 @@ def test_order_reviewer_can_work_the_queue_but_not_credit_balances():
             kwargs = {"json": {}} if method == "post" else {}
             resp = getattr(client, method)(f"{BASE}{path}", headers=AUTH, **kwargs)
             assert resp.status_code == 403, f"{method} {path} leaked to order_reviewer"
-
-
-# ── GET /admin/credit-packs ───────────────────────────────────────────────────
 
 
 def _catalog_pack(code, kind, credits, price_thb, sort_order):
@@ -796,7 +750,7 @@ def _catalog_db(rows):
 
 def test_admin_credit_packs_returns_the_live_catalog_with_prices():
     """The Credits page's top-up menu labels come from here, so the prices must be the
-    database's — the menu used to hardcode them and drifted (฿1,200 shown for ฿2,000)."""
+    database's, not hardcoded in the menu (which drifted: ฿1,200 shown for ฿2,000)."""
     mock_db = _catalog_db(
         [
             _catalog_pack("sub_starter", "subscription", 200, 490.0, 1),

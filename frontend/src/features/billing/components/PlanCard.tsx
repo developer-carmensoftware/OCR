@@ -56,21 +56,16 @@ export function PlanCard({
   // Matching on the code alone labelled that "Renew plan" and contradicted the warning.
   const isCurrentPlan = activePlanCode === pack.code && (activePlanPeriod ?? 'monthly') === period
   const isSmallerTier = activePlanCredits != null && pack.credits < activePlanCredits
-  // The card's <h3> already names the tier, so the button prints the action only.
-  // "Switch to Professional" restated that heading and, at 4-up (~160px of card),
-  // could not fit on one line. The tier-specific phrase stays as the accessible
-  // name so a screen reader moving button to button still hears three distinct
-  // actions rather than "Change plan" every time.
-  // Bigger and smaller tiers both get the same neutral "Change" CTA — no separate
-  // "Upgrade" word. A smaller tier isn't a step down worth flagging in the button
-  // itself (the plan-change warning below still covers what it costs), and giving
-  // only the bigger tiers positive framing read as picking a side on a screen about
-  // money. "Choose" (no active plan yet) and "Renew" (same tier, same period) are
-  // unaffected — there's nothing to "change" from on a first purchase.
+  // The card's <h3> already names the tier, so the button prints the action only (the
+  // tier-specific phrase would not fit on one line at 4-up). The phrase stays as the
+  // accessible name so a screen reader hears distinct actions.
+  // Bigger and smaller tiers both get the same neutral "Change" CTA: the plan-change warning
+  // below covers what a smaller tier costs, and positive framing for only the bigger ones
+  // would read as picking a side on a screen about money. "Choose" (no active plan) and
+  // "Renew" (same tier, same period) are unaffected.
   // "Renew" does NOT mean the remaining days are added to the new term: approval opens a
-  // fresh window from now() and whatever is left is forfeited. That is deliberate and
-  // matches the use-it-or-lose-it monthly allowance the whole product is sold on, so the
-  // word stays. Reviewers keep flagging it; this comment is the answer.
+  // fresh window from now() and whatever is left is forfeited, matching the use-it-or-lose-it
+  // monthly allowance the product is sold on. That is deliberate, so the word stays.
   const ctaLabel = isCurrentPlan
     ? t('plan.ctaRenew')
     : activePlanCode

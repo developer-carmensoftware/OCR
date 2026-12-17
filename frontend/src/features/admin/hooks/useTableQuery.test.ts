@@ -2,9 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useTableQuery } from './useTableQuery'
 
-// Filters used to live in useState, so leaving an admin page and coming back reset them
-// and there was no way to hand a colleague the view you were looking at. These pin the
-// two halves of the fix: what reaches the URL, and what comes back out of it.
+// Filters live in the URL so a view survives navigation and can be handed to a colleague.
+// These pin both halves: what reaches the URL, and what comes back out of it.
 
 const setHash = (h: string) => {
   window.location.hash = h

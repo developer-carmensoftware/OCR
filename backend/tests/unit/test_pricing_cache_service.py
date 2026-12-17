@@ -32,9 +32,6 @@ def _session_returning(row):
     return ctx, db
 
 
-# ── Cost arithmetic ───────────────────────────────────────────────────────────
-
-
 def test_cost_is_per_million_tokens():
     # 1M prompt tokens at $2/1M + 1M completion tokens at $6/1M = $8
     assert pcs.estimate_cost(1_000_000, 1_000_000, (Decimal("2"), Decimal("6"))) == Decimal("8")
@@ -61,9 +58,6 @@ def test_cost_keeps_six_decimal_places():
 
 def test_zero_tokens_costs_nothing():
     assert pcs.estimate_cost(0, 0, (Decimal("2"), Decimal("6"))) == Decimal("0")
-
-
-# ── Lookup + cache ────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
