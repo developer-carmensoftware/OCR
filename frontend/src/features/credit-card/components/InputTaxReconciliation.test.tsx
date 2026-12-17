@@ -78,7 +78,7 @@ describe('InputTaxReconciliation — vendor identity', () => {
 })
 
 describe('InputTaxReconciliation — branch', () => {
-  // Every BU now saves a head-office default, so the saved branch winning over the document
+  // Every BU saves a head-office default, so the saved branch winning over the document
   // would post "00000" for every invoice. Same order as email_automation/pipeline.py.
   it("posts the document's branch over the BU's saved one", async () => {
     vi.mocked(getAccountingConfig).mockResolvedValue({

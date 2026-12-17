@@ -20,9 +20,9 @@ function makeChangeEvent(files: File[]) {
 }
 
 /**
- * Vitest's own per-test timeout is 5s, which killed the PDF test before the 10s
- * `waitFor` budget below could ever be spent — so the 2026-08-21 flake fix never took
- * effect in a full-suite run. Both numbers are needed; raising only one does nothing.
+ * Vitest's own per-test timeout is 5s, which would kill the PDF test before the 10s
+ * `waitFor` budget below could be spent. Both numbers are needed; raising only one does
+ * nothing.
  */
 const PDF_PARSE_TIMEOUT_MS = 15_000
 
@@ -101,9 +101,8 @@ describe('useFileUpload', () => {
     it(
       'sets previewType=pdf and appends #view=FitH for PDF files',
       async () => {
-        // The PDF preview now extracts only page 1 (credit card is single-page).
-        // In the test env pdf-lib can't parse the tiny stub, so the fallback path
-        // produces #page=1&view=FitH.
+        // The PDF preview extracts only page 1 (credit card is single-page). In the test env
+        // pdf-lib can't parse the tiny stub, so the fallback path produces #page=1&view=FitH.
         const { result } = renderHook(() => useFileUpload())
         act(() => {
           result.current.handleFileChange(makeChangeEvent([makePDFFile()]))

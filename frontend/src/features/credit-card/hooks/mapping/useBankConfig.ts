@@ -19,7 +19,7 @@ export interface BankConfigHook {
   fileSource: string
   setFileSource: React.Dispatch<React.SetStateAction<string>>
   /** bank_code -> description, the only description there is: a bank with no entry
-   *  posts none (the BU-wide fallback was retired 2026-09-30). */
+   *  posts none. */
   bankDescriptions: Record<string, string>
   setBankDescriptions: React.Dispatch<React.SetStateAction<Record<string, string>>>
   company: CompanyData
@@ -50,9 +50,9 @@ export interface BankConfigHook {
 
 import type React from 'react'
 
-/** `?bank=` off the current hash — the contract `ReviewDocument`'s AR-settings link
- *  makes (`#/CreditCardOCR/mapping?bank=KBANK`), naming the document's own bank rather
- *  than leaving the page to open on whatever was last saved. */
+/** `?bank=` off the current hash — the contract the review dialog's mapping button makes
+ *  (`#/CreditCardOCR/mapping?bank=KBANK`), naming the document's own bank rather than
+ *  leaving the page to open on whatever was last saved. */
 function bankCodeFromHash(): string | null {
   const query = window.location.hash.split('?')[1]
   return query ? new URLSearchParams(query).get('bank') : null
@@ -67,8 +67,8 @@ export function useBankConfig(): BankConfigHook {
   // Branch defaults to head office: a tax invoice that states no branch was issued by the
   // head office, Revenue Department code "00000" — `_HEAD_OFFICE` in
   // backend/app/services/credit_card/input_tax.py, whose frontend twin is
-  // InputTaxReconciliation.tsx. Without it every new BU opened with this required field
-  // blank and could not save its GL mapping until someone typed the default by hand.
+  // InputTaxReconciliation.tsx. Without it a new BU could not save its GL mapping until
+  // someone typed the default by hand.
   const [company, setCompany] = useState<CompanyData>({
     name: '',
     taxId: '',
@@ -93,13 +93,12 @@ export function useBankConfig(): BankConfigHook {
     } catch {
       /* ignore */
     }
-    // An explicit `?bank=` names the bank a specific document belongs to, which is more
-    // specific than either an in-progress wizard scan or the tenant's last-saved default,
-    // so it wins over both.
+    // An explicit `?bank=` names the bank a specific document belongs to, more specific than
+    // an in-progress wizard scan or the tenant's last-saved default, so it wins over both.
     const bankOverride = codeToDisplayName(bankCodeFromHash()) || ocrBank
     // That bank wins over the config's stored default (normalizeConfigShape below does the
-    // same), so the mappings this fetches must be scoped to it — otherwise the dropdown
-    // would show one bank while displaying a different bank's GL mappings.
+    // same), so the mappings this fetches must be scoped to it, or the dropdown would show
+    // one bank beside another bank's GL mappings.
     const scopeBankCode = bankOverride ? BANK_CODE_MAP[bankOverride] : undefined
 
     const applyConfig = (source: Record<string, unknown>) => {
@@ -176,15 +175,14 @@ export function useBankConfig(): BankConfigHook {
       .finally(() => setConfigLoading(false))
   }, [])
 
-  // Re-fetch this bank's own GL mappings when the dropdown changes to one the initial
-  // load didn't already cover. Header fields (file_prefix, company) stay BU-wide and are
-  // deliberately left alone here; descriptions are already keyed per bank.
+  // Re-fetch this bank's own GL mappings when the dropdown changes to one the initial load
+  // didn't already cover. Header fields (file_prefix, company) stay BU-wide and are left
+  // alone; descriptions are already keyed per bank.
   //
-  // Keyed off `mappingsBankCode`, not `bank`: `bank` commits a render before the fetch
-  // for it resolves, so latching an "applied" ref off `bank` in a consumer (useMapping)
-  // would mark the switch handled before `savedMappings` actually caught up, and the
-  // real update would then be silently skipped. `mappingsBankCode` only ever changes in
-  // the same batch as `savedMappings`/`savedCustomTypes`, so it's safe to key off.
+  // Keyed off `mappingsBankCode`, not `bank`: `bank` commits a render before the fetch for
+  // it resolves, so a consumer (useMapping) latching an "applied" ref off `bank` would mark
+  // the switch handled before `savedMappings` caught up. `mappingsBankCode` only changes in
+  // the same batch as `savedMappings`/`savedCustomTypes`.
   useEffect(() => {
     if (configLoading) return
     const bankCode = bank ? (BANK_CODE_MAP[bank] ?? null) : null

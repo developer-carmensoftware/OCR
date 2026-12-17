@@ -1,4 +1,4 @@
-"""Encrypt what was written before its column was encrypted (2026-10-29).
+"""Encrypt what was written before its column was encrypted (decision-log #49).
 
 Every new write is encrypted by the column type (`models/encrypted_json.py`); this is for
 the rows already there when that shipped. Called once per environment, after the deploy,
@@ -110,8 +110,6 @@ async def encrypt_plaintext_columns(
         await db.commit()
     return found
 
-
-# ── Key rotation ──────────────────────────────────────────────────────────────
 
 # Secrets kept as bare Fernet tokens in plain TEXT columns, outside the column types above.
 SECRET_COLUMNS = (OcrSession.carmen_token_encrypted, EmailIngestSettings.carmen_token_enc)

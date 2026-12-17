@@ -122,10 +122,9 @@ describe('useSettlementMapping', () => {
   })
 
   // Mappings are per bank, and the page fetches the new bank's *after* the dropdown moves.
-  // Loading on the bank change alone seeded the card from the previous bank's mappings and
-  // never looked again, so a KBANK mapping that was saved showed as blank rows.
-  // 2026-09-30: the settings *request* now goes out on the bank change (in parallel with
-  // the page's config fetch — they used to run in series); only the seeding waits.
+  // Loading on the bank change alone would seed the card from the previous bank's mappings
+  // and never look again. The settings *request* goes out on the bank change, in parallel
+  // with the page's config fetch; only the seeding waits.
   it("fetches settings at once but seeds only from its own bank's mappings", async () => {
     getARSettings.mockResolvedValue(settingsResponse({ post_type: 'Detail' }))
     const kbank = { 'JCB PREM': { dept: 'GEN', acc: '1021008', source: 'settlement_detail' } }
@@ -164,8 +163,8 @@ describe('useSettlementMapping', () => {
     await waitFor(() => expect(previewARJv).toHaveBeenCalled())
     previewARJv.mockClear()
 
-    // `loading` flipped one render late, so the render that changed the bank still read
-    // KBANK's "loaded, has a layout" and posted a preview for SCB with KBANK's rows.
+    // `loading` flipping one render late would leave the render that changed the bank still
+    // reading KBANK's "loaded, has a layout" and post a preview for SCB with KBANK's rows.
     rerender({ bank: 'SCB' })
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(previewARJv).not.toHaveBeenCalled()
@@ -181,7 +180,7 @@ describe('useSettlementMapping', () => {
     )
     await waitFor(() => expect(result.current.loading).toBe(false))
 
-    // The page shows a skeleton off this flag; staying false here left SCB's card state up
+    // The page shows a skeleton off this flag; otherwise SCB's card state would stay up
     // under KBANK until KBANK's own answer arrived.
     rerender({ bank: 'KBANK' })
     expect(result.current.loading).toBe(true)
@@ -212,7 +211,7 @@ describe('useSettlementMapping', () => {
   })
 
   // One network blip fails the bank's config and settings together. The page offers Try
-  // again, the config lands — and the card stayed gone, because the load awaited the
+  // again, the config lands, and the card must not stay gone because the load awaited the
   // settings request that had already failed instead of asking again.
   it('asks again for settings that failed, rather than reusing the failure', async () => {
     getARSettings.mockRejectedValueOnce(new Error('offline'))
@@ -304,9 +303,9 @@ describe('useSettlementMapping', () => {
     expect(result.current.rows[0].mapping.dept).toBe('GEN')
   })
 
-  // Ticket D (2026-09-22): `description` is now injected live from the page's own
-  // Description field (`descriptionForBank`), not a `template` this hook owns — the
-  // preview has to track it the same way it already tracks `postType` and the rows.
+  // `description` is injected live from the page's own Description field
+  // (`descriptionForBank`), not a `template` this hook owns, so the preview has to track it
+  // the same way it tracks `postType` and the rows.
   it('previews using the description the page passed in', async () => {
     getARSettings.mockResolvedValue(settingsResponse())
     getSamplePaymentTypes.mockResolvedValue([])
@@ -336,7 +335,7 @@ describe('useSettlementMapping', () => {
     )
   })
 
-  // ── The payment-type dialog's draft (2026-09-30) ──────────────────────────────────
+  // ── The payment-type dialog's draft ──────────────────────────────────
 
   it('bulk-applies one department and account to several rows, keeping their tag', async () => {
     getARSettings.mockResolvedValue(settingsResponse({ post_type: 'Detail' }))

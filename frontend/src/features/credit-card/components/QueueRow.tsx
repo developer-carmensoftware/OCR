@@ -24,24 +24,16 @@ import InputTaxPanel from './InputTaxPanel'
 /**
  * The reason line, in priority order. One phrase, never a list.
  *
- * With review on, most parked documents are fine; the reviewer's real job is finding the
- * two that are not. A row that cannot say why it might be wrong makes them open all
- * fourteen. Ordered by how much it should stop someone: a missing mapping cannot post at
- * all, an unbalanced JV cannot either, a guessed mapping posts but may post to the wrong
- * account, warnings are advisory.
+ * Ordered by how much it should stop someone: a missing mapping cannot post at all, an
+ * unbalanced JV cannot either, a guessed mapping posts but may post to the wrong account,
+ * warnings are advisory.
  *
- * **The ladder decides the phrase, not the colour.** It used to hand the two blocking flags
- * `bad`, which is rose — and rose in this column already means one thing, *did not post*
- * (the `failed`, `rejected` and stopped rows at the bottom of `Message`). A parked document
- * is the one row nobody has given up on: it wears the same amber as the pill beside it, and
- * `Ready to post` stays green so the row a reviewer should skip is the one that looks
- * skippable. The rule was already written for the branch below this one — see the comment
- * on `pending && row.reason_code` — and this function simply never got it.
+ * **The ladder decides the phrase, not the colour.** Rose in this column means *did not
+ * post*, and a parked document is the one row nobody has given up on, so even the blocking
+ * flags wear amber like the pill beside it. `Ready to post` stays green.
  *
- * **The mapping reasons name the fields.** "GL mapping guessed" told the reviewer a rule
- * was invented and then made them open the document to find out which — the row already
- * carries `guessed` and `unmapped`, so it can say. Documents parked before those were
- * recorded have empty lists and fall back to the bare phrase.
+ * **The mapping reasons name the fields** from `guessed` and `unmapped`; documents parked
+ * before those were recorded have empty lists and fall back to the bare phrase.
  */
 function reasonFor(row: ReviewDocument): { key: TKey; tone: string; fields: string[] } {
   const f = row.flags
@@ -50,47 +42,38 @@ function reasonFor(row: ReviewDocument): { key: TKey; tone: string; fields: stri
   if (f.includes('unbalanced')) return { key: 'review.reasonUnbalanced', tone: 'warn', fields: [] }
   if (f.includes('mapping_guessed'))
     return { key: 'review.reasonGuessed', tone: 'warn', fields: row.guessed || [] }
-  // Below the mapping reasons because a reviewer can post this one as it stands — but
-  // above `warnings`, since these two are about something we could not check rather than
-  // something we read: both duplicate guards key on the document number, so without one
-  // nothing can catch the same statement arriving twice; a settlement report with no
-  // matching CSV row is unverified the same way, not wrong.
+  // Below the mapping reasons because a reviewer can post these as they stand; above
+  // `warnings` since they are about something we could not check rather than read: both
+  // duplicate guards key on the document number, and a settlement report with no matching
+  // CSV row is unverified, not wrong.
   if (f.includes('doc_no_missing'))
     return { key: 'review.reasonDocNoMissing', tone: 'warn', fields: [] }
   if (f.includes('tin_unverified'))
     return { key: 'review.reasonTinUnverified', tone: 'warn', fields: [] }
   if (f.includes('warnings')) return { key: 'review.reasonWarnings', tone: 'warn', fields: [] }
-  // Green, and phrased as the next action rather than as the absence of a problem. This is
-  // the row a reviewer should spend the least time on, so it gets the strongest "skip me"
-  // signal the column has. It cannot be misread as already-posted: the pill beside it still
-  // says Review, in amber.
+  // Green, phrased as the next action. It cannot be misread as already-posted: the pill
+  // beside it still says Review, in amber.
   return { key: 'review.reasonClean', tone: 'ok', fields: [] }
 }
 
 /**
  * Ledger status → the pill the row wears. The same four buckets the filter chips use
- * (FILTERS in routers/credit_card_activity.py), so a chip and a pill can never disagree
+ * (`_chip_expr` in services/credit_card/activity.py), so a chip and a pill can never disagree
  * about which group a row is in.
  */
 const STATUS_META: Record<string, { key: TKey; tone: string }> = {
   pending_review: { key: 'review.statusReview', tone: 'warn' },
   posted: { key: 'review.statusSuccess', tone: 'ok' },
   failed: { key: 'review.statusFailed', tone: 'bad' },
-  // Its own word. Both live under the Not posted chip and both are red — a rejected
-  // document did not become a JV either — but one of these means something broke and the
-  // other means the system worked and a colleague said no. Wearing "Failed" over a
-  // deliberate decision made a BU counting its problems count somchai's judgement calls
-  // among them.
+  // Its own word: both live under the Not posted chip, but a rejection is a colleague's
+  // decision, not a breakage.
   rejected: { key: 'review.statusRejected', tone: 'bad' },
   skipped: { key: 'review.statusSkipped', tone: 'calm' },
-  // Its own word, not "Skipped". `received` is the state every row is CLAIMED into — the
-  // backlog cap writes no row at all — so one still sitting here is a message the pipeline
-  // picked up and never finished. Wearing the calm grey of "your filename rule threw this
-  // out" made a crashed run and a deliberate filter look identical.
+  // Its own word, not "Skipped". `received` is the state every row is CLAIMED into (the
+  // backlog cap writes no row), so one still here was picked up and never finished.
   received: { key: 'review.statusStuck', tone: 'warn' },
-  // A manual scan that was charged and never posted. Not a ledger status — the activity
-  // endpoint synthesises it from `credit_cards.submitted_at IS NULL`. The chip's own word,
-  // in the chip's own red: it did not become a JV, and nothing can resume it.
+  // A manual scan that was charged and never posted. Not a ledger status: the activity
+  // endpoint synthesises it from `credit_cards.submitted_at IS NULL`.
   scanned: { key: 'review.filterUnposted', tone: 'bad' },
 }
 
@@ -109,9 +92,7 @@ export default function QueueRow({ row, onOpen, onChanged }: Props) {
   const status = STATUS_META[row.status] ?? { key: 'review.statusSkipped' as TKey, tone: 'calm' }
 
   // Order is the order the reader asks: what state → which document → why → when → where it
-  // went → what to press. The two narrow ones sit at the right edge, where JV's column of
-  // em dashes costs least. Everything not given a width in review-queue.css — Document and
-  // Detail — splits the rest, because those are the only cells that were truncating.
+  // went → what to press.
   return (
     <tr className="rq-row">
       <td className="rq-c-status" data-label={t('review.colStatus')}>
@@ -122,14 +103,6 @@ export default function QueueRow({ row, onOpen, onChanged }: Props) {
         <span className="rq-bank">{row.bank_code || t('review.unknownBank')}</span>{' '}
         {/* Mono on everything the reviewer has to verify — DESIGN.md's Mono Signal Rule. */}
         <span className="rq-docno text-mono">{row.doc_no || '—'}</span>
-        {/* No provenance marker here. It was a 6.5rem "Source" column, then a 12px envelope
-            on this line. The Detail column already says which in a sentence ("scanned and
-            posted by hand", "scanned by … — not posted", "posted automatically"), so the
-            glyph repeated what the row already said. */}
-        {/* The filename, and nothing appended to it. The gross used to ride here on pending
-            rows; it is on the second line of a cell that already holds a bank, a document
-            number and a filename, and the figure a reviewer actually decides on is the one
-            in the dialog's own total row, next to the legs it is made of. */}
         <span className="rq-file" title={row.attachment}>
           {row.attachment}
         </span>
@@ -143,11 +116,8 @@ export default function QueueRow({ row, onOpen, onChanged }: Props) {
         <span title={fullWhen(row.created_at)}>{formatWhen(row.created_at)}</span>
       </td>
 
-      {/* The number, as data. It used to BE the link to Carmen, which made the one thing a
-          reviewer wants to do with a JV number — select it, copy it, paste it into Carmen's
-          own search — impossible without opening a tab. The action moved to the Actions
-          column, where the rest of this row's buttons already live. The `title` is what a
-          truncated number falls back to now that there is no link to hover. */}
+      {/* The number as data, so it can be selected and copied; the Open JV action is in the
+          Actions column. `title` covers a truncated number. */}
       <td className="rq-c-jv text-mono" data-label={t('review.colJv')}>
         {row.jv_no ? (
           <span title={row.jv_no}>{row.jv_no}</span>
@@ -191,13 +161,11 @@ function RowAction({ row, onOpen, onChanged }: Props) {
   // column to copy.
   if (row.input_tax_owed) return <RecordInputTax row={row} onDone={onChanged} />
 
-  // A posted row has somewhere to go: the JV it became, in Carmen. Same destination the
-  // `document_posted` notification offers, built from the same helper so the two cannot
-  // point at different Carmens. Manual scans reach it through `credit_cards.jv_no`, which
-  // is NULL for anything posted before migration 20260831000000 — those get no button.
-  //
-  // Ahead of `FIX` because the two cannot collide: a row with a JV posted, and every code
-  // in FIX is a reason it did not.
+  // A posted row has somewhere to go: the JV in Carmen, built from the same helper as the
+  // `document_posted` notification so the two cannot point at different Carmens. Manual
+  // scans reach it through `credit_cards.jv_no`, NULL for anything posted before migration
+  // 20260831000000 — those get no button. Ahead of `FIX`: every code in FIX is a reason a
+  // row did not post.
   if (row.jv_no) {
     return (
       <a
@@ -216,20 +184,10 @@ function RowAction({ row, onOpen, onChanged }: Props) {
   const fix = row.reason_code ? FIX[row.reason_code] : undefined
   if (!fix) return null
 
-  // **A row the pipeline stopped goes straight to its repair, on every chip.**
-  //
-  // §16 put this behind a `Details` dialog, which for these rows held: the sentence the
-  // Detail column beside it already prints (`stopText` is shared, so it is the same
-  // string), the filename the Document column already prints, and a dismiss. Nothing else —
-  // a pre-charge skip has no `review_payload`, so there is no document to detail. Two
-  // presses to reach a link, with a restatement in between.
-  //
-  // #81 kept the cell empty off the Review chip on two grounds, and §18 removed both: the
-  // row is no longer duplicated onto `review`, and a fixable reason off that chip no longer
-  // implies somebody dismissed it. Dismissal is a cause's gesture now, not a row's.
-  //
-  // Where it goes is `FIX`'s call, not this component's — the same door the dialog's banner
-  // opens, in this tab: every fix is a screen of this app (decision #34).
+  // **A row the pipeline stopped goes straight to its repair, on every chip.** A pre-charge
+  // skip has no `review_payload`, so a Details dialog would only restate the Detail column
+  // (`stopText`) and the filename. Where it goes is `FIX`'s call: every fix is a screen of
+  // this app (decision #34).
   return (
     <a className="btn btn-outline btn-sm" {...fixLinkProps(fix)}>
       {t(fix.key)}
@@ -244,8 +202,7 @@ const monthLabel = (period: string) => `${period.slice(5)}/${period.slice(0, 4)}
  * File the input tax a posted card still owes, manual or email — the wizard's step 4, or the
  * email filing that was refused or unticked, after the moment that should have done it is
  * gone (CA-111). The amounts are the server's, stamped with the JV; the dialog is the
- * approve screen's input-tax panel, so the two dead ends of the old confirm-only button — a
- * bank with no registered identity, a rate no profile declares — are a field each here.
+ * approve screen's input-tax panel.
  *
  * Two things only filing late has. The period: a claim may land in a later month of its
  * 6-month window, and the server says which months are left. And "Keyed in Carmen already":
@@ -390,15 +347,10 @@ function Message({ row, pending }: { row: ReviewDocument; pending: boolean }) {
   const { t } = useT()
 
   // A pending row with a reason code is one the pipeline *stopped*, not one it parked at
-  // the review fork — a foreign tax ID, a payment type nothing maps, a Carmen refusal. It
-  // outranks every flag: `reasonFor` answers "why this might be worth opening", and this
-  // answers "why this got no further", which is a stronger claim on the reviewer's time.
-  // Amber, not rose: unlike the resolved rows wearing these same words, this one is still
-  // open and still postable.
-  //
-  // The same `stopText` the resolved rows use, and it has to be. Printing the phrase alone
-  // here put Carmen's actual verdict on the dead row and hid it on the live one — backwards,
-  // since the pending row is the only one anybody can still act on.
+  // the review fork. It outranks every flag: `reasonFor` answers "why this might be worth
+  // opening", this answers "why this got no further". Amber, not rose: it is still open and
+  // still postable. The same `stopText` as the resolved rows, so Carmen's actual verdict
+  // shows on the live row too.
   if (pending && row.reason_code) {
     return (
       <span className="rq-reason rq-reason--warn" title={row.error_message || undefined}>
@@ -426,10 +378,8 @@ function Message({ row, pending }: { row: ReviewDocument; pending: boolean }) {
   if (row.status === 'posted') {
     return (
       <span className="rq-reason rq-reason--ok">
-        {/* Name the person wherever we still know it — "by hand" says how, which the
-            reader can already see, and not who, which is the part they came for. The
-            unnamed wording survives as the fallback because a manual scanner's name is
-            resolved from their session rather than stored, so it can genuinely be gone. */}
+        {/* Name the person wherever we still know it; the unnamed wording is the fallback
+            because a manual scanner's name is resolved from their session, not stored. */}
         {/* A PMS day Carmen had posted before we asked (its own Post button, say): the
             reviewer approved it, but the JV is not ours to claim. */}
         {row.reason_code === 'already_posted'
@@ -447,10 +397,8 @@ function Message({ row, pending }: { row: ReviewDocument; pending: boolean }) {
                 row.reviewed_at
                 ? t('review.postedAfterReview')
                 : t('review.postedAutomatically')}
-        {/* The JV posted but its VAT record did not — the document is done either way,
-            so this is a note, not a failure. The server's reason when it has one (an email
-            filing that was refused says why); otherwise the plain fact, in the reader's
-            language — never both, which said the same thing twice. */}
+        {/* The JV posted but its VAT record did not: a note, not a failure. The server's
+            reason when it has one; otherwise the plain fact — never both. */}
         {row.error_message
           ? ` · ${row.error_message}`
           : row.input_tax_owed
@@ -472,14 +420,9 @@ function Message({ row, pending }: { row: ReviewDocument; pending: boolean }) {
     )
   }
 
-  // Claimed and never finished. It has no reason_code to fall back on, and the generic
-  // "no reason recorded" said the one thing that is not true about it: something did
-  // happen, and it stopped halfway.
-  //
-  // The title carries the half the cell has no room for and the reader cannot infer: this
-  // one is never picked up again. `_claim` dedupes on (message, attachment) and returns
-  // None on the constraint hit, so no later poll retries it — an amber pill on a row that
-  // will sit there for ever otherwise reads as "still working on it".
+  // Claimed and never finished. The title says what the reader cannot infer: it is never
+  // picked up again (`_claim` dedupes on (message, attachment) and returns None on the
+  // constraint hit), so an amber pill otherwise reads as "still working on it".
   if (row.status === 'received') {
     return (
       <span className="rq-reason rq-reason--warn" title={t('review.rcStuckHint')}>
@@ -488,10 +431,7 @@ function Message({ row, pending }: { row: ReviewDocument; pending: boolean }) {
     )
   }
 
-  // One colour for everything under Not posted. Greying the duplicate was tried and
-  // reverted: an exception in a column of red raises "why is that one different?" before it
-  // answers anything, and the row already says in words that nothing is owed. The words
-  // carry the nuance; the colour just says which pile this is.
+  // One colour for everything under Not posted; the words carry the nuance.
   const tone = row.status === 'skipped' ? 'calm' : 'bad'
   const detail = row.error_message?.trim()
 
@@ -517,14 +457,8 @@ function Message({ row, pending }: { row: ReviewDocument; pending: boolean }) {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** When we handled it. A pending row's document date lives in the review modal; this
- *  column answers "how long has this been sitting here", which is the same question for
- *  every row regardless of status.
- *
- *  Two forms, not one. The full `31/08/2026 14:22` cost 9.5rem of a table whose two content
- *  columns were fighting for width, to print a date that is today's on every row that
- *  matters. Today gives the time, anything older gives the date; `fullWhen` is on the
- *  title so nothing is actually lost. */
+/** When we handled it: answers "how long has this been sitting here" for every status.
+ *  Today gives the time, anything older the date; `fullWhen` is on the title. */
 function formatWhen(iso: string | null): string {
   const d = parseWhen(iso)
   if (!d) return '—'

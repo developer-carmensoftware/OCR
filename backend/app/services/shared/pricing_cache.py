@@ -3,7 +3,7 @@ Pricing Cache Service — LLM model pricing lookup and OpenRouter sync.
 
   get_pricing()           — async lookup from DB (with in-memory cache)
   estimate_cost()         — token cost calc
-  fetch_openrouter_pricing() — 8h sync cron
+  fetch_openrouter_pricing() — manual sync (POST /admin/pricing/sync); the cron was unscheduled
   list_model_pricing()     — admin listing
 """
 
@@ -23,7 +23,7 @@ from app.models.orm import LLMModelPricing
 logger = logging.getLogger(__name__)
 
 # model_name → rates  OR  None for "known missing — don't requery"
-# Invalidated when fetch_openrouter_pricing() runs (every 8h).
+# Invalidated when fetch_openrouter_pricing() runs.
 _PRICING_CACHE: dict[str, tuple[Decimal, Decimal] | None] = {}
 
 
@@ -48,7 +48,7 @@ async def get_pricing(model_name: str) -> tuple[Decimal, Decimal] | None:
                 _PRICING_CACHE[model_name] = rates
                 return rates
             # Cache the negative result so we don't re-query DB on every call
-            # for an unknown model. Cleared on the next 8h pricing sync.
+            # for an unknown model. Cleared on the next pricing sync.
             _PRICING_CACHE[model_name] = None
     except Exception as exc:
         logger.error("Failed to fetch pricing for %s: %s", model_name, exc)
@@ -63,7 +63,7 @@ def estimate_cost(prompt_tokens: int, completion_tokens: int, rates: tuple) -> D
 
 
 async def fetch_openrouter_pricing() -> None:
-    """Sync model pricing from OpenRouter API every 8h."""
+    """Sync model pricing from the OpenRouter API (admin-triggered)."""
     logger.info("Syncing OpenRouter pricing...")
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:

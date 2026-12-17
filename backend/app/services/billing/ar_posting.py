@@ -1,11 +1,11 @@
 """Carmen AR posting service — posts a paid order to the seller's Carmen ERP.
 
 Admin context carries no per-session Carmen token (unlike the tenant proxy in
-carmen_service), so a service credential from settings is used:
+services/shared/carmen.py), so a service credential from settings is used:
   settings.carmen_ar_url   — full endpoint (.../api/interfacePostAR/CarmenAI)
   settings.carmen_ar_token — Authorization header value
 
-Reuses carmen_service's shared httpx client so AR calls get the same keep-alive
+Reuses the shared httpx client so AR calls get the same keep-alive
 pool + outbound-call logging as every other Carmen request.
 
 Also the rest of the admin screen's AR side: the customer-profile mapping (buyer →
@@ -92,9 +92,6 @@ async def post_ar_entry(
     ref = (data.get("MoreInfo") or "").strip() or ar_code
     logger.info("AR posted: deal=%s ar_no=%s ref=%s", deal_id, ar_code, ref)
     return {"success": True, "carmen_ar_ref": ref}
-
-
-# ── AR Customer Profiles ─────────────────────────────────────────────────────
 
 
 async def list_ar_profiles(
@@ -192,9 +189,6 @@ async def sync_ar_profiles(db: AsyncSession) -> dict:
     return {"inserted": inserted, "scanned": len(rows)}
 
 
-# ── Carmen AR Posting ────────────────────────────────────────────────────────
-
-
 async def post_ar_batch(
     db: AsyncSession,
     order_ids: list[str],
@@ -204,12 +198,11 @@ async def post_ar_batch(
 ) -> list[PostArResultItem]:
     """Batch-post paid orders to Carmen ERP as AR entries.
 
-    Commits after each order (not once at batch end): the previous single-commit
-    held every row's FOR UPDATE lock across every Carmen HTTP round-trip, and a
-    failed batch-end commit after Carmen had already accepted a post left the order
-    PAID — so a retry re-posted a duplicate AR entry. Per-order commit releases each
-    lock right after its own HTTP call and makes a Carmen-accepted post durable
-    before the next order, so a later failure never triggers a duplicate re-post.
+    Commits after each order, not once at batch end: a batch-end commit would hold every
+    row's FOR UPDATE lock across every Carmen round-trip, and if it failed after Carmen
+    accepted a post the order would stay PAID and a retry would re-post a duplicate AR
+    entry. Per-order commit releases each lock after its own call and makes an accepted
+    post durable before the next order.
     """
     results: list[PostArResultItem] = []
 
@@ -243,7 +236,6 @@ async def post_ar_batch(
             await db.commit()
             continue
 
-        # Look up AR code from the order's buyer (via proforma snapshot)
         proforma = (
             await db.execute(
                 select(BillingDocument).where(
@@ -310,8 +302,7 @@ async def post_ar_batch(
             logger.exception("AR posting failed for order %s", oid)
             results.append(PostArResultItem(order_id=oid, success=False, error=str(exc)))
 
-        # Persist this order's outcome (COMPLETE on success) and release its lock
-        # before moving to the next — see the per-order-commit rationale above.
+        # Per-order commit: see post_ar_batch.
         await db.commit()
 
     return results
