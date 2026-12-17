@@ -1,8 +1,4 @@
-"""
-Accounting config service — DB layer for per-BU accounting settings.
-
-Encapsulates all ORM queries that were previously inline in routers/config.py.
-"""
+"""Accounting config service — DB layer for per-BU accounting settings."""
 
 import logging
 from datetime import datetime
@@ -32,9 +28,6 @@ class _Unscoped:
 _UNSCOPED = _Unscoped()
 
 
-# ── Accounting config ──────────────────────────────────────────────────────────
-
-
 async def get_accounting_config(
     db: AsyncSession, tenant_id: str, bank_code: str | None = None, *, with_version: bool = False
 ) -> AccountingConfigResponse:
@@ -44,15 +37,11 @@ async def get_accounting_config(
     if not row:
         return AccountingConfigResponse()
 
-    # Unscoped caller = "this tenant's own bank" — keeps a single-bank tenant's mappings
-    # showing up exactly as before now that entries can vary per bank (see
-    # 20260924000000_bank_scoped_mapping_entries.sql).
+    # Unscoped caller = "this tenant's own bank" (20260924000000_bank_scoped_mapping_entries.sql).
     scope = bank_code or row.bank_code
     entries = await _get_entries(db, row.id, scope)
-    # A bank's entries are its own and nothing else. Until 2026-10-01 a bank-scoped read also
-    # took any bank-less entry for a field the bank lacked (F-8: carmencloud's 29 never got a
-    # bank), which the mapping page could not clear; 20261001000000_retire_null_bank_entries
-    # copied those to the banks that used them and retired them.
+    # A bank's entries are its own and nothing else: no bank-less fallback (F-8,
+    # 20261001000000_retire_null_bank_entries).
     mappings, custom_types = _entries_to_response(entries)
 
     return AccountingConfigResponse(
@@ -88,10 +77,7 @@ async def _version(db: AsyncSession, row: BUAccountingConfig, bank_code: str | N
 def description_for(config: Any, bank_code: str | None) -> str | None:
     """The description this bank's documents should carry: its own entry, or nothing.
 
-    There is no BU-wide fallback since 2026-09-30 (decision-log #33). The old
-    `description` column was read everywhere and editable nowhere, so a stray value sat
-    behind every unconfigured bank; 20260930000000_description_per_bank_only copied it
-    into each bank the BU used, and nothing reads the column any more.
+    There is no BU-wide fallback (decision-log #33); nothing reads the `description` column.
     """
     per_bank = getattr(config, "bank_descriptions", None) or {}
     return (per_bank.get(bank_code or "") or "").strip() or None
@@ -120,9 +106,8 @@ async def save_accounting_config(
         row.file_prefix = req.file_prefix
         row.file_source = req.file_source
         row.branch = req.branch
-        # Merged per bank, not replaced: the page edits one bank's wording, and a reviewer
-        # may have corrected another's from the queue since it loaded. An empty string
-        # clears that bank. Omitted = keep.
+        # Merged per bank: a reviewer may have corrected another bank's wording from the
+        # queue since the page loaded. Empty string clears that bank; omitted = keep.
         if req.bank_descriptions is not None:
             merged = {**(row.bank_descriptions or {}), **req.bank_descriptions}
             row.bank_descriptions = {k: v for k, v in merged.items() if v}
@@ -139,9 +124,8 @@ async def save_accounting_config(
         db.add(row)
         await db.flush()
 
-    # Replace this bank's mapping entries only (delete + re-insert). Scoped by bank_code,
-    # not config_id alone — otherwise saving bank B's payment types would delete bank A's
-    # already-confirmed ones out from under it (the bug 20260924000000 fixes).
+    # Replace this bank's entries only: scoped by bank_code, or saving bank B would delete
+    # bank A's confirmed ones.
     await db.execute(
         delete(BUAccountingMappingEntry).where(
             BUAccountingMappingEntry.config_id == row.id,
@@ -163,7 +147,6 @@ async def save_accounting_config(
             )
         )
 
-    # Custom types with no mapping (empty dept/acc) — ensure they exist
     for ct in custom_set:
         if ct not in (req.mappings or {}):
             db.add(
@@ -204,9 +187,8 @@ async def fill_missing_mappings(
         db.add(row)
         await db.flush()
 
-    # A custom type can already have a row with empty dept/acc — that is a gap to
-    # fill, not a value to protect. Scoped to this bank, same reasoning as
-    # save_accounting_config: filling bank B's gap must not read bank A's entry.
+    # A custom type's row with empty dept/acc is a gap to fill, not a value to protect.
+    # Scoped to this bank, as in save_accounting_config.
     existing = {str(e.field_type): e for e in await _get_entries(db, row.id, bank_code)}
     for field_type, mapping in fillable.items():
         entry = existing.get(field_type)
@@ -244,23 +226,12 @@ async def patch_config(
     to an entry this call creates and never to an existing one — it says which layout a
     key came from, and a correction to its account does not change that.
 
-    The third writer of this table, and it exists because neither of the other two fits a
-    reviewer correcting one GL rule from the review screen:
+    Exists because a reviewer correcting one GL rule fits neither other writer:
+    `save_accounting_config` is a full replace (a partial config wipes the rest) and
+    `fill_missing_mappings` never overwrites. `None` means "not mentioned".
 
-    * `save_accounting_config` is a full replace — it assigns `file_prefix`, `file_source`
-      and `branch` unconditionally and deletes every mapping entry before re-inserting. Sending a partial config through it wipes the rest, and two reviewers
-      with the queue open is the expected case, not the edge case.
-    * `fill_missing_mappings` never overwrites what the BU already set, which is exactly
-      what a correction has to do.
-
-    So: write what was named, leave every other column and entry alone. `None` means "not
-    mentioned" throughout — the same idiom `save_accounting_config` already uses for
-    `bank_descriptions`.
-
-    `description` is written to **the named bank's own entry**, creating it if this BU had
-    none — the only place a description lives since 2026-09-30 (`description_for`). With no
-    bank known there is nowhere to write it, so it is dropped rather than parked in the
-    retired BU-wide column, where nothing would ever read it back.
+    `description` is written to the named bank's own entry (`description_for`); with no
+    bank known it is dropped.
     """
     if not bank_code:
         description = None
@@ -277,8 +248,6 @@ async def patch_config(
     if file_prefix is not None:
         row.file_prefix = file_prefix
     if description is not None and bank_code:
-        # The named bank's own entry, whether or not it had one — the entry the review
-        # screen edits and the only one `description_for` reads.
         row.bank_descriptions = {**(row.bank_descriptions or {}), bank_code: description}
 
     if not usable:
@@ -286,8 +255,7 @@ async def patch_config(
         logger.info("Patched accounting header for tenant=%s", tenant_id)
         return
 
-    # Same bank the description branch above just resolved against — a correction made
-    # about one bank's document must not read or write another bank's entry.
+    # A correction about one bank's document must not touch another bank's entry.
     entry_bank = bank_code or row.bank_code
     existing = {str(e.field_type): e for e in await _get_entries(db, row.id, entry_bank)}
     for field_type, mapping in usable.items():
@@ -310,9 +278,6 @@ async def patch_config(
 
     await db.commit()
     logger.info("Patched %d GL mapping(s) for tenant=%s", len(usable), tenant_id)
-
-
-# ── AP vendor column mapping ───────────────────────────────────────────────────
 
 
 async def get_ap_vendor_mapping(
@@ -355,7 +320,6 @@ async def save_ap_vendor_mapping(
         db.add(row)
         await db.flush()
 
-    # Replace all entries (delete + re-insert)
     await db.execute(
         delete(APVendorFieldMappingEntry).where(APVendorFieldMappingEntry.mapping_id == row.id)
     )
@@ -374,14 +338,10 @@ async def save_ap_vendor_mapping(
     logger.info("Saved AP vendor mapping for vendor=%s tenant=%s", vendor_tax_id, tenant_id)
 
 
-# ── Analytics ─────────────────────────────────────────────────────────────────
-
-
 async def get_account_usage(
     db: AsyncSession, tenant_id: str, acc_code: str | None, dept_code: str | None
 ) -> list[dict[str, Any]]:
-    # Tenant-scoped: only the caller's own GL mappings — never leak other tenants'
-    # accounting structure (this endpoint was previously cross-tenant by mistake).
+    # Tenant-scoped: never leak other tenants' accounting structure.
     conditions: list[Any] = [
         BUAccountingMappingEntry.deleted_at.is_(None),
         BUAccountingConfig.tenant_id == tenant_id,
@@ -397,9 +357,8 @@ async def get_account_usage(
             BUAccountingMappingEntry.dept_code,
             BUAccountingMappingEntry.acc_code,
             BUAccountingConfig.tenant_id,
-            # The entry's own bank first — that's the bank it actually applies to since
-            # 20260924000000. Falls back to the config's bank for pre-migration rows that
-            # were never re-saved.
+            # The entry's own bank first; the config's bank for rows never re-saved
+            # since 20260924000000.
             func.coalesce(BUAccountingMappingEntry.bank_code, BUAccountingConfig.bank_code).label(
                 "bank_code"
             ),
@@ -418,9 +377,6 @@ async def get_account_usage(
         }
         for r in result.all()
     ]
-
-
-# ── Internal helpers ───────────────────────────────────────────────────────────
 
 
 async def _get_config(db: AsyncSession, tenant_id: str) -> BUAccountingConfig | None:

@@ -190,16 +190,14 @@ export function detectBankFromExtracted(
     if (docName.includes('ใบนำฝาก') || docName.includes('ใบสรุปยอดขายบัตรเครดิต')) return 'SCB'
   }
 
-  // A raw_text tier lived here until 2026-09-03. No prompt has ever returned raw_text,
-  // and review_payload strips it anyway — it could not fire. Deleted with its backend twin.
   return null
 }
 
 /**
  * Step-3 JV debit side: consolidated (3 summed buckets — commission, tax, Bank
  * Account) for ALL banks by default, so every layout reviews the same way
- * (SIAMPAY-style). Flip to true to restore the per-transaction grouping (one
- * debit set per detail line), preserved in ccJv.ts for future use.
+ * (SIAMPAY-style). true switches to the per-transaction grouping (one debit set per
+ * detail line) in features/credit-card/lib/ccJv.ts.
  */
 export const GROUP_DEBIT_BY_TRANSACTION = false
 

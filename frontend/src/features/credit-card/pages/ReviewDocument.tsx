@@ -24,16 +24,13 @@ interface Props {
 /**
  * One parked document, as a modal over the queue.
  *
- * Rebuilt 2026-08-31. The first version stacked four equal blocks (Document / Lines / GL
- * mapping / Input tax), which was wrong about what this screen is for. Ingest fills every
- * field and saves every rule before a document parks here, so nothing on it is unfinished
- * data entry — the reviewer is checking a machine's decision. That is a comparison between
- * two things, so the screen is two panes: what the document says, and what will post. The
- * block frames and their ✓/⚠/⛔ headers are gone; a problem is marked on the thing that
- * has it.
+ * Ingest fills every field and saves every rule before a document parks here, so nothing
+ * on it is unfinished data entry: the reviewer is checking a machine's decision. That is a
+ * comparison between two things, so the screen is two panes: what the document says, and
+ * what will post. A problem is marked on the thing that has it.
  *
- * The GL rules are editable here rather than on `#/CreditCardOCR/mapping`. Leaving to fix
- * one meant losing the document you were reading.
+ * The GL rules are editable here rather than on `#/CreditCardOCR/mapping`, so fixing one
+ * does not mean losing the document you were reading.
  */
 export default function ReviewDocument({ id, onClose, onDone, bankHint }: Props) {
   const { t } = useT()
@@ -85,10 +82,9 @@ export default function ReviewDocument({ id, onClose, onDone, bankHint }: Props)
   const modalRef = useRef<HTMLDivElement>(null)
 
   // Dialog chrome: focus moves in, focus goes back, the page behind stops scrolling, Tab
-  // stays inside. CustomModal does all four for the confirmations it owns and this dialog
-  // did none of them. Not shared code with it — CustomModal traps a fixed set of three
-  // controls it renders itself, while this one's focusable set grows and shrinks as rows,
-  // pickers and the input-tax panel appear.
+  // stays inside. Not shared with CustomModal: it traps a fixed set of three controls it
+  // renders itself, while this dialog's focusable set grows and shrinks as rows, pickers and
+  // the input-tax panel appear.
   useScrollLock()
   useEffect(() => {
     const returnTo = document.activeElement as HTMLElement | null
@@ -155,14 +151,10 @@ export default function ReviewDocument({ id, onClose, onDone, bankHint }: Props)
     <div
       className="rd-overlay"
       role="presentation"
-      /* Close only when the press landed on the backdrop itself.
-       *
-       * This used to be an unconditional `requestClose` here plus
-       * `onMouseDown={e => e.stopPropagation()}` on the modal — and React's
-       * stopPropagation stops the NATIVE event too, so `mousedown` never reached
-       * `document`. Both `CustomSearchSelect` and `DateInput` close themselves from a
-       * `document` listener, so every picker in this dialog stayed open once clicked away
-       * from. Comparing target to currentTarget needs no propagation blocking at all. */
+      /* Close only when the press landed on the backdrop itself. React's stopPropagation
+       * stops the NATIVE event too, so blocking propagation on the modal would keep
+       * `mousedown` from reaching `document`, where `CustomSearchSelect` and `DateInput`
+       * close themselves from; comparing target to currentTarget needs no blocking. */
       onMouseDown={e => {
         if (e.target === e.currentTarget) requestClose()
       }}
@@ -206,9 +198,9 @@ export default function ReviewDocument({ id, onClose, onDone, bankHint }: Props)
 
         <header className="rd-modal-head">
           {/* Skeleton, not the "Unknown" fallback: while the fetch is out nothing is known
-              about the bank yet, and that fallback is an answer — it read as a document
-              whose bank could not be identified. `aria-label` keeps the dialog named while
-              the heading holds a placeholder. */}
+              about the bank yet, and that fallback would read as a bank that could not be
+              identified. `aria-label` keeps the dialog named while the heading holds a
+              placeholder. */}
           <h2
             className="rd-title-bank"
             id="rd-title"
@@ -222,9 +214,7 @@ export default function ReviewDocument({ id, onClose, onDone, bankHint }: Props)
               bankCode || t('review.unknownBank')
             )}
           </h2>
-          {/* The attachment this was read from. Nothing else on the dialog says which
-              file it is, and the document number and date that used to sit here were a
-              second copy of the two fields directly below them. */}
+          {/* The attachment this was read from; nothing else on the dialog says which file. */}
           {loading ? (
             <span className="rq-skel rd-skel-file" aria-hidden="true">
               &nbsp;
@@ -266,10 +256,9 @@ export default function ReviewDocument({ id, onClose, onDone, bankHint }: Props)
         </header>
 
         {loading ? (
-          /* The shape it will hold — a row of header fields, the JV table, the collapsed
-             input-tax line, the buttons — rather than a spinner the content lands around.
-             The fields wear the real `.rd-f--*` width classes so the row cannot drift from
-             the one JvHeaderCard renders. */
+          /* The shape it will hold rather than a spinner the content lands around. The
+             fields wear the real `.rd-f--*` width classes so the row cannot drift from the
+             one JvHeaderCard renders. */
           <>
             <div className="rd-body" aria-busy="true">
               <span className="sr-only" role="status">
@@ -320,38 +309,27 @@ export default function ReviewDocument({ id, onClose, onDone, bankHint }: Props)
         ) : (
           <>
             <div className="rd-body">
-              {/* Why the robot stopped, above everything — including the extraction
-                  warnings, which are about how well the document was *read* while this is
-                  about what happened after.
-
-                  Only some parked documents have one. A document that reached the ordinary
-                  review fork carries no reason code and shows nothing here; one that hit a
-                  foreign tax ID, an unmappable payment type or a Carmen refusal was going
-                  to be thrown away before this change, and the reviewer needs to know that
-                  before being asked to approve it.
-
-                  Amber and not red: unlike the resolved rows wearing these same words, this
-                  document is still open, still editable and still postable. The message
-                  underneath is the pipeline's own — Carmen's verdict, the conflicting tax
-                  ID, the "check whether the JV posted" caveat — and it is the only place
-                  the reviewer will ever read it. */}
+              {/* Why the robot stopped, above everything including the extraction warnings
+                  (those are about how well the document was *read*; this is about what
+                  happened after). Only some parked documents have one: a document that
+                  reached the ordinary review fork carries no reason code and shows nothing.
+                  Amber, not red: the document is still open, editable and postable. The
+                  message is the pipeline's own (Carmen's verdict, the conflicting tax ID,
+                  the "check whether the JV posted" caveat) and this is the only place the
+                  reviewer reads it. */}
               {doc.reason_code && (
                 <div className="mapping-alert">
                   <AlertTriangle size={16} />
                   <span className="cc-alert-text">
                     {/* `full`: the dialog has the width the cell does not, so a reason whose
-                        phrase does not already carry its detail gets both — the conflicting
-                        tax ID is the number the reviewer decides on. The two codes whose
-                        detail *replaces* the phrase are not printed twice; that duplication
-                        ("already handled · already posted to Carmen") is what moving to the
-                        shared helper removed. */}
+                        phrase does not already carry its detail gets both. The two codes
+                        whose detail *replaces* the phrase are not printed twice. */}
                     {stopText(doc, t, true)}
                   </span>
-                  {/* Where it gets fixed for good, for the causes that have such a place.
-                      The reviewer can still correct and post this one document without
-                      leaving; this is for the next twenty. Every such place is a screen of
-                      this app since decision #34, so it opens in this tab, as the GL
-                      mapping fix always did. */}
+                  {/* Where it gets fixed for good, for the causes that have such a place;
+                      the reviewer can still correct and post this one document without
+                      leaving. Every such place is a screen of this app (decision #34), so it
+                      opens in this tab. */}
                   {fix && (
                     <a className="btn btn-outline btn-sm rd-alert-fix" {...fixLinkProps(fix)}>
                       {t(fix.key)}
@@ -419,9 +397,8 @@ export default function ReviewDocument({ id, onClose, onDone, bankHint }: Props)
                 )}
               </section>
 
-              {/* The second document this approval files. Its own fields live with it
-                  rather than in the JV header, which is the only place they were ever
-                  wanted. */}
+              {/* The second document this approval files; its own fields live with it
+                  rather than in the JV header. */}
               <section aria-label={t('review.secTax')}>
                 <InputTaxPanel
                   details={itxDetails}
@@ -476,11 +453,8 @@ export default function ReviewDocument({ id, onClose, onDone, bankHint }: Props)
                   ) : (
                     <CheckCircle2 size={14} />
                   )}
-                  {/* One label, whatever else is true. The rule count is stated once,
-                      in the sentence above — a primary button that changes width while
-                      the reviewer edits is a moving target, and "Approve JV · updates 2"
-                      says less about what pressing it does than the sentence already
-                      does. */}
+                  {/* One label, whatever else is true: a primary button that changes width
+                      while the reviewer edits is a moving target. */}
                   <SwapLabel
                     active={busy}
                     idle={t('review.approve')}

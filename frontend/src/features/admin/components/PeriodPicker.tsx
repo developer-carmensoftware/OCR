@@ -2,12 +2,8 @@ import { useT } from '@/i18n/LanguageContext'
 import DateRangePicker from './DateRangePicker'
 
 /**
- * One time control for every admin page.
- *
- * It replaces four different bespoke `<select>`s (1h/24h/7d here, 7d/30d/90d there) and
- * four bare date-range inputs. More to the point, it makes the long ranges reachable at
- * all: the period dropdowns used to stop at 7 or 30 days while the data behind them is
- * retained for twelve months.
+ * One time control for every admin page. Long ranges are reachable because the data
+ * behind them is retained for twelve months.
  *
  * Emits `{from, to}` as YYYY-MM-DD. Pages whose endpoint speaks `period_hours` convert
  * with `periodHours()`.

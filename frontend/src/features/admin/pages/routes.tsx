@@ -24,11 +24,8 @@ import type { TKey } from '@/i18n/dict'
 /**
  * The admin dashboard's pages — sidebar entry and route, declared once.
  *
- * There used to be two hand-synced lists: this nav tree, and a 19-branch `else if`
- * chain in `main.tsx` mapping the same hashes to the same components. Adding a page
- * meant four edits and forgetting one gave you a nav link to nowhere (or a page
- * nothing linked to). They are one list now, so adding a page is: an entry here, and
- * its `admin.nav.item.*` key in **both** `en` and `th` of `features/admin/i18n/nav.ts`.
+ * Adding a page is an entry here plus its `admin.nav.item.*` key in **both** `en` and
+ * `th` of `features/admin/i18n/nav.ts`; the route map is derived from this list.
  *
  * Labels are keys, not strings, so this can be plain module data — `AdminLayout`
  * translates them at render and `ADMIN_ROUTES` ignores them entirely.
@@ -56,10 +53,8 @@ export const Overview = lazy(() => import('./Overview'))
 /**
  * Grouped by the question you are asking, not the table the page reads.
  *
- * The old "Analytics" and "Management" sections were named after shelves, so
- * finding the page that answers a question meant already knowing which page that
- * was. Errors (performance_logs) and Extractions (ocr_tasks) read different tables
- * and sit together, because "why isn't it working" is one question.
+ * Errors (performance_logs) and Extractions (ocr_tasks) read different tables and sit
+ * together, because "why isn't it working" is one question.
  */
 export const NAV_SECTIONS: NavSection[] = [
   {

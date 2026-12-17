@@ -6,9 +6,7 @@ export function getCarmenUrl(path = ''): string {
   try {
     // Set on login and kept through session expiry (only removed on an explicit
     // logout), so this alone covers both an active session and an expired one — see
-    // AuthContext.tsx's login()/logout(). There used to be a second read here for an
-    // "active session" key, but AuthContext stopped writing that key years ago; this
-    // one always agreed with it while it was live, so nothing was lost deleting it.
+    // AuthContext.tsx's login()/logout().
     const tenantId = sessionStorage.getItem('ocr_last_tenant')
     if (tenantId) {
       base = getCarmenUri(tenantId) || ''

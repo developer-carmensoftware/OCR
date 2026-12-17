@@ -1,7 +1,7 @@
 """
 Usage analytics service — aggregation queries for admin dashboard.
 
-Encapsulates all ORM queries that were previously inline in routers/admin/usage.py.
+All ORM queries behind routers/admin/usage.py.
 """
 
 from datetime import UTC, date, datetime, timedelta
@@ -232,14 +232,11 @@ async def get_usage_totals(
     }
 
 
-# ── Monthly rollup readers ────────────────────────────────────────────────────
-#
-# get_usage_summary/_totals above aggregate llm_usage_logs and ocr_tasks live, which is
-# why they are capped at 92 days. monthly_usage_summary is a nightly rollup kept
-# indefinitely (fn_build_monthly_summary, cron 'monthly-summary'), so a year of history
-# costs one small indexed scan. The row shape below deliberately matches the daily one so
-# the admin table renders both without branching — except extract_calls / suggest_calls,
-# which the rollup never captured and which surface as None ("—" in the UI).
+# Monthly rollup readers. get_usage_summary/_totals aggregate llm_usage_logs and ocr_tasks
+# live, hence the 92-day cap; monthly_usage_summary is a nightly rollup kept indefinitely
+# (fn_build_monthly_summary, cron 'monthly-summary'). Its row shape matches the daily one so
+# the admin table renders both, except extract_calls / suggest_calls, which the rollup never
+# captured and which surface as None ("—" in the UI).
 
 
 def _month_floor(d: date) -> date:
@@ -513,8 +510,8 @@ async def get_user_usage(
     q = q.group_by(LLMUsageLog.carmen_user_id)
 
     # Ordering the aggregates, not the raw columns: "who cost the most" has to compare
-    # the sums, and the old three-way `order_by` literal could only ever answer three of
-    # the five questions the table's headers appear to offer.
+    # the sums, and a plain `order_by` literal could only answer three of the five
+    # questions the table's headers offer.
     q = apply_list_query(
         q,
         lq,
@@ -627,7 +624,7 @@ async def get_extraction_failures(
 
     get_error_breakdown answers "how many failed"; this answers "why, and whose".
     Scope: post-charge failures only. A PDF rejected by ensure_pdf_openable never
-    gets an OCRTask row at all (routers/ocr.py Phase 1 runs before create_task) —
+    gets an OCRTask row at all (the extract routers check it before create_task) —
     those surface as 400s under Performance, not here.
     """
     from_dt = datetime.combine(from_date, time_type.min, tzinfo=UTC)

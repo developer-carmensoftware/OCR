@@ -4,7 +4,7 @@ Audit Log Service — fire-and-forget activity logging.
 Carmen end-user actions: use log_action() — sets carmen_user_id, leaves admin_user_id NULL.
 Admin dashboard actions: use log_admin_action() — sets admin_user_id, supports before/after diff.
 
-Writes are buffered and flushed every 10s (via main.py background task) so
+Writes are buffered and flushed every 10s (via the lifecycle.py background task) so
 extract/submit bursts don't translate to a 1:1 burst of DB INSERTs.
 """
 
@@ -32,9 +32,7 @@ class AuditAction:
     PROMPT_PUBLISH = "PROMPT_PUBLISH"
     API_KEY_CREATE = "API_KEY_CREATE"
     API_KEY_REVOKE = "API_KEY_REVOKE"
-    # No longer written (the quota editor went away with the free-trial counter),
-    # but audit_logs rows carrying these actions are kept for 5 years — the values
-    # have to stay readable.
+    # No longer written, but audit_logs rows carrying these are kept 5 years: keep them readable.
     QUOTA_UPDATE = "QUOTA_UPDATE"
     QUOTA_RESET = "QUOTA_RESET"
     MODULE_TOGGLE = "MODULE_TOGGLE"
@@ -45,9 +43,7 @@ class AuditAction:
     JOB_RUN_NOW = "JOB_RUN_NOW"
 
 
-# ── Buffered write queue ──────────────────────────────────────────────────────
-# Every extract/submit fired 1 INSERT + commit. The buffer coalesces these into
-# a single batch insert every 10s.
+# The buffer coalesces rows into one batch insert per flush instead of an INSERT + commit each.
 _AUDIT_BUFFER: list[dict] = []
 _FLUSH_SIZE = 500
 _BUFFER_HARD_CAP = 5000

@@ -1,5 +1,4 @@
-"""
-OpenRouter Vision OCR Service.
+"""OpenRouter Vision OCR Service.
 
 Sends an image to a multimodal LLM via OpenRouter for simultaneous OCR +
 structured data extraction in a single API call.
@@ -40,12 +39,10 @@ def _is_wht_row(r) -> bool:
 def _clean_llm_rows(details: list, *, is_fee_invoice: bool) -> list:
     """Drop non-transaction rows the LLM leaked into details[].
 
-    WHT (withholding-tax) rows are never card rows → always dropped. The
-    blank/0.00 pay_amt drop targets statement banks (BBL/KBANK/SCB), which list
-    ~35 zero-amount filler card types — but fee-invoice line rows carry
-    pay_amt=null BY DESIGN (the fee is in commis_amt; pay_amt is computed later
-    from the footer VAT), so that drop must be skipped for them or every line
-    row is deleted before the normalizer ever runs.
+    WHT rows are never card rows. The blank/0.00 pay_amt drop targets statement banks
+    (BBL/KBANK/SCB), which list ~35 zero-amount filler card types; fee-invoice line rows carry
+    pay_amt=null by design (pay_amt is computed later from the footer VAT), so it is skipped
+    for them.
     """
     return [
         r for r in details if not _is_wht_row(r) and (is_fee_invoice or not _is_zero(r.pay_amt))
@@ -78,15 +75,11 @@ async def extract_from_image(
 
     effective_bank = bank_code or bank_type
     prompt = get_ocr_prompt(effective_bank, hints=hints, doc_type=doc_type)
-    # Per-module cost breakdown in daily_usage_summary depends on this being the
-    # module that was gated and charged, not the family the code path belongs to.
+    # Per-module cost in daily_usage_summary needs the module that was gated and charged.
     module_id = (
         Module.CC_AR_RECONCILE if doc_type == DocType.AR_RECONCILE else Module.CREDIT_CARD_OCR
     )
 
-    # Build image content items.
-    # page_images: pre-rendered PNG bytes per page (1 or more) — always use them when present.
-    # Fallback to image_bytes only when no pre-rendered pages exist (non-PDF or legacy path).
     if page_images:
         image_items = [
             {
@@ -144,9 +137,7 @@ async def extract_from_image(
     extracted = ExtractedCreditCardData(**{k: v for k, v in data.items() if k in _CARD_FIELDS})
     extracted.raw_text = raw_text
 
-    # Resolve the bank from the extracted fields (same detection finalize_extraction
-    # uses) so row cleaning can spare fee-invoice line rows, whose pay_amt is null
-    # by design and would otherwise be dropped as "blank" before the normalizer runs.
+    # Same detection as finalize_extraction, so row cleaning can spare fee-invoice line rows.
     resolved_bank = detect_bank_code(
         model_bank_code=extracted.bank_code,
         bank_company_name=extracted.bank_company_name,

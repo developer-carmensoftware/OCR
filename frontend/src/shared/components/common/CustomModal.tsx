@@ -148,11 +148,10 @@ export default function CustomModal({
     }
   }, [show])
 
-  // Initial focus, once per opening. It used to sit in the keydown effect below, whose
-  // dependencies include `onCancel`/`onConfirm`: callers pass inline arrows, so every parent
-  // render re-armed the 50 ms timer, and a dialog with its own inputs (the late input-tax
-  // dialog — Vendor, Tax ID, Branch update the parent on each key) pulled focus to the
-  // Confirm button ~50 ms after the first keystroke; the next Space or Enter pressed it.
+  // Initial focus, once per opening. Not in the keydown effect below: its dependencies
+  // include `onCancel`/`onConfirm`, which callers pass as inline arrows, so a dialog with
+  // its own inputs (the late input-tax dialog) would re-arm the 50 ms timer on every key
+  // and pull focus to Confirm.
   useEffect(() => {
     if (!show) return
     const timer = setTimeout(() => {
@@ -172,10 +171,8 @@ export default function CustomModal({
         return
       }
       if (e.key !== 'Tab') return
-      // Everything focusable in the box, in DOM order — not the three refs this used to
-      // list. A dialog that puts a control in `children` (the review queue's Dismiss, the
-      // bell's "Open JV") had it cycled past: Tab from cancel went straight to confirm and
-      // Shift+Tab from cancel wrapped to confirm, so the child was unreachable by keyboard.
+      // Everything focusable in the box, in DOM order, so a control in `children` (the
+      // review queue's Dismiss, the bell's "Open JV") is reachable by keyboard.
       // `tabIndex >= 0` is what keeps the password-reveal button (tabIndex -1) out of it.
       const focusable = Array.from(
         boxRef.current?.querySelectorAll<HTMLElement>('a[href], button, input, [tabindex]') ?? []

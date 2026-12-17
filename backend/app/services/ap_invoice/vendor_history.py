@@ -21,8 +21,6 @@ _CACHE_TTL = 900.0  # 15 minutes
 _CACHE: dict[tuple[str, str], tuple[list[dict], float]] = {}
 
 
-# ── Description normalization ─────────────────────────────────────────────────
-
 _EN_MONTHS = re.compile(
     r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
     r"jul(?:y)?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b",
@@ -69,9 +67,6 @@ def normalize_description(s: str) -> str:
     out = _YEAR_4D.sub("", out)
     out = _WHITESPACE.sub(" ", out)
     return out.strip()
-
-
-# ── Cache + fetch ─────────────────────────────────────────────────────────────
 
 
 async def fetch_vendor_history(vn_code: str, carmen_token: str) -> list[dict]:
@@ -127,9 +122,6 @@ async def fetch_vendor_history(vn_code: str, carmen_token: str) -> list[dict]:
     return trimmed
 
 
-# ── Aggregation ───────────────────────────────────────────────────────────────
-
-
 def aggregate_history(rows: list[dict]) -> dict[str, dict]:
     """For each normalized InvdDesc, keep the (dept, acc) from the most recent
     invoice (highest Invhseq). Tie-break = most-recent-only (per user decision).
@@ -156,9 +148,6 @@ def aggregate_history(rows: list[dict]) -> dict[str, dict]:
                 "sample_desc": desc.strip(),
             }
     return agg
-
-
-# ── Bypass + example selection ────────────────────────────────────────────────
 
 
 def match_bypass(

@@ -101,8 +101,7 @@ const EXTRACTION_STAGES = [
  * vendor company/branch into `accountingConfig` so the GL-mapping page pre-fills correctly.
  *
  * Exported because the email review modal opens the same mapping page for a document the
- * wizard never touched. Without this write that page has no idea which payment types it is
- * being asked about, and opens with nothing to map — which is the bug it was.
+ * wizard never touched; without this write that page opens with nothing to map.
  *
  * Pure side effect, no React state, so it lives outside the hook.
  */
@@ -130,8 +129,7 @@ export function persistScanForMapping(
     const company = { ...(readAccountingConfig().company ?? {}) }
     if (ext.bank_company_name) company.name = ext.bank_company_name as string
     if (ext.branch_no) company.branch = ext.branch_no as string
-    // detectBankFromCompanyName already returns the display name accountingConfig.bank stores
-    // (a stale BANK_CODE_TO_NAME[code] lookup here previously never matched, so this was dead).
+    // detectBankFromCompanyName already returns the display name accountingConfig.bank stores.
     const detectedBankName = detectBankFromCompanyName(ext.bank_company_name as string)
     writeAccountingConfig({ company, ...(detectedBankName ? { bank: detectedBankName } : {}) })
   }
