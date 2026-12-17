@@ -3,13 +3,13 @@
 ## Problem statement
 
 A hotel's accounting staff receives bank commission and fee reports by email, downloads
-each PDF, and uploads it into the Credit Card OCR wizard by hand — one document, one
-upload, one review, one submit. Email Automation removes the fetching and the keying for
-this document type: once a mail-forward rule is set up, every report after that arrives
-extracted and GL-mapped, and all that is left is to look at it and approve it — or, once
-the BU turns review off (`auto_post`), nothing at all for the documents we read cleanly.
-Those are most of them; the rest still come to the queue, because the switch skips
-approving an ordinary document and never a doubtful one.
+each PDF, and uploads it into the Credit Card OCR wizard by hand. That is one document,
+one upload, one review and one submit. Email Automation removes the fetching and the keying
+for this document type. Once a mail-forward rule is set up, every report after that arrives
+extracted and GL-mapped, and the reviewer only looks at it and approves it. Once the BU
+turns review off (`auto_post`), the documents we read cleanly need no action at all.
+Those are most of them. The rest still come to the queue, because the switch skips
+approving an ordinary document and never skips a doubtful one.
 
 ## Actors
 
@@ -25,7 +25,7 @@ approving an ordinary document and never a doubtful one.
 
 ## The two arrival modes
 
-Both are supported and behave differently in ways worth knowing before changing the
+Both are supported, and they behave differently. Know the differences before you change the
 routing or sender-gate code. Full rationale: `../CARMEN_INTEGRATION.md §0.1`.
 
 | | Auto-forward | Manual forward |
@@ -36,10 +36,10 @@ routing or sender-gate code. Full rationale: `../CARMEN_INTEGRATION.md §0.1`.
 | Which bank issued it | Matched from the sender address (`bank_sender_email`) | Detected from the document itself, since the sender is the employee |
 | Tax ID on the document | Checked against the BU's register | Checked the same way |
 
-A `+tag` survives both modes: on an auto-forward it's stamped by the mail server; on a
-manual forward, the employee *types* the destination — whatever address the settings screen
-showed them — so the tag travels there too. This is why routing is tag-first rather than
-content-first; see [06-decision-log.md #4](06-decision-log.md) for the design this replaced.
+A `+tag` survives both modes. On an auto-forward the mail server stamps it. On a
+manual forward the employee types the destination, which is the address the settings screen
+showed them, so the tag travels there too. This is why routing is tag-first and not
+content-first. See [06-decision-log.md #4](06-decision-log.md) for the design this replaced.
 
 ## Functional requirements
 
@@ -65,25 +65,26 @@ Each is traceable to the code that implements it.
 
 ## Non-functional requirements
 
-- **Cost boundary.** Nothing is charged — no credit, no LLM call, no ledger row beyond the
-  claim — until an attachment has passed the sender gate, the rule gate, and the
-  file-opening gate. See the gate ladder diagram in
+- **Cost boundary.** Nothing is charged until an attachment has passed the sender gate,
+  the rule gate and the file-opening gate. Before that there is no credit charge, no LLM
+  call and no ledger row beyond the claim. See the gate ladder diagram in
   [02-architecture.md](02-architecture.md#diagram-7--gate-ladder-and-the-cost-boundary).
-- **Tenant isolation.** One BU's PDF passwords are never tried against another BU's file —
-  the tag establishes ownership before any file is opened (`rule_passwords()`,
+- **Tenant isolation.** One BU's PDF passwords are never tried against another BU's file.
+  The tag establishes ownership before any file is opened (`rule_passwords()`,
   `email_automation/credential.py:46`).
 - **Secret handling.** PDF passwords and the Carmen posting token are Fernet-encrypted at
-  rest, never returned by any endpoint, and identified in logs/support only by a
+  rest and never returned by any endpoint. Logs and support identify them only by a
   fingerprint (first 8 hex of a SHA-256 hash).
 - **SSRF protection.** Every outbound request this feature makes (token verification, JV
-  posting) targets an origin rebuilt from `tenants.host`, run through the same
-  `_validate_uri` check `/auth/exchange` uses — never a raw value from the request payload.
+  posting) targets an origin rebuilt from `tenants.host` and run through the same
+  `_validate_uri` check that `/auth/exchange` uses. No raw value from the request payload
+  is used.
 - **Abuse resistance on the unauthenticated probe surface.** A caller with no valid Carmen
-  token still costs us a DB read and an outbound HTTP call before being rejected; this is
-  bounded by a plausibility pre-check, per-IP and global rate limits, and a 30-second
-  negative cache of rejected tokens (`email_automation.py:58-118`).
-- **Throughput.** `IMAP_BATCH_SIZE` messages per poll, attachments within a message
-  processed serially — a full batch costs roughly `batch_size × (one vision call + two
+  token still costs us a DB read and an outbound HTTP call before being rejected. Three
+  limits bound that cost: a plausibility pre-check, per-IP and global rate limits, and a
+  30-second negative cache of rejected tokens (`email_automation.py:58-118`).
+- **Throughput.** `IMAP_BATCH_SIZE` messages per poll. Attachments within a message are
+  processed serially. A full batch costs roughly `batch_size × (one vision call + two
   Carmen posts)`, which sets a practical floor on the poll interval (≥10 minutes; see
   [05-operations.md](05-operations.md#scheduling)).
 
@@ -103,13 +104,13 @@ Each is traceable to the code that implements it.
 
 AP-invoice ingestion by email · per-tenant mailboxes (one shared mailbox serves everyone) ·
 retry of a failed document (single pass, ledger records the reason for a human to act on) ·
-outbound SMTP (there is no send path in this codebase — see [02-architecture.md](02-architecture.md#not-built)) ·
-outcome webhooks to Carmen (`../CARMEN_INTEGRATION.md §3` is a proposal; nothing in it is
+outbound SMTP (there is no send path in this codebase, see [02-architecture.md](02-architecture.md#not-built)) ·
+outcome webhooks to Carmen (`../CARMEN_INTEGRATION.md §3` is a proposal and nothing in it is
 built) · posting anything other than credit-card commission/fee documents.
 
-> **"No retry" still holds after FR-11, and means something narrower than it sounds.** Nothing
-> re-runs on its own; there is no sweep and `attempts` is still always `1`. What changed is
-> that most of what was being filed as a failure was never one — it was a question about a
+> **"No retry" still holds after FR-11, with a narrower meaning than it sounds.** Nothing
+> re-runs on its own. There is no sweep, and `attempts` is still always `1`. What changed is
+> that most of what was filed as a failure was never one. It was a question about a
 > document we had already read and been paid for, and a person can now answer it. A document
-> that genuinely failed to *read* is still terminal, and re-forwarding the mail is still the
+> that failed to *read* is still terminal, and re-forwarding the mail is still the
 > only way back in.

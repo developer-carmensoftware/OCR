@@ -13,22 +13,22 @@ Banks email commission and fee reports to hotels. Today a user downloads the PDF
 uploads it into the Credit Card OCR wizard by hand. Email Automation removes that step for
 one document type: the customer sets up a mail-forward rule once, and every report after
 that is read, extracted, GL-mapped and queued for one click of approval in that business
-unit's own Carmen ERP — or posted with nobody in between, once the BU turns review off.
+unit's own Carmen ERP. Once the BU turns review off, the report is posted with nobody in between.
 Each business unit (BU) gets its own `AIAGENT+<tag>@carmensoftware.com`
-address; the tag in the address — not the document's contents — is what tells the system
-which BU's books to write to, and it is read for free, before any LLM call.
+address. The tag in the address, not the document's contents, tells the system
+which BU's books to write to. The system reads the tag before any LLM call, so it costs nothing.
 
 ## Where this fits
 
 This is the inbound half of a wider "documents in, JV out" pattern shared with the
-Credit Card OCR wizard (`CLAUDE.md` → *Credit Card OCR (5-step wizard)*) — same extraction
-code, same GL-mapping service, same Carmen posting call, same `credit_cards` table. What's
-different is *how the document arrives*, and *who is standing between it and Carmen*.
+Credit Card OCR wizard (`CLAUDE.md`, section *Credit Card OCR (5-step wizard)*). It uses the same extraction
+code, GL-mapping service, Carmen posting call and `credit_cards` table. Two things differ:
+how the document arrives, and who stands between it and Carmen.
 
-Since 2026-08-28 that is a per-BU switch rather than a property of the pipeline:
-`auto_post` defaults to **off**, so a document waits in a queue for a human, and a BU turns
-review off once it has seen enough to stop watching. Since 2026-09-04 that switch covers
-only the documents we read cleanly — anything the queue would have printed a reason for
+Since 2026-08-28 that second point is a per-BU switch, not a property of the pipeline.
+`auto_post` defaults to **off**, so a document waits in a queue for a human. A BU turns
+review off once it has seen enough to stop watching. Since 2026-09-04 the switch covers
+only the documents we read cleanly. Anything the queue would have printed a reason for
 waits for a person under either setting. See
 [07-human-in-the-loop.md](07-human-in-the-loop.md).
 
@@ -44,7 +44,7 @@ waits for a person under either setting. See
 | [06-decision-log.md](06-decision-log.md) | What was decided, why, and what was tried and reverted |
 | [07-human-in-the-loop.md](07-human-in-the-loop.md) | The review step before posting, the `auto_post` switch, and the two screens that replaced the wizard entry. Written as the design; built as written |
 
-Two documents live outside this folder because they have a different audience — the Carmen
+Two documents live outside this folder because their audience is the Carmen
 ERP development team, not an OCR-app developer:
 
 | File | Audience | Covers |
@@ -52,10 +52,10 @@ ERP development team, not an OCR-app developer:
 | [`../CARMEN_INTEGRATION.md`](../CARMEN_INTEGRATION.md) | Carmen devs (English) | The integration *contract*: why the API is shaped this way, the settings API, the proposed (unbuilt) webhooks, JV posting |
 | [`../CARMEN_API_SPEC.md`](../CARMEN_API_SPEC.md) | Carmen devs (Thai) | Endpoint-by-endpoint reference for the 6 customer-facing routes, with the error-code table |
 
-This folder is written for someone extending or debugging *our* side — the ingest
-pipeline, the data model, the operational reality. It cross-links to those two rather than
-repeating them; where this folder and `CARMEN_INTEGRATION.md` describe the same endpoint,
-this folder adds the two cron-only routes neither of the above documents.
+This folder is for someone extending or debugging our side: the ingest
+pipeline, the data model and operations. It links to those two documents instead of
+repeating them. Where this folder and `CARMEN_INTEGRATION.md` describe the same endpoint,
+this folder adds the two cron-only routes that neither of the other documents covers.
 
 ## Glossary
 
