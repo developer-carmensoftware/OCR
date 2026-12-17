@@ -3,11 +3,32 @@
 One number, **SemVer `MAJOR.MINOR.PATCH`**, stored once in the repo-root [`VERSION`](../VERSION) file.
 Everything else derives from it. Bumping is **manual**; nothing bumps for you.
 
+## The rule: a version is what customers run
+
+Customers run the branch **`prod-deploy/vercel-render-neon`**: the frontend behind `app.carmen.blue` and
+the backend `carmen-ocr-backend`, both deployed by hand. `main` is QA (`ocr-tau-five` and `-xntb`) and gets
+every merge. Decided 2026-12-17.
+
+- **A tag names the code on the prod branch.** Every prod deploy gets one, and only a prod deploy does.
+- **One bump per prod deploy**, at the highest level of everything since the previous tag, lower
+  digits reset to 0. A new capability or a breaking change since the last tag means MINOR
+  (`0.1.2` → `0.2.0`). Otherwise PATCH (`0.1.2` → `0.1.3`): fixes, prompt tweaks, perf, or internal
+  work only. Count the level once, not once per change.
+- **No ordinary PR touches `VERSION`.** Refactors, CI, dependency bumps and comment cleanups ride along in
+  the next prod deploy's tag. A hotfix is a prod deploy like any other: PATCH.
+- **A release note is a separate thing from a tag.** The bell's Changelog entry is added only when the
+  deploy carries something a user can see. A deploy of internal work alone gets a tag and no entry.
+- **No fixed cadence.** Cut a version when you deploy prod, whether that is twice in a week or once in a
+  quarter.
+- **QA shows the last tag's number.** `main` runs newer code under that number until the next prod deploy.
+
+The steps are under [How to deploy prod](#how-to-deploy-prod-and-cut-the-version).
+
 ## Current phase: `0.x.z`, until the PMS interface is complete
 
 The product counts as complete only when the **PMS interface** is complete, so we stay in SemVer's
 initial-development range. `0.1.0` is the baseline: it contains everything shipped up to 2026-11-05 (email
-automation, settlement reports, PMS, new plans) and has one release-note entry. `VERSION` = `0.1.0`.
+automation, settlement reports, PMS, new plans) and has one release-note entry.
 
 - **MINOR** (`0.X.0`) = a new user-visible capability **or** a breaking contract change. Both are allowed
   at `0.x`; there is no MAJOR below 1.0.0.
@@ -16,8 +37,11 @@ automation, settlement reports, PMS, new plans) and has one release-note entry. 
 - Everything under "What each digit means" applies in full from `1.0.0` on.
 
 What `0.1.0` contains, and why it counts as MINOR-level only, is in
-[VERSION_AUDIT_2026-11-05.md](VERSION_AUDIT_2026-11-05.md). The next change is `0.1.1` (fix) or `0.2.0`
-(new capability).
+[VERSION_AUDIT_2026-11-05.md](VERSION_AUDIT_2026-11-05.md).
+
+`v0.1.0` and `v0.1.1` were tagged on `main` and never reached prod. Until the first deploy under these
+rules, prod reports `1.0.2` (`/api/version`), an untagged number from the numbering used before `0.1.0`.
+That first deploy is `0.1.2`, so the number customers see goes down once.
 
 ### The `1.0.0` gate: PMS is complete when it works end to end
 
@@ -59,10 +83,11 @@ The steps above are the checklist; update this block rather than writing a secon
 
 No ceiling at 9: `1.0.10` is valid. Do not roll over into MINOR.
 
-**Bumps nothing:** refactors, CI, dependency bumps, internal-only work (those get a
-`changelog/` entry, not a release).
+**Never raise the level above PATCH:** refactors, CI, dependency bumps, internal-only work. They get a
+`changelog/` entry and no release note, and ship in the next prod deploy's tag.
 
-Example (once at 1.0.0): `1.0.0` → `1.0.1` (bug) → `1.0.2` (prompt) → `1.1.0` (new bank) → `1.1.1` (bug in that bank) → `2.0.0` (Carmen contract changes).
+Example (once at 1.0.0), one arrow per prod deploy: `1.0.0` → `1.0.1` (bug) → `1.0.2` (prompt) →
+`1.1.0` (new bank, plus two fixes) → `1.1.1` (bug in that bank) → `2.0.0` (Carmen contract changes).
 
 If a change fits two rows, take the higher one, and write the reason in that day's changelog.
 
@@ -112,26 +137,35 @@ if it fixes a misread, and MINOR if it newly supports a document layout.
 - **Pre-consumer breaks are free.** Until a surface has shipped to someone outside, rewrite it as needed
   and record in the changelog that nobody had it. This is the ruling used in
   [VERSION_AUDIT_2026-11-05.md](VERSION_AUDIT_2026-11-05.md).
-- **Internal DB migrations never bump**, unless a person has to do something after them (Q3).
+- **Internal DB migrations count as PATCH**, unless a person has to do something after them (Q3).
 - **Behaviour users notice but nothing breaks** (new default sort, new wording, a moved button) is PATCH,
   or MINOR if there is a new capability behind it.
 - **At `0.x`** the MAJOR outcome above becomes MINOR (see *Current phase*); the three questions are still
   asked, so the changelog line still says "breaking".
 
-## How to bump (one PR, one commit)
+## How to deploy prod and cut the version
 
-1. Edit [`VERSION`](../VERSION), e.g. `0.1.0` → `0.2.0`.
-2. Add that month's entry, with the matching `version: '0.2.0'`, to
-   [`frontend/src/shared/content/releaseNotes.ts`](../frontend/src/shared/content/releaseNotes.ts):
-   New Features / Enhancements (Key Features for a baseline release like 0.1.0), each bullet
-   `Name (Module): description`, EN + TH.
-   `releaseNotes.test.ts` fails if the version and VERSION disagree, or a month has two entries.
-3. Add today's [`changelog/YYYY-MM-DD.md`](../changelog/) entry (CI's `changelog-check` requires it, and the release uses it as its notes).
-4. Merge to `main`.
+1. **Bump PR into `main`.** Set [`VERSION`](../VERSION) to the next number: the highest level since the
+   previous tag, as above. If the deploy carries something a user can see, add its entry to
+   [`frontend/src/shared/content/releaseNotes.ts`](../frontend/src/shared/content/releaseNotes.ts) in the
+   same commit, with `version:` equal to the new number: New Features / Enhancements (Key Features for a
+   baseline release like 0.1.0), each bullet `Name (Module): description`, EN + TH. The bullets come
+   from what PRs parked in `changelog/` since the last tag. Add today's
+   [`changelog/YYYY-MM-DD.md`](../changelog/) entry too (CI's `changelog-check` requires it).
+2. **PR from that commit into `prod-deploy/vercel-render-neon`.** Push a branch at the bump PR's merge
+   commit (`git push origin <sha>:refs/heads/release/v0.1.2`) and open the PR from it, so nothing merged
+   to `main` after the bump rides along. Always merge: never reset the prod
+   branch to `main`, because it holds the `perf_log_retention` migration (version `20260727000000`), applied
+   on the prod database and missing from `main`. CI does not run on this PR; the code passed it on `main`.
+3. **The tag is automatic.** The push to the prod branch runs
+   [`release-tag.yml`](../.github/workflows/release-tag.yml), which creates `v$(cat VERSION)` on that
+   commit. The workflow fails if the prod branch moved without a bump.
+4. **Deploy from the prod branch:** `supabase db push` against the prod database first, then the backend,
+   then the frontend.
+5. **Check:** prod's `/api/version` and the version on Home both show the new number.
 
-Not every PR bumps. Releases are cut **at most once a month**, the way Carmen's own changelog
-runs: PRs in between park their user-visible bullets in the changelog, and the month's cut turns
-them into that month's entry. A month with nothing user-visible gets no entry and no release.
+Between prod deploys, PRs bump nothing. A PR with a user-visible change parks its suggested EN + TH
+bullets in its changelog file for whoever cuts the next version.
 
 ## What derives from `VERSION`
 
@@ -139,25 +173,26 @@ them into that month's entry. A month with nothing user-visible gets no entry an
 |---|---|
 | Backend | `backend/app/config.py` `_read_version()` → `app_version` → `GET /api/version` (and `/docs` where `EXPOSE_API_DOCS=true`). `APP_VERSION` env overrides, but it is an override, not the source |
 | Frontend | `vite.config.ts` / `vitest.config.js` bake it in as `__APP_VERSION__`, shown on Home |
-| GitHub | `deploy.yml` step *Create release from changelog*, on push to `main` only |
+| GitHub | `release-tag.yml`, on push to `prod-deploy/vercel-render-neon` |
 
 ## The GitHub release / tag
 
-On a push to `main`, the last step of [`deploy.yml`](../.github/workflows/deploy.yml):
+On a push to `prod-deploy/vercel-render-neon`, [`release-tag.yml`](../.github/workflows/release-tag.yml):
 
-1. `tag = v$(cat VERSION)` (e.g. `v0.1.0`).
-2. No `changelog/<today ICT>.md` → skip, silently.
-3. `gh release view $tag` already exists → skip (VERSION was not bumped, so this deploy is not a release; not an error).
-4. Otherwise `gh release create $tag --title $tag --notes-file changelog/<today>.md`. GitHub creates the tag on the head commit of `main`.
+1. `tag = v$(cat VERSION)` (e.g. `v0.1.2`).
+2. The tag does not exist yet → `gh release create $tag --target <pushed commit> --generate-notes`.
+   GitHub writes the notes: every PR merged since the previous tag.
+3. The tag exists on this same commit → nothing to do (a re-run).
+4. The tag exists on another commit → the job fails: prod moved without a `VERSION` bump. Bump and push
+   again; nothing else depends on this job, so the deploy itself is not blocked.
 
-Consequences: bump `VERSION` **on a day that has a changelog file**, and only the first deploy after the bump creates the release.
-
-> **Status (2026-11-05):** the step has never run. The Deploy workflow has never passed (secrets/Render not
-> configured), and it is the last step of that job. `git tag` is empty and the repo has no GitHub releases.
-> Until Deploy passes (or the step is moved to its own workflow), a bump only changes the number inside the app.
-> Backfill a tag by hand with `gh release create vX.Y.Z --target <commit> --title vX.Y.Z --notes-file <file>`.
+`deploy.yml` (push to `main`, which deploys QA) creates no tags. Before 2026-12-17 it did, and that is
+where `v0.1.0` and `v0.1.1` came from: their release pages carry that day's changelog file, not the PR
+list.
 
 ## Dates are not versions
 
 `changelog/YYYY-MM-DD.md` filenames and the release-note `date` (its identity and the notification
-bell's seen-key) keep their own jobs. A date is never a version, and a version is never a date.
+bell's seen-key) keep their own jobs. A date is never a version, and a version is never a date. Two
+entries cannot share a date (`releaseNotes.test.ts`): a second prod deploy on the same day adds its
+bullets to that day's entry and moves its `version:` to the new number.

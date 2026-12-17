@@ -4,7 +4,9 @@ name: Deploy
 # smoke-test the live health endpoint. Backend Render service has autoDeploy=false
 # so this workflow controls deploy ordering (migrate-before-deploy).
 #
-# Branch → environment:  dev → staging,  main → production.
+# Branch → environment:  dev → staging,  main → production (by label: the repo secrets
+# hold QA values, so main deploys QA). Customers run prod-deploy/vercel-render-neon,
+# deployed by hand and tagged by release-tag.yml (docs/VERSIONING.md).
 # Secrets are scoped per GitHub Environment (Settings → Environments):
 #   SUPABASE_DB_URL          direct Postgres URL for migrations (session mode, not the txn pooler)
 #   RENDER_DEPLOY_HOOK_URL   backend service deploy hook
@@ -33,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
     permissions:
-      contents: write   # needed by the release step (main only)
+      contents: read
 
     steps:
       - uses: actions/checkout@v7
@@ -96,25 +98,3 @@ jobs:
             UPDATE system_configs SET value = 'false'::json WHERE key_name = 'maintenance.enabled';"
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-
-      # 4. Production only: cut a GitHub Release tagged with the SemVer in VERSION,
-      #    with today's changelog entry as the notes body.
-      - name: Create release from changelog
-        if: github.ref_name == 'main'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          today=$(TZ='Asia/Bangkok' date +%Y-%m-%d)   # changelog files are dated in ICT
-          file="changelog/${today}.md"
-          tag="v$(cat VERSION)"
-          if [ ! -f "$file" ]; then
-            echo "No $file — skipping release."
-            exit 0
-          fi
-          # Existing tag = VERSION was not bumped, so this deploy is not a release
-          # (a refactor or a fix too small to tell users about). Not an error.
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists (VERSION unchanged) — skipping."
-            exit 0
-          fi
-          gh release create "$tag" --title "$tag" --notes-file "$file"

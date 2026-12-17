@@ -1,16 +1,16 @@
 /**
  * User-facing release notes, shown in the Changelog dialog the notification bell opens.
  *
- * Monthly, the way Carmen's own changelog runs: one entry per release, at most one release
- * a month, and a month with nothing a user can see gets no entry at all. Cutting the release
- * = bump the repo-root `VERSION` and add that month's entry, in the same commit. PRs in
- * between bump nothing; they park their user-visible bullets in `changelog/` for whoever
- * cuts the month. This is not `changelog/`: that one is an engineering log (file paths,
- * function names, English only). This is for an accounting clerk.
+ * One entry per prod deploy that carries something a user can see, in the PR that bumps the
+ * repo-root `VERSION` for that deploy (docs/VERSIONING.md). A deploy of internal work alone
+ * bumps `VERSION` and adds no entry. PRs between deploys park their user-visible bullets in
+ * `changelog/` for whoever cuts the next version. This is not `changelog/`: that one is an
+ * engineering log (file paths, function names, English only). This is for an accounting clerk.
  *
  * The ISO release date IS the identity: lexicographic order equals chronological order,
- * so "which have I already seen" is one string comparison, not a version parser.
- * `version` rides alongside for display only — it is never compared.
+ * so "which have I already seen" is one string comparison, not a version parser. One
+ * entry per date; a second deploy on the same day adds to that day's entry.
+ * `version` is shown, and the test only checks it rises and never passes `VERSION`.
  *
  * Adding an entry:
  *   1. Only if a USER can see the difference. Refactors, CI, and dependency
@@ -22,8 +22,8 @@
  *   3. Every bullet reads `Name (Module): description`, Module as the screen names it
  *      (AI JV Automation, AP Invoice Processing, Plans & Credits).
  *   4. Both languages. TS will not compile with one missing.
- *   5. Bump `VERSION` to match this entry's `version` — CI fails the PR if the newest
- *      entry and VERSION disagree, and deploy.yml cuts the GitHub Release tag from VERSION.
+ *   5. Set `version` to the number this deploy bumps `VERSION` to. The tag is cut from
+ *      `VERSION` when the commit reaches the prod branch (release-tag.yml).
  */
 
 export interface ReleaseNoteCopy {

@@ -19,7 +19,7 @@ interface Props {
 }
 
 /**
- * The release history, one entry per monthly release, laid out like Carmen's own changelog.
+ * The release history, one entry per user-visible prod deploy, laid out like Carmen's own changelog.
  * Opened from the bell, which carries the unread badge; opening it IS reading them, so the
  * mark clears on mount.
  */

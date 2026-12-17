@@ -1,0 +1,35 @@
+name: Release tag
+
+# A tag names the code customers run, so it is cut where prod moves: a push to the prod branch
+# tags that commit v$(cat VERSION). Rules: docs/VERSIONING.md.
+
+on:
+  push:
+    branches: ["prod-deploy/vercel-render-neon"]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Tag the prod commit with VERSION
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v$(cat VERSION)"
+          if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+            exit 0
+          fi
+          if [ "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA" ]; then
+            echo "$tag already tags this commit."
+            exit 0
+          fi
+          echo "::error::Prod moved without a VERSION bump: $tag already tags another commit. Bump VERSION (docs/VERSIONING.md) and push again."
+          exit 1
