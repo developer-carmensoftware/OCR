@@ -7,11 +7,8 @@ import type { TKey } from '@/i18n/dict'
  * Fetch one admin table's rows. The companion to `useTableQuery`, which owns the
  * filters this reads.
  *
- * Eight pages carried the identical block — three `useState`s, an effect that flips
- * `loading`, maps `data`/`total` off the envelope, toasts the failure, and an
- * `eslint-disable exhaustive-deps` to silence the fetch closure. Copying it once more
- * per new page is how the stale-response bug below stayed unfixed in eight places at
- * once.
+ * Owns the `useState`s, the loading flag, the failure toast and the
+ * `exhaustive-deps` suppressions, so pages do not hand-roll them.
  *
  * Every list endpoint answers the same `Page<T>` envelope (`{total, limit, offset,
  * data}` — see `shared/api/page.ts`), which is what makes one hook enough.
@@ -35,7 +32,7 @@ export function useTableData<T>(
   // Monotonic request id. Typing in the search box fires a request per keystroke and
   // nothing guarantees they resolve in order, so a slow early response could land last
   // and repaint the table with rows that no longer match the filters. Only the newest
-  // request is allowed to write. Every page had this race; fixing it here fixes it once.
+  // request is allowed to write.
   const latest = useRef(0)
 
   // The fetcher and `t` are new identities every render; the caller's `deps` are the

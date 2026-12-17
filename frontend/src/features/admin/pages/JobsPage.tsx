@@ -355,7 +355,6 @@ export default function JobsPage() {
               </span>
             )}
 
-            {/* Cron Heartbeat info (Resolves Quiet vs Dead) */}
             {cronAgo && (
               <div
                 style={{
@@ -554,7 +553,6 @@ export default function JobsPage() {
         }
       />
 
-      {/* KPI Cards Grid */}
       <div className="kpi-grid">
         <KPICard
           label={t('admin.jobs.summary.total')}
@@ -594,7 +592,6 @@ export default function JobsPage() {
         />
       </div>
 
-      {/* Primary Navigation Tabs */}
       <Tabs
         tabs={[
           { id: 'overview', label: t('admin.jobs.tab.overview') },
@@ -606,7 +603,6 @@ export default function JobsPage() {
 
       {activeTab === 'overview' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-          {/* Category Filter Toolbar & Window Selector */}
           <div
             style={{
               display: 'flex',
@@ -638,7 +634,6 @@ export default function JobsPage() {
               })}
             </div>
 
-            {/* Window Pills: 24h / 7d / 30d */}
             <div className="jobs-window-group" role="group" aria-label="Window range selector">
               {(['24h', '7d', '30d'] as const).map(win => {
                 const isCurrent = selectedWindow === win
@@ -656,7 +651,6 @@ export default function JobsPage() {
             </div>
           </div>
 
-          {/* Job Overview DataTable */}
           <div className="admin-card">
             <DataTable
               columns={overviewCols}
@@ -667,7 +661,6 @@ export default function JobsPage() {
           </div>
         </div>
       ) : (
-        /* Logs Tab */
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div className="admin-page-controls" style={{ justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
@@ -721,7 +714,6 @@ export default function JobsPage() {
         </div>
       )}
 
-      {/* Error Details Modal */}
       {errorModal && (
         <CustomModal
           show={true}
@@ -783,7 +775,6 @@ export default function JobsPage() {
         </CustomModal>
       )}
 
-      {/* Confirmation Modal for Run Now */}
       {jobToConfirm && (
         <CustomModal
           show={true}

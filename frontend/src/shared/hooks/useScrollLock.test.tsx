@@ -26,8 +26,8 @@ describe('useScrollLock', () => {
 
   // The bug, shape 1: ReviewDocument holds a lock for its whole life and its reject/discard
   // confirmation is a second one — and confirming tears both down in the same commit. The
-  // inner lock used to put back the 'hidden' it had seen on the way in, leaving the page
-  // unscrollable with nothing on screen to explain it.
+  // inner lock must not put back the 'hidden' it saw on the way in, which would leave the
+  // page unscrollable.
   it('restores when a page lock and a dialog inside it go away together', () => {
     const { rerender } = render(
       <Locker on>
