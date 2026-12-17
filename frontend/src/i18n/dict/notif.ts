@@ -12,15 +12,15 @@ export const en = {
   'notif.docFailed': 'Could not post · {doc}',
   'notif.docPendingReview': '{count} waiting for your review',
   // The merged form: the queue count already carries the blocked ones, so this is the
-  // same row, not a second one (2026-09-23 — see NotificationBell.tsx).
+  // same row, not a second one (see NotificationBell.tsx).
   'notif.docPendingReviewBlocked': '{count} waiting for your review — {blocked} blocked',
   'notif.docBlocked': 'Could not read · {doc}',
   // Collapsed blocked/failed rows: "N files: <short reason>", one row per reason rather
   // than one per document. `reason` is one of `notif.reasonShort.*` below.
   'notif.docsBlockedCount': '{count} files: {reason}',
-  // The one older `document_blocked` shape that names no document at all — a queue-level
-  // count written before 2026-09-23's collapsing landed. Nothing left to name per file, so
-  // this reads as a request rather than an outcome, same as docPendingReview.
+  // The `document_blocked` shape that names no document at all — a queue-level count.
+  // Nothing to name per file, so this reads as a request rather than an outcome, same as
+  // docPendingReview.
   'notif.docsBlockedOrphan': '{blocked} documents need attention',
   'notif.reasonShort.wrongPdfPassword': 'wrong PDF password',
   'notif.reasonShort.unsupportedAttachment': 'unsupported file type',

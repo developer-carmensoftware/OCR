@@ -40,7 +40,7 @@ function releaseRow(seen: string): BellItem[] {
   ]
 }
 
-/** `limit` is the caller's page size — the bell's fixed `PAGE_SIZE`, today. */
+/** `limit` is the caller's page size (the bell passes its fixed `PAGE_SIZE`). */
 export function useNotifications(limit: number) {
   const { isAuthenticated } = useAuth()
   const [items, setItems] = useState<Notification[]>([])

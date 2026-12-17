@@ -43,11 +43,9 @@ function getCols(t: ReturnType<typeof useT>['t']): Column<CreditLedgerEntry>[] {
 
 export default function CreditsPage() {
   const { t } = useT()
-  // Read from the catalog, never listed here: these labels used to hardcode prices
-  // and showed ฿1,200 for a ฿2,000 pack by the time anyone looked.
+  // Read from the catalog, never hardcoded: prices change.
   const [packs, setPacks] = useState<CreditPack[]>([])
-  // The ledger used to be a flat newest-100 with no date filter and no note — on the
-  // one table whose entire purpose is being auditable, entry #101 was unreachable.
+  // The ledger is an audit table: server-paged with a date filter, so every entry is reachable.
   const { params, set, server } = useTableQuery({
     defaultSort: 'created_at',
     filters: { tenant_id: '', from: daysAgo(90), to: today() },

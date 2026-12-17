@@ -1,7 +1,7 @@
 """
 Carmen Proxy Router — thin HTTP layer for Carmen Cloud API calls.
 
-All business logic and HTTP construction lives in `services/carmen_service.py`.
+All business logic and HTTP construction lives in `services/shared/carmen.py`.
 Session injection (get_current_session) supplies the per-user Carmen token.
 The one exception is `GET /ai-status`, which Carmen's page calls with the logged-in
 user's Carmen token, the email Settings API way, since that user has no session here.
@@ -102,8 +102,8 @@ async def _lock_card(
 ) -> CreditCard | None:
     """This session's tenant's card, locked FOR UPDATE until the request's session closes.
 
-    None for an absent, malformed or cross-tenant id — the caller then posts without a
-    guard or bookkeeping, which is the legacy path; the real wizard always sends a valid id.
+    None for an absent, malformed or cross-tenant id: the caller then posts without a
+    guard or bookkeeping. The real wizard always sends a valid id.
     """
     if not credit_card_id:
         return None
@@ -111,13 +111,10 @@ async def _lock_card(
         card_uuid = uuid.UUID(credit_card_id)
         tenant_uuid = uuid.UUID(session.tenant_id)
     except (ValueError, AttributeError):
-        # Deliberately does not echo the caller-supplied value: it is unbounded
-        # request input, this path is a known-benign flow (the wizard sends doc_no
-        # here on a duplicate re-submit — see test_gljv_non_uuid_credit_card_id…),
-        # and interpolating anything named credit_card_* trips CodeQL's
-        # py/clear-text-logging-sensitive-data name heuristic (a false positive —
-        # this is our own credit_cards.id row UUID, never card data; the schema has
-        # no PAN column at all).
+        # Do not echo the value: it is unbounded request input (the wizard sends doc_no
+        # here on a duplicate re-submit), and logging anything named credit_card_* trips
+        # CodeQL's py/clear-text-logging-sensitive-data (a false positive: it is our own
+        # row UUID, and the schema has no PAN column).
         logger.warning("Skipping duplicate guard / bookkeeping: credit_card_id is not a UUID")
         return None
     return (
@@ -148,23 +145,18 @@ async def proxy_gljv(
 ):
     body = await request.json()
 
-    # ── Duplicate-submit guard (BEFORE posting to Carmen) ──────────────────────
-    # The card row is locked FOR UPDATE and held through the Carmen post + stamp
-    # below, so two concurrent submits of the same document serialize: the second
-    # blocks until the first commits (stamping submitted_at) and is then rejected.
+    # The card row is locked FOR UPDATE through the Carmen post and stamp, so two
+    # concurrent submits serialize and the second is rejected.
     card = await _lock_card(db, session, credit_card_id)
     if card is not None:
         eff_doc = doc_no or card.doc_no
-        # (a) this exact card already went to Carmen (double-click / retry after success)
+        # (a) this exact card already went to Carmen
         if card.submitted_at is not None:
             raise DuplicateDocumentError(
                 f"Document number {eff_doc or ''} has already been submitted to Carmen."
             )
-        # (b) a different card with the same (tenant, doc_no, doc_date) already
-        # submitted. bank_code used to be in this key and in this guard's condition,
-        # which meant a card with no detected bank skipped the check entirely and a
-        # document the email job filed under a different bank was never seen as the
-        # same document — see finalize_extraction for the whole story.
+        # (b) a different card with the same (tenant, doc_no, doc_date) already submitted;
+        # bank_code is not in the key (services/credit_card/extraction.py).
         if eff_doc and await has_submitted_doc(
             db,
             CreditCard,
@@ -178,18 +170,11 @@ async def proxy_gljv(
 
     async with _carmen_errors("Carmen Cloud JV ล้มเหลว"):
         res = await post_gljv(body, session.carmen_token)
-        # Carmen has already accepted the JV; the bookkeeping below must never turn a
-        # successful submit into an HTTP 500 (the lock releases on session close).
-        #
-        # `Code == 0` is Carmen's success contract and nothing weaker will do: this used
-        # to stamp on `Code >= 0`, so a *rejected* JV was marked submitted and the user's
-        # retry was met with "already submitted to Carmen" instead of whatever Carmen had
-        # actually complained about. A document Carmen refused must stay re-submittable.
+        # The bookkeeping below must never turn a successful submit into an HTTP 500.
+        # `Code == 0` is Carmen's success contract: a rejected JV must stay re-submittable.
         if res and res.get("Code") == 0 and card is not None:
             card.submitted_at = datetime.now(UTC)  # type: ignore[assignment]
-            # Carmen returns the JV number in InternalMessage — same field
-            # email_ingest_service reads when it stamps a posted email document. Kept so
-            # the activity table can link a manual scan into Carmen.
+            # Carmen returns the JV number in InternalMessage (as the email pipeline reads it).
             card.jv_no = str(res.get("InternalMessage") or "") or None  # type: ignore[assignment]
             if doc_no:
                 card.doc_no = doc_no  # type: ignore[assignment]
@@ -199,8 +184,8 @@ async def proxy_gljv(
                 card.bank_code = bank_code  # type: ignore[assignment]
             if branch_no:
                 card.branch_no = branch_no  # type: ignore[assignment]
-            # What the input-tax record will claim — kept so a JV whose ACTX never followed
-            # (the session died on step 4) can be seen and filed from the activity table.
+            # What the input-tax record will claim, so a JV whose ACTX never followed can be
+            # filed from the activity table.
             if commis_amt is not None:
                 card.commis_amt = commis_amt  # type: ignore[assignment]
             if tax_amt is not None:
@@ -209,9 +194,7 @@ async def proxy_gljv(
 
             card_doc_no: str | None = card.doc_no  # type: ignore[assignment]
 
-            # The durable record of this exact event — a redundant logger.info of the
-            # same id used to sit above and is dropped: audit_logs is queryable, keyed
-            # by the doc_no a human would actually search on, and doesn't trip CodeQL.
+            # audit_logs, not logger.info: queryable by doc_no, and does not trip CodeQL.
             await audit_service.log_action(
                 session,
                 AuditAction.SUBMIT,
@@ -257,15 +240,12 @@ async def proxy_create_input_tax(
     session: SessionInfo = Depends(get_current_session),
 ):
     body = await request.json()
-    # Same lock and same degrade-to-no-guard rule as the JV. Without a card this is the
-    # plain proxy it always was; with one, a second filing is refused before it reaches
-    # Carmen — a restored draft and the activity table's button can both reach this record.
+    # Same lock and no-guard fallback as the JV. With a card, a second filing is refused
+    # before it reaches Carmen: a restored draft and the activity table can both file it.
     card = await _lock_card(db, session, credit_card_id)
     if card is None and _is_uuid(credit_card_id):
-        # A real card id that no longer resolves: the card was deleted (or is another BU's).
-        # The legacy no-guard path is for callers that send no id, not for this — filing
-        # here would claim VAT for a document that is gone, its JV likely voided. A restored
-        # wizard draft is the way in (2026-10-20).
+        # The card was deleted (or is another BU's). Filing would claim VAT for a document
+        # that is gone, its JV likely voided; the no-guard path is only for callers with no id.
         raise NotFoundError("This document no longer exists, so its input tax cannot be filed.")
     if card is not None and card.input_tax_at is not None:
         raise DuplicateDocumentError(
@@ -274,8 +254,7 @@ async def proxy_create_input_tax(
     async with _carmen_errors("Carmen Input Tax ล้มเหลว"):
         res = await post_input_tax(body, session.carmen_token)
     if res and res.get("Code") == 0 and card is not None:
-        # Carmen has the record now. A failed stamp must not turn that into an error the
-        # user retries — that retry is a second ACTX.
+        # Carmen has the record; a failed stamp must not become an error whose retry is a second ACTX.
         try:
             card.input_tax_at = datetime.now(UTC)  # type: ignore[assignment]
             card.input_tax_by = session.carmen_user_id  # type: ignore[assignment]
@@ -335,8 +314,7 @@ async def ai_status(
     try:
         tenant = await _resolve(db, caller, uri, bu)
     except ValidationError as exc:
-        # FieldValidationError is a stored host failing the SSRF gate, not an unknown BU,
-        # and an operator asking about a BU that does not exist should hear so.
+        # FieldValidationError is a stored host failing the SSRF gate, not an unknown BU.
         if isinstance(exc, FieldValidationError) or caller.carmen_token is None:
             raise
         # ponytail: no rejection cache on this path; switch to settings_api._prove() once

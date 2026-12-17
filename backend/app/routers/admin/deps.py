@@ -8,17 +8,13 @@ from app.auth.admin_session import AdminPrincipal, decode_admin_jwt
 from app.config import settings
 from app.services.admin.auth import get_admin_jwt_secret
 
-# ── JWT-based admin auth ──────────────────────────────────────────────────────
-
 
 def decode_admin_principal(token: str) -> AdminPrincipal:
     """A bare admin JWT → the principal it names. Raises 401 on anything else.
 
-    The one place a signed token becomes an identity, so `perms` and `tenant_scope`
-    cannot be dropped on the floor by a caller that only wanted a username — which is
-    exactly how `routers/email_automation._caller` came to grant every signed token
-    full cross-tenant access. Deciding what that principal may *do* is the caller's
-    job (`require_permission`, `has_perm`); this only says who it is.
+    The one place a signed token becomes an identity, so `perms` and `tenant_scope` cannot
+    be dropped by a caller that only wanted a username. What the principal may *do* is the
+    caller's job (`require_permission`, `has_perm`).
     """
     try:
         payload = decode_admin_jwt(token, get_admin_jwt_secret())
@@ -43,22 +39,15 @@ def decode_admin_principal(token: str) -> AdminPrincipal:
 def get_current_admin(
     authorization: str = Header(..., description="Bearer <admin_jwt>"),
 ) -> AdminPrincipal:
-    """
-    Decode and validate an admin JWT.  Returns AdminPrincipal with roles and perms.
-    Does NOT touch the database — all claims are embedded in the signed token.
-    """
+    """Decode and validate an admin JWT into an AdminPrincipal; no DB access, claims are in the token."""
     if not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Authorization header must be 'Bearer <token>'")
     return decode_admin_principal(authorization[7:])
 
 
 def require_permission(resource: str, action: str):
-    """
-    FastAPI dependency factory — checks that the resolved admin has a specific
-    permission. Usage:
-
-        _: AdminPrincipal = Depends(require_permission("banks", "write"))
-    """
+    """Dependency factory checking the admin holds a permission:
+    `Depends(require_permission("banks", "write"))`."""
     perm_id = f"{resource}:{action}"
 
     def _check(admin: AdminPrincipal = Depends(get_current_admin)) -> AdminPrincipal:
@@ -72,18 +61,15 @@ def require_permission(resource: str, action: str):
     return _check
 
 
-# ── Machine-auth dependency (maintenance endpoints callable by pg_net) ────────
+# Machine-auth dependency (maintenance endpoints callable by pg_net)
 
 
 def require_maintenance_auth(
     authorization: str | None = Header(None, alias="Authorization"),
 ) -> AdminPrincipal | None:
-    """
-    Accept either an admin JWT (configs:write) or the internal job token.
-    Used by maintenance POST endpoints that pg_net cron jobs need to call.
-    Constant-time compare on the token prevents timing-based token oracle.
-    Returns None for machine-auth callers (no AdminPrincipal needed).
-    """
+    """Accept an admin JWT (configs:write) or the internal job token, for maintenance
+    endpoints pg_net cron jobs call. The token compare is constant-time. Returns None
+    for machine callers."""
     if not authorization:
         raise HTTPException(status_code=401, detail="Authorization required")
     if not authorization.startswith("Bearer "):
@@ -91,13 +77,11 @@ def require_maintenance_auth(
 
     token = authorization[7:]
 
-    # Internal job token path (pg_net machine auth)
     if settings.internal_job_token and hmac.compare_digest(
         token.encode(), settings.internal_job_token.encode()
     ):
         return None
 
-    # Admin JWT path
     admin = decode_admin_principal(token)
     if not admin.has_perm("configs:write"):
         raise HTTPException(status_code=403, detail="Permission denied: configs:write")

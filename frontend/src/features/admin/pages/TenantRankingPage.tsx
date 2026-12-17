@@ -74,7 +74,6 @@ function getColsPerf(t: ReturnType<typeof useT>['t']): Column<RankRow>[] {
 export default function TenantRankingPage() {
   const { t } = useT()
   const [metric, setMetric] = useState<Metric>('cost')
-  // 30 days used to be the ceiling here, in the API as well as the dropdown.
   const [period, setPeriod] = useState(() => lastDays(30))
   const [search, setSearch] = useState('')
   const [rows, setRows] = useState<RankRow[]>([])
@@ -83,8 +82,7 @@ export default function TenantRankingPage() {
 
   useEffect(() => {
     setLoading(true)
-    // The endpoint's own maximum. It defaulted to 20, so a ranking of "every tenant"
-    // silently stopped at the twentieth with nothing saying so.
+    // The endpoint's own maximum; its default of 20 would cut "every tenant" short.
     fetchTenantRanking({ metric, period_hours: hours, limit: 100 })
       .then(r => setRows(r.data ?? []))
       .catch(e =>

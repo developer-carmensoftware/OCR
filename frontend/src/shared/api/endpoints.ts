@@ -1,12 +1,7 @@
 /**
  * Single source of truth for backend API paths.
  *
- * Grouped by module so a future namespace change touches one place instead of
- * being scattered across lib/api/*.ts and hooks. Parameterized routes are
- * exposed as builder functions.
- *
- * History: the app began as a single "credit card OCR" tool, so paths once lived
- * under /api/v1/ocr/*. They are now module-coherent:
+ * Grouped by module; parameterized routes are builder functions.
  *   credit card  → /api/v1/credit-card/*
  *   AP invoice   → /api/v1/ap-invoice/*
  *   Carmen (ERP) → /api/v1/carmen/*   (shared by both modules)
@@ -24,7 +19,7 @@ export const API = {
   creditCard: {
     extract: `${V1}/credit-card/extract`,
     // The module landing page's list: email documents AND manual scans, one envelope.
-    // Deliberately not under /email — it outgrew that prefix the day Source became a column.
+    // Not under /email: it lists manual scans too.
     activity: `${V1}/credit-card/activity`,
     // A posted manual scan's input tax, filed after the wizard's step 4 never happened.
     activityInputTax: (cardId: string) => `${V1}/credit-card/activity/${cardId}/input-tax`,

@@ -30,8 +30,7 @@ async def get_pdf_info(
 ) -> PdfInfoResponse:
     """Return page count + low-resolution thumbnails for a PDF.
 
-    Used by the frontend to render the page-selector UI before calling /extract.
-    The file is read into memory and discarded — nothing is persisted to disk.
+    For the page-selector UI before /extract. Read into memory and discarded.
     """
     filename = file.filename or ""
     if not filename.lower().endswith(".pdf"):
@@ -69,18 +68,16 @@ async def get_file_preview(
 ) -> FilePreviewResponse:
     """Return a browser-renderable data URL for an image file.
 
-    Exists for formats the browser can't decode in <img> (notably HEIC/HEIF):
-    validate_and_read transparently converts HEIC -> JPEG, so the bytes we hand
-    back are always renderable. Read into memory and discarded — never persisted.
+    For formats the browser cannot decode in <img> (notably HEIC/HEIF): validate_and_read
+    converts HEIC to JPEG, so the bytes are always renderable. Never persisted.
     """
     filename = (file.filename or "").lower()
     if filename.endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Use /pdf-info for PDF files, not /preview")
 
-    # validate_and_read returns the (possibly converted) bytes + normalized name.
     file_bytes, out_name = await file_service.validate_and_read(file)
 
-    # After conversion the extension is .jpg for HEIC; otherwise pass-through.
+    # HEIC becomes .jpg after conversion.
     ext = out_name.lower().rsplit(".", 1)[-1] if "." in out_name else "jpeg"
     mime = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext}"
 

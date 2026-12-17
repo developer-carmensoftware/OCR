@@ -21,9 +21,8 @@ from .deps import require_permission
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# Defaults for a tenant that has never run an extraction. Spread under the real
-# aggregates so every row carries the same keys and the frontend never branches on
-# undefined — "logged in, never extracted" reads as 0, not as missing data.
+# Defaults for a tenant that never ran an extraction, spread under the real aggregates so
+# every row has the same keys.
 _NO_ENGAGEMENT: dict = {
     "tried": 0,
     "ok": 0,
@@ -55,10 +54,8 @@ async def list_tenants(
     and a count of enabled modules.
 
     include_engagement adds per-tenant task aggregates (tried/ok/failed/
-    posted_to_carmen/active_weeks/days_idle/...). It is OFF by default because
-    TenantSelector calls this endpoint on five other admin pages purely to fill a
-    <select> that reads id/name/host/bu_code — they must not pay for three extra
-    aggregate queries. With it off the response is byte-identical to before.
+    posted_to_carmen/active_weeks/days_idle/...). Off by default: TenantSelector calls this
+    on five other admin pages just to fill a <select>.
     """
 
     def _apply_filters(stmt):
@@ -69,9 +66,7 @@ async def list_tenants(
             stmt = stmt.where(Tenant.id == admin.tenant_scope)
         return stmt
 
-    # Real count, independent of `limit` — otherwise "total" is just len(rows) from
-    # the already-limited query, so a caller has no way to tell the list was truncated
-    # (same bug class already found and fixed on GET /admin/alerts).
+    # Real count, independent of `limit`, so a truncated list is detectable.
     total = (
         await db.execute(_apply_filters(select(func.count()).select_from(Tenant)))
     ).scalar_one()
@@ -87,7 +82,6 @@ async def list_tenants(
         tenant_ids = [str(t.id) for t in tenants]
         tenant_uuids = [t.id for t in tenants]
 
-        # Cheap last-activity lookup from llm_usage_logs (no FK, so a quick GROUP BY)
         last_used_q = (
             select(
                 LLMUsageLog.tenant_id.label("tid"),
@@ -101,10 +95,7 @@ async def list_tenants(
             str(r.tid): r.last_used.isoformat() for r in lu_result.mappings().all() if r.last_used
         }
 
-        # Enabled-module count per tenant. tenant_modules is OPT-OUT: a row exists only
-        # when an admin explicitly toggled a module, so "no row" means enabled, not
-        # disabled (same rule as module_gate.assert_module_enabled and the Quotas page).
-        # Counting enabled rows read 0 for every tenant nobody had ever touched.
+        # tenant_modules is OPT-OUT: "no row" means enabled (as module_gate.assert_module_enabled).
         catalog_count = (
             await db.execute(
                 select(func.count()).select_from(Module).where(Module.is_active.is_(True))
@@ -143,8 +134,7 @@ async def list_tenants(
                 "modules_count": modules_count_map.get(str(t.id), 0),
                 "last_used_at": last_used_map.get(str(t.id)),
                 "created_at": t.created_at.isoformat() if t.created_at else None,
-                # A tenant with no tasks is absent from engagement_map — the zeros
-                # below are the "logged in, never extracted" row.
+                # A tenant with no tasks is absent from engagement_map.
                 **(
                     {**_NO_ENGAGEMENT, **engagement_map.get(str(t.id), {})}
                     if include_engagement
@@ -177,10 +167,8 @@ async def get_tenant_detail(
     if not tenant:
         raise HTTPException(status_code=404, detail="Tenant not found")
 
-    # Catalog ⟕ tenant_modules. Opt-out semantics: a module is enabled unless there is an
-    # explicit enabled=False row, so we start from the catalog and subtract. An inner join
-    # on enabled=True showed "0 modules" for every tenant, because the only writer of this
-    # table is the admin toggle (quota_admin_service.set_module) — nothing seeds it.
+    # Opt-out: a module is enabled unless an explicit enabled=False row exists, so start
+    # from the catalog and subtract; nothing seeds tenant_modules.
     mod_rows = (
         await db.execute(
             select(Module.id, Module.display_name, TenantModule.enabled, TenantModule.enabled_at)
@@ -203,11 +191,10 @@ async def get_tenant_detail(
     ]
     modules_disabled = [r.id for r in mod_rows if r.enabled is False]
 
-    # The two pools a scan is charged to, in charge order (subscription → credits).
+    # The two pools a scan is charged to, in charge order (subscription, then credits).
     subscription = (await active_subscription_map(db, [tid])).get(tenant_id)
     credit_balance = await get_credit_balance(tenant_id)
 
-    # Last 10 sessions (same query shape as the sessions endpoint)
     sess_rows = (
         (
             await db.execute(

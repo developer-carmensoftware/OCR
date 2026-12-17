@@ -53,7 +53,7 @@ class CreditOrderResponse(BaseModel):
     amount_thb: float
     billing_period: str = "monthly"  # 'monthly' | 'annual'
     status: str
-    # Surfaced for the admin slip-review queue; harmless on the tenant's own list.
+    # For the admin slip-review queue.
     tenant_id: str | None = None
     tenant_name: str | None = None  # populated by the admin queue join only
     created_at: datetime | None = None
@@ -119,15 +119,12 @@ class CreditLedgerEntry(BaseModel):
         return v.isoformat() if hasattr(v, "isoformat") else v
 
 
-# ── Billing / QR payment ─────────────────────────────────────────────────────
-
-
 class BuyerInfoInput(BaseModel):
     """Optional buyer company info supplied or edited by the user at order time.
 
-    This prints on the tax invoice and keys Carmen AR posting, so it's validated
-    at the trust boundary — but stays lenient (empty allowed; Carmen/last-invoice
-    fills gaps) and only rejects malformed non-empty input.
+    This prints on the proforma and keys Carmen AR posting, so it is validated at the trust
+    boundary, leniently: empty is allowed (Carmen/last-invoice fills gaps), only malformed
+    non-empty input is rejected.
     # ponytail: field_validator, not a validation framework.
     """
 
@@ -310,9 +307,6 @@ class HoldBatchResultItem(BaseModel):
 
 class HoldBatchResponse(BaseModel):
     results: list[HoldBatchResultItem]
-
-
-# ── AR Customer Profiles ────────────────────────────────────────────────────
 
 
 class ArCustomerProfileResponse(BaseModel):

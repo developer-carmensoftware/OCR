@@ -1,20 +1,11 @@
 """DB layer for a settlement report's per-(tenant, bank) posting profile.
 
-Decision #3 (2026-09-22, docs/email-automation/06-decision-log.md #29) folded this
-feature's own mapping table (`ar_reconcile_mappings`) into `bu_accounting_mapping_entries`
-— the credit-card wizard's table, which the settlement JV's three fixed debit legs were
-already reading (decision #28). Ticket D (2026-09-22, same day) folded the JV
-description the same way: `jv_description_template` is no longer read or written here —
-a settlement JV's wording now comes from `bu_accounting_mapping_entries`'s config via
-`cc_jv.resolve_jv_description`, the same call the fee-invoice path always used. What
-this module owned after that was only `enabled` / `post_type`, one row per (tenant, bank).
-
-2026-09-29: only `post_type` now. Whether a bank reconciles at all is its email rule
-(`doc_type: ar_reconcile`, active), set on the settings screen — one switch instead of
-a rule tag plus a toggle here that both had to be on. `ar_rule` below is that read. How the
-JV groups stays ours, saved from the mapping page beside the accounts each grouping needs.
-`ar_reconcile_settings.enabled` stays in the schema, unread — same precedent as
-`jv_description_template` and `debit_dept_code`/`debit_account_code` from decision #28.
+The mapping table and the JV wording live in `bu_accounting_mapping_entries`' config
+(decision-log #29 and #30; `jv.resolve_jv_description`). This module owns only `post_type`,
+one row per (tenant, bank). Whether a bank reconciles at all is its active email rule
+(`doc_type: ar_reconcile`, decision-log #31), and `ar_rule` is that read. `ar_reconcile_settings.enabled`,
+`jv_description_template` and `debit_dept_code`/`debit_account_code` (decision-log #28)
+stay in the schema, unread.
 """
 
 from __future__ import annotations
@@ -49,21 +40,18 @@ logger = logging.getLogger(__name__)
 
 
 def mappings_dict(items: dict[str, FieldMapping]) -> dict[str, dict[str, str]]:
-    """`{key: FieldMapping}` → the plain `{key: {dept, acc}}` shape `cc_jv` expects.
+    """`{key: FieldMapping}` → the plain `{key: {dept, acc}}` shape `jv` expects.
 
-    A key with neither dept nor acc set contributes nothing usable but is not an error
-    to drop silently either way — `cc_jv.unmapped_payment_types` will name it as
-    missing on its own, same as a key absent from this dict entirely.
+    A key with neither dept nor acc is named missing by `jv.unmapped_payment_types`, as
+    if absent.
     """
     return {k: {"dept": v.dept or "", "acc": v.acc or ""} for k, v in items.items()}
 
 
 async def get_settlement_grouping(db: AsyncSession, bank_code: str) -> str | None:
-    """This bank's settlement-report fold rule, or `None` if it has no settlement
-    layout at all — the single source of truth `PUT /settings` validates an `enabled`
-    save against, and what the merged mapping page reads to decide whether its
-    Settlement card even renders for the bank currently selected (decision #8,
-    replacing the old SUPPORTED_BANKS / RECONCILABLE_BANKS constants)."""
+    """This bank's settlement-report fold rule, or `None` if it has no settlement layout —
+    what `PUT /settings` validates against and what decides whether the mapping page renders
+    its Settlement card."""
     return (
         await db.execute(
             select(Bank.settlement_grouping).where(
@@ -124,19 +112,12 @@ async def latest_real_sample(
     `(rows, doc_no, doc_date, total_row)` — or None if it has never had one. `total_row`
     is the raw dict `ExtractedCreditCardData.total_row` serialized to, or None.
 
-    The worked example on the settings screen used to be one fixed KBANK report every
-    tenant saw regardless of what their own documents actually print. `review_payload`
-    holds the real thing for as long as a document sits at `pending_review`
-    (`_park_for_review` in email_automation/ledger.py) — cleared only once it goes terminal
-    (`_finish`) — so a tenant with one parked has real data sitting right here already.
+    `review_payload` holds the real report while a document sits at `pending_review`
+    (`_park_for_review` in email_automation/ledger.py), cleared on terminal (`_finish`).
 
-    Returns `total_row=None` as readily as any other field: a document parked before
-    decision #28 (2026-09-18) added that anchor, or one whose anchor genuinely failed to
-    read, is still this tenant's own real payment types — exactly what
-    `/sample-payment-types` wants regardless of whether the debit side can be shown.
-    `/preview` is pickier (it needs a balanceable example), so it falls back to the
-    hardcoded sample itself when this row's `total_row` is empty, rather than this
-    function silently passing over real data another caller has a legitimate use for.
+    `total_row` may be None (parked before decision-log #28 added that anchor, or the anchor
+    failed to read): the payment types are still real, which `/sample-payment-types` wants.
+    `/preview` needs a balanceable example and falls back to its hardcoded sample itself.
     """
     row = (
         (
@@ -209,17 +190,11 @@ async def jv_for_document(
     bank_code: str | None,
     extracted: dict,
 ) -> ARPreviewOut | None:
-    """The JV a parked settlement report would post, against the BU's *current*
-    mapping.
+    """The JV a parked settlement report would post, against the BU's *current* mapping.
 
-    Computed on read, never stored beside the parked row, for the same reason the
-    credit-card path derives its rows in the browser: the reviewer's whole job may be to
-    go and map a payment type, and a copy saved at park time would still show the gap
-    after they closed it.
-
-    Server-side rather than in the browser because this feature has no client-side JV
-    builder — one implementation of the arithmetic, and `approve_document` posts what this
-    returns, so the screen and the post cannot disagree.
+    Computed on read, never stored: the reviewer may go and map a payment type, and a copy
+    saved at park time would still show the gap. Server-side because `approve_document` posts
+    what this returns, so the screen and the post cannot disagree.
     """
     if not bank_code:
         return None
@@ -232,10 +207,8 @@ async def jv_for_document(
     doc_date = extracted.get("doc_date") or ""
     total_row_data = extracted.get("total_row")
     total_row = _detail_row(total_row_data) if total_row_data else None
-    # One config now (decision #3, and Ticket D for its `description`): commission/tax/
-    # net, this bank's settlement credit-side keys, and its JV wording all live in
-    # bu_accounting_mapping_entries's config — the same one the fee invoice reads, scoped
-    # to this bank like every reader since 20260924000000_bank_scoped_mapping_entries.
+    # Commission/tax/net, the settlement keys and the JV wording are one config, as the fee
+    # invoice reads it, scoped to this bank (20260924000000_bank_scoped_mapping_entries).
     config = await get_accounting_config(db, tenant_id, bank_code)
     mappings = config.mappings or {}
 

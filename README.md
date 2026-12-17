@@ -38,7 +38,7 @@ npm run dev
 supabase db push
 ```
 
-See [CLAUDE.md](CLAUDE.md) for full architecture and design decisions.
+[CLAUDE.md](CLAUDE.md) has the full architecture and design decisions.
 
 ---
 
@@ -47,8 +47,8 @@ See [CLAUDE.md](CLAUDE.md) for full architecture and design decisions.
 ```env
 OPENROUTER_API_KEY=sk-or-v1-...
 OPENROUTER_OCR_MODEL=google/gemini-2.5-flash-lite
-OPENROUTER_SUGGESTION_MODEL=google/gemini-2.0-flash-lite
-OPENROUTER_AP_INVOICE_MODEL=google/gemini-2.5-flash-lite
+OPENROUTER_SUGGESTION_MODEL=deepseek/deepseek-v4-flash
+OPENROUTER_AP_INVOICE_MODEL=google/gemini-3.1-flash-lite-preview
 OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 
 DATABASE_URL=postgresql+asyncpg://user:password@host/dbname?sslmode=require
@@ -62,7 +62,7 @@ INTERNAL_JOB_TOKEN=<hex-64-chars>   # must match vault.secrets 'internal_job_tok
 MAX_FILE_SIZE_MB=5
 ```
 
-Production additionally requires `ALLOWED_ORIGINS` (no wildcard), `ALLOWED_CARMEN_HOSTS`, and `TRUST_PROXY` — see [render.yaml](render.yaml) and CLAUDE.md.
+Production also requires `ALLOWED_ORIGINS` (no wildcard), `ALLOWED_CARMEN_HOSTS`, and `TRUST_PROXY`. See [render.yaml](render.yaml) and CLAUDE.md.
 
 ---
 
@@ -84,7 +84,7 @@ Base URL: `http://localhost:8010`
 | `GET` | `/livez` / `/readyz` | Liveness / readiness (DB) probes |
 | `GET` | `/docs` | Swagger UI |
 
-Additional surfaces: `/api/v1/credits/*` (pricing catalog, orders, proforma/tax-invoice billing) and `/api/v1/admin/*` (admin dashboard: auth, tenants, sessions, usage, monitoring, credits, maintenance).
+Other endpoints: `/api/v1/credits/*` (pricing catalog, orders, proforma/tax-invoice billing) and `/api/v1/admin/*` (admin dashboard: auth, tenants, sessions, usage, monitoring, credits, maintenance).
 
 ---
 
@@ -115,5 +115,5 @@ cd frontend && npm run lint
 
 **Deploy:** push to `main` / `dev` → [.github/workflows/deploy.yml](.github/workflows/deploy.yml) runs `supabase db push` ก่อน แล้วจึงยิง Render deploy hook (migration ไปก่อนโค้ดเสมอ) — Render `autoDeploy` ปิดไว้โดยตั้งใจ
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for branch strategy, commit conventions, and PR checklist.
-Every meaningful change must be logged in [`changelog/`](changelog/) (CI-enforced).
+[CONTRIBUTING.md](CONTRIBUTING.md) covers branch strategy, commit conventions, and the PR checklist.
+Log every meaningful change in [`changelog/`](changelog/). CI enforces this.

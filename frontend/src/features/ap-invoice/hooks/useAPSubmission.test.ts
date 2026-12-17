@@ -69,8 +69,6 @@ interface CarmenPayload {
   TaxStatus: string
 }
 
-// ─── helpers ──────────────────────────────────────────────────────────────────
-
 const MOCK_VENDOR = {
   code: 'VN001',
   term: 30,
@@ -129,8 +127,6 @@ function makeProps(overrides: Record<string, unknown> = {}) {
   }
 }
 
-// ─── tests ────────────────────────────────────────────────────────────────────
-
 describe('useAPSubmission', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -138,8 +134,6 @@ describe('useAPSubmission', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
-
-  // ── F1: handleGenerate ───────────────────────────────────────────────────────
 
   describe('F1: handleGenerate', () => {
     it('shows warning toast when any item is missing deptCode or accountCode', async () => {
@@ -222,8 +216,6 @@ describe('useAPSubmission', () => {
     })
   })
 
-  // ── F2: handleAISuggest ──────────────────────────────────────────────────────
-
   describe('F2: handleAISuggest', () => {
     it('shows info toast when all items already have account codes', async () => {
       const props = makeProps({ lineItems: MAPPED_ITEMS })
@@ -304,8 +296,6 @@ describe('useAPSubmission', () => {
       expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Failed to suggest'), 'error')
     })
   })
-
-  // ── F2b: autoSuggest (entering Step 4) — prefetch only, the button applies ────
 
   describe('F2b: autoSuggest prefetch', () => {
     const answer = (suggestions: object) =>
@@ -422,8 +412,6 @@ describe('useAPSubmission', () => {
     })
   })
 
-  // ── F3: suggestion accept/reject ─────────────────────────────────────────────
-
   describe('F3: suggestion accept / reject', () => {
     const ITEMS_WITH_SUGGESTIONS: APLineItem[] = [
       {
@@ -491,8 +479,6 @@ describe('useAPSubmission', () => {
       expect(items[1].deptCode).toBe('FIN') // unchanged
     })
   })
-
-  // ── F4: loadGLData ───────────────────────────────────────────────────────────
 
   describe('F4: loadGLData', () => {
     it('populates masterAccounts and masterDepts from Carmen API', async () => {
@@ -562,8 +548,6 @@ describe('useAPSubmission', () => {
     })
   })
 
-  // ── F5: derived state ────────────────────────────────────────────────────────
-
   describe('F5: derived state', () => {
     it('hasSuggestions=true when any item has _suggestDept or _suggestAcc', () => {
       const items = [{ ...MAPPED_ITEMS[0], _suggestDept: 'ACC' }]
@@ -590,8 +574,6 @@ describe('useAPSubmission', () => {
       expect(result.current.allMapped).toBe(false)
     })
   })
-
-  // ── F6: Carmen payload — per-line InvdTaxT1 (P0 bug fix) ─────────────────────
 
   describe('F6: Carmen payload InvdTaxT1 per line', () => {
     const makeItems = (...types: string[]): APLineItem[] =>
@@ -770,8 +752,6 @@ describe('useAPSubmission', () => {
     })
   })
 
-  // ── F7: isSubmitting guard (P1 bug fix) ──────────────────────────────────────
-
   describe('F7: isSubmitting double-submit guard', () => {
     it('exposes isSubmitting=false before submit', () => {
       const props = makeProps()
@@ -823,8 +803,6 @@ describe('useAPSubmission', () => {
       expect(result.current.isSubmitting).toBe(false)
     })
   })
-
-  // ── F8: InvdPrice is anchored on the line amount ────────────────────────────
 
   describe('F8: InvdPrice x InvdQty always reproduces the line amount', () => {
     const priceOf = (p: CarmenPayload, i = 0) => parseFloat(p.Detail[i].InvdPrice)
@@ -915,8 +893,7 @@ describe('useAPSubmission', () => {
     })
 
     it('ignores discountAmt entirely', async () => {
-      // discountAmt is a display field; a wrong one (the old Adjust button wrote
-      // fabricated values onto the last row) must not be able to move the posted price.
+      // discountAmt is a display field; a wrong one must not move the posted price.
       const base = {
         ...MAPPED_ITEMS[0],
         qty: '2',

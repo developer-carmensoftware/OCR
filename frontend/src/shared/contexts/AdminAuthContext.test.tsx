@@ -15,7 +15,7 @@ describe('AdminAuthProvider on mount', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('keeps the token when /me fails for a reason that is not about the token', async () => {
-    // A 429 from reloading quickly used to clear the token, logging the admin out.
+    // A 429 from reloading quickly must not log the admin out.
     vi.mocked(client.adminMe).mockRejectedValue(new Error('Failed to fetch admin profile'))
     render(<AdminAuthProvider>x</AdminAuthProvider>)
     await waitFor(() => expect(client.adminMe).toHaveBeenCalled())

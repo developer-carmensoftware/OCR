@@ -11,11 +11,8 @@ export type UsageStats = UsageData['usage'] & {
  * available pool — the same one `consume_document` charges (subscription window
  * → credits) — so a purchase is reflected immediately.
  *
- * Used to also return `usedPercentage` and a threshold `color` for a progress
- * bar under the badge. The bar is gone (at real plan sizes it rendered ~1px
- * wide), and with it the only consumer of those two fields — along with the
- * approximation they rested on, since credit-consumed counts are not in
- * /usage. `isLow` is the remaining signal and is exact.
+ * `isLow` is the only threshold signal: credit-consumed counts are not in /usage, so a
+ * used-percentage could only be approximated.
  */
 export function computeUsageStats(usage: UsageData['usage'] | null): UsageStats | null {
   if (!usage) return null

@@ -5,10 +5,7 @@ Checks two categories against 7-day rolling baselines from daily_usage_summary:
   1. cost_spike   — tenant's daily LLM cost > COST_SPIKE_MULTIPLIER × 7-day avg
   2. error_spike  — API error rate > ERROR_SPIKE_MULTIPLIER × 7-day avg
 
-A third check, quota_burn, was removed with the free-trial quota it read
-(migration 20260813000100); it had queried `period='monthly'` rules that stopped
-existing at migration 215, so it had been silently returning zero long before.
-"Who is near the wall" now reads `#/admin/quota-modules`.
+"Who is near the wall" is `#/admin/quota-modules`, not an anomaly check.
 
 Detected anomalies → anomaly_alerts. Duplicate open alerts are skipped.
 """

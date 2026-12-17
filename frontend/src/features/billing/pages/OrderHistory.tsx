@@ -216,8 +216,8 @@ export default function OrderHistory() {
   } = useOrderHistory(historyLimit)
   const [paymentInfo, setPaymentInfo] = useState<PaymentInfo | null>(null)
   const [sub, setSub] = useState<ActiveSubscription | null>(null)
-  // /usage answers later than the order list, so the strip used to mount after the rows had
-  // painted and shove the page down. Both loads now gate one skeleton: the page paints once.
+  // /usage answers later than the order list; both loads gate one skeleton so the page
+  // paints once instead of shoving down when the strip mounts.
   const [subLoading, setSubLoading] = useState(() => !!getStoredToken())
   const [focusId, setFocusId] = useState(parseFocusId)
 

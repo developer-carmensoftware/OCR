@@ -93,9 +93,9 @@ describe('useOcrExtraction', () => {
     })
 
     it('sets cardId from ext.id so submit can carry credit_card_id (duplicate guard)', async () => {
-      // Regression: extractFromFile previously dropped `id`, leaving cardId=null,
-      // so the Carmen submit never sent credit_card_id and submitted_at was never
-      // set — breaking the duplicate check. Guard that the draft id is threaded.
+      // Regression: extractFromFile must thread the draft `id` into cardId, or the Carmen
+      // submit never sends credit_card_id, submitted_at is never set, and the duplicate
+      // check breaks.
       mockExtract({ ...MOCK_EXTRACTED, id: 'draft-card-uuid' })
       const props = makeProps()
       const { result } = renderHook(() => useOcrExtraction(props))

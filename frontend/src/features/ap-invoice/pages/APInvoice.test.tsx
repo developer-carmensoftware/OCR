@@ -2,9 +2,9 @@
  * The AP wizard page after a draft restore.
  *
  * useAPInvoice.test.ts proves the hook restores its state; this proves the page then shows
- * it. A restored draft never carries the uploaded file (nothing is stored), and the page
- * used to render steps 2-3 only when a file preview existed — so Restore landed on a blank
- * screen while the hook held a complete invoice. Only a render of the page can see that.
+ * it. A restored draft never carries the uploaded file (nothing is stored), so the page must
+ * render steps 2-3 without a file preview, or Restore lands on a blank screen while the hook
+ * holds a complete invoice. Only a render of the page can see that.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'

@@ -1,8 +1,7 @@
 """In-memory ring buffer for debug-only LLM response capture.
 
-Used by /debug-llm endpoint when settings.app_debug=True. Replaces the previous
-tempfile-based implementation so the backend stays true to its "no file storage"
-contract (see CLAUDE.md).
+Used by the /debug-llm endpoint when settings.app_debug=True. In memory, not a tempfile,
+because the backend stores no files (CLAUDE.md).
 """
 
 from __future__ import annotations

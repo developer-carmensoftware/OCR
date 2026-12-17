@@ -12,7 +12,7 @@ import {
 } from './PeriodPicker'
 
 /**
- * The one time control every admin page now uses. Its helpers decide which data source
+ * The one time control every admin page uses. Its helpers decide which data source
  * the API reads and what dates it is sent, so they are worth pinning harder than the
  * markup: a wrong `granularityFor` is a 400 in the user's face, and a wrong `endOfDay`
  * silently drops the day they asked for.

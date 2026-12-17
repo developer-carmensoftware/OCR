@@ -155,9 +155,8 @@ export default function DocumentPreview({
   }, [])
 
   // Selected-page thumbnails only stand in for the preview when there is no usable
-  // inline document — i.e. several images merged into one PDF. For a real PDF we keep
-  // the full, zoomable iframe; the low-res 300px thumbnails were unreadable and had
-  // replaced the usable document preview.
+  // inline document, i.e. several images merged into one PDF. A real PDF keeps the full,
+  // zoomable iframe; 300px thumbnails are unreadable.
   const showSelectedThumbs = !!selectedPageThumbs?.length && previewType !== 'pdf'
   const selectedPdfPages =
     previewType === 'pdf' && selectedPageThumbs?.length

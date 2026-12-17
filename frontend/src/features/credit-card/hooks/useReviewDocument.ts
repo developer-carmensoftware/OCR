@@ -65,16 +65,13 @@ export function useReviewDocument(
   const [itx, setItx] = useState<ItxOverrides>({})
 
   // GL rule corrections, not yet saved. Keyed by accounting-config field type, because
-  // that is what a picker edits — see JvEditor's note on JvRow.key.
-  //
-  // Seeded from `doc.suggested`: since 2026-09-04 ingest keeps what the AI proposed on the
-  // ledger row instead of writing it to the BU's config, so these pickers are the only
-  // place those codes exist until this screen's approve saves them.
+  // that is what a picker edits — see JvEditor's note on JvRow.key. Seeded from
+  // `doc.suggested`: ingest keeps what the AI proposed on the ledger row, not in the BU's
+  // config, so these pickers are the only place those codes exist until approve saves them.
   const [overrides, setOverrides] = useState<Overrides>({})
   // Which of those rules is still the AI's answer rather than a person's. Live, not the
-  // payload's `guessed` list: the AI also fills in here, for a type ingest could not map
-  // and for one the reviewer introduces by retyping a Transaction cell, and a badge that
-  // only knew about ingest called those the reviewer's own work.
+  // payload's `guessed` list: the AI also fills in here for a type ingest could not map and
+  // for one the reviewer introduces by retyping a Transaction cell.
   const [aiKeys, setAiKeys] = useState<string[]>([])
   // Header corrections, same shape of thing as a mapping override: BU config, uncommitted
   // until approve. `null` means "not touched", which is what keeps the stored value showing
@@ -91,16 +88,11 @@ export function useReviewDocument(
     totalDr: 0,
     totalCr: 0,
   })
-  // Which bank this posts against: what ingest stored on the row, which since 2026-09-03
-  // is the document's own answer and not a filename rule's guess. Re-detecting in the
-  // browser first put a weaker reading of the same payload ahead of it —
-  // `detectBankFromExtracted` misses whenever the header carries only the short code. The
-  // detection stays as the fallback for rows written before that change. Until the
-  // document arrives, the queue row's copy of that same column stands in for it.
-  //
-  // Resolved once here: the JV pane and the config write already fell back this way, and
-  // the input-tax panel took the bare detection and so lost the vendor's registered
-  // identity — name, tax ID and address — for a bank sitting right there in the registry.
+  // Which bank this posts against: what ingest stored on the row, which is the document's
+  // own answer. `detectBankFromExtracted` misses whenever the header carries only the short
+  // code, so it stays only as the fallback for older rows. Until the document arrives, the
+  // queue row's copy of that column stands in. Resolved once here so the JV pane, the config
+  // write and the input-tax panel agree.
   const bankCode = (doc?.bank_code || bank || bankHint || '') as BankCode | ''
   // This bank's own GL rules: the JV is built from them and approve posts that JV.
   // Until the document (or the queue's hint) names the bank there is nothing to ask for: wait,
@@ -137,8 +129,8 @@ export function useReviewDocument(
           BankCompanyName: (ext.bank_company_name as string) || '',
           BranchNo: (ext.branch_no as string) || '',
         })
-        // The payload is the raw /extract shape, so details arrive snake_case — the same
-        // bridge extractFromFile crosses, shared so the two cannot drift.
+        // The payload is the raw /extract shape (snake_case), bridged the same way
+        // extractFromFile does, so the two cannot drift.
         setDetails(
           toExtractedRows((ext.details as Array<Record<string, string>>) || []).map(r => ({
             ...r,
@@ -149,9 +141,8 @@ export function useReviewDocument(
         setTotalRow(total ? { ...toExtractedRows([total])[0] } : null)
         setWarnings((ext.warnings as (ExtractionWarning | string)[]) || [])
         setBank((detectBankFromExtracted(ext as Record<string, string>) || '') as BankCode | '')
-        // What the AI proposed at ingest, into the pickers as the starting answer. Not
-        // `setDirty`: the reviewer has not done anything yet, and closing an untouched
-        // document must not ask them whether to discard the machine's own suggestion.
+        // What the AI proposed at ingest, as the starting answer. Not `setDirty`: closing an
+        // untouched document must not ask whether to discard the machine's own suggestion.
         setOverrides(
           Object.fromEntries(
             Object.entries(d.suggested || {}).map(([k, m]) => [
@@ -160,10 +151,9 @@ export function useReviewDocument(
             ])
           )
         )
-        // From `guessed`, not from `suggested`: for a new row they are the same list, but a
-        // document parked before 2026-09-04 has only the names — ingest saved its dept/acc
-        // straight to the config back then, so the picker already shows them and the badge
-        // is the one thing that would otherwise be lost.
+        // From `guessed`, not `suggested`: a document parked before 2026-09-04 has only the
+        // names (ingest saved its dept/acc straight to the config then), so the badge would
+        // otherwise be lost.
         setAiKeys(d.guessed || [])
       })
       .catch(() => {
@@ -177,9 +167,8 @@ export function useReviewDocument(
     }
   }, [id])
 
-  // Closing throws away corrected amounts and re-mapped GL rules, and the two ways to do
-  // it by accident — a stray click on the page behind, a reflex Escape — are the two
-  // cheapest gestures on the screen. Ask, but only when there is something to lose.
+  // Closing throws away corrected amounts and re-mapped GL rules, and a stray click or a
+  // reflex Escape is the cheapest way to do it. Ask, but only when there is something to lose.
   const requestClose = useCallback(() => {
     if (busy) return
     if (dirty) setDiscarding(true)
@@ -236,10 +225,9 @@ export function useReviewDocument(
   }, [])
   const onJvState = useCallback((s: JvState) => setJv(s), [])
 
-  // The header and input-tax edits, named here rather than inlined in the page, so every
-  // way the reviewer changes something marks the document dirty in one place.
-  // Header corrections are the reviewer's work as much as an amount is — BU config, lost on
-  // close like everything else here until approve.
+  // The header and input-tax edits, named here so every way the reviewer changes something
+  // marks the document dirty in one place. Header corrections are BU config, lost on close
+  // until approve.
   const onPrefix = useCallback((v: string) => {
     setDirty(true)
     setPrefix(v)
@@ -262,26 +250,18 @@ export function useReviewDocument(
   const ruleCount =
     Object.keys(overrides).length + (prefix === null ? 0 : 1) + (description === null ? 0 : 1)
 
-  // Why Approve cannot be pressed, resolved once so the sentence under the button and the
-  // button's own disabled state cannot disagree. The JV comes first: it is the document
-  // being posted, and the input-tax record is filed after it.
   // The book the JV posts into. `Prefix` is sent as `config.file_prefix or ""`
-  // (`build_gljv_payload`), so an unset one does not fail loudly — it posts a JV into
-  // whatever Carmen does with a blank book, which is not a decision to make by accident.
-  // Read the same way JvHeaderCard displays it, so the field and the block agree.
+  // (`build_gljv_payload`), so an unset one does not fail loudly: it posts into whatever
+  // Carmen does with a blank book. Read the way JvHeaderCard displays it.
   const effectivePrefix = prefix ?? ((config?.filePrefix as string) || '')
 
-  // A settlement report goes through the same JvEditor as a fee invoice: the browser
-  // builds its JV (`buildJvRows`' settlement branch, contract-pinned to the server's), and
-  // approve rebuilds the same rows from the edited lines, the total row and the rules it
-  // saves first. `ar_jv` is still read for the two things only the server knows: whether
-  // this bank has an active settlement rule (null = it does not), and how its JV groups.
-  //
-  // The grouping is re-read whenever the mapping page saves — it is switched there, in a
-  // tab of its own, and the server posts with whatever it is at approve time. The rules
-  // re-read on the same signal inside `useAccountingConfig`. A layout effect, so the
-  // listener is attached in the commit that shows the JV: a passive one could miss a save
-  // announced the moment it appeared.
+  // A settlement report goes through the same JvEditor as a fee invoice: the browser builds
+  // its JV (`buildJvRows`' settlement branch, contract-pinned to the server's), and approve
+  // rebuilds the same rows server-side. `ar_jv` is still read for what only the server
+  // knows: whether this bank has an active settlement rule (null = no), and how its JV
+  // groups. The grouping is re-read whenever the mapping page saves (it is switched in
+  // another tab, and the server posts with whatever it is at approve time). A layout effect,
+  // so the listener is attached in the commit that shows the JV.
   const [postType, setPostType] = useState<PostType | null>(null)
   useLayoutEffect(() => {
     if (!isAR || !bankCode) return
@@ -308,9 +288,8 @@ export function useReviewDocument(
     [isAR, totalRow, details]
   )
 
-  // A settlement report's approve refuses any leg missing either code — the three debit
-  // legs even at zero (`unmapped_payment_types`) — where JvEditor only asks for an account
-  // on a leg carrying money. Said here rather than learned from a refused post.
+  // A settlement report's approve refuses any leg missing either code (`unmapped_payment_types`),
+  // even at zero, where JvEditor only asks for an account on a leg carrying money.
   const arUnmapped = settlement
     ? [...new Set(jv.rows.filter(r => !r.dept || !r.acc).map(r => r.key))]
     : []
@@ -351,33 +330,28 @@ export function useReviewDocument(
     setBusy(true)
     setPostError(null)
 
-    // Rules first, JV second. If Carmen then refuses, the corrected rule still stands —
-    // it was wrong before and is right now, independently of this document — and the
-    // reviewer is standing here to retry. The other order can leave a rule silently
-    // unsaved behind a JV that already posted.
+    // Rules first, JV second. If Carmen then refuses, the corrected rule still stands and
+    // the reviewer is here to retry; the other order can leave a rule silently unsaved
+    // behind a JV that already posted.
     //
-    // **This is now the only writer of an AI-suggested rule.** Ingest used to save its own
-    // guess the moment it made it, so the second copy of a statement found the rule already
-    // there, carried no flag, and auto-posted on something no human had read. `overrides`
-    // arrives seeded with what the AI proposed, so pressing Approve is what turns it into
-    // the BU's rule — once per payment type, by a person, which is the whole point.
-    // On the AR path this is also the only writer: ingest suggests nothing for a
-    // settlement report, and the server rebuilds the JV from what lands here.
+    // This is the only writer of an AI-suggested rule: `overrides` arrives seeded with what
+    // the AI proposed, so Approve is what turns it into the BU's rule, once per payment type,
+    // by a person. On the AR path the server rebuilds the JV from what lands here.
     if (ruleCount) {
       try {
         await patchAccountingConfig({
           mappings: Object.fromEntries(
             Object.entries(overrides)
-              // A settlement key from a grouping no longer on screen (Credit breakdown was
-              // switched meanwhile) is not something this approval looked at.
+              // A settlement key from a grouping no longer on screen is not something this
+              // approval looked at.
               .filter(([k]) => !settlement || jv.rows.some(r => r.key === k))
               .map(([k, m]) => [
                 k,
                 {
                   dept: m.dept || '',
                   acc: m.acc || '',
-                  // A settlement key first mapped here is tagged with its layout, the way
-                  // the mapping page tags its own rows, or that page would not list it under
+                  // A settlement key first mapped here is tagged with its layout, as the
+                  // mapping page tags its own rows, or that page would not list it under
                   // Settlement. The server applies it to a new entry only.
                   ...(settlement && !BU_WIDE.includes(k)
                     ? { source: SOURCE_BY_POST_TYPE[settlement.postType] }
@@ -387,8 +361,8 @@ export function useReviewDocument(
           ),
           ...(prefix === null ? {} : { file_prefix: prefix }),
           ...(description === null ? {} : { description }),
-          // Which bank's wording the description belongs to. The server prefers a per-bank
-          // entry over the BU-wide one, so it has to write whichever actually wins.
+          // Which bank's wording the description belongs to: the server prefers a per-bank
+          // entry over the BU-wide one.
           bank_code: bankCode,
         })
       } catch (e) {
@@ -429,9 +403,8 @@ export function useReviewDocument(
       const err = e as Error & { status?: number; code?: string }
       if (err.status === 409 && err.code === 'duplicate_document') {
         // The server's own words ("… has already been posted to Carmen"): this copy stays
-        // parked, and Reject is its way out, so the reason stays where the reviewer is.
-        // Read from the answer, not the row's parked reason: a copy can surface on a row
-        // parked for anything, and a duplicate row someone else already handled is a race.
+        // parked and Reject is its way out. Read from the answer, not the row's parked reason:
+        // a copy can surface on a row parked for anything.
         setPostError(err.message)
         return
       }
@@ -441,9 +414,8 @@ export function useReviewDocument(
         onDone()
         return
       }
-      // Carmen refuses JVs for reasons a human standing here can fix — a closed period, a
-      // dept code it does not know — so the document stays reviewable and the message
-      // stays on screen next to the thing that has to change.
+      // Carmen refuses JVs for reasons a human here can fix (a closed period, an unknown
+      // dept code), so the document stays reviewable with the message next to it.
       setPostError(err.message)
     } finally {
       setBusy(false)

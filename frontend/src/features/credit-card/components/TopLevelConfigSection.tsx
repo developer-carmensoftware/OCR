@@ -50,10 +50,9 @@ export default function TopLevelConfigSection({
     name: t(b.kind === 'gateway' ? 'cc.bankKindGateway' : 'cc.bankKindBank'),
   }))
   const bankCode = bank ? BANK_CODE_MAP[bank] : ''
-  // This bank's own wording is the whole story — there is no BU-wide fallback behind it
-  // since 2026-09-30, so an empty box is an empty description on the JV. With no bank
-  // selected there is nothing to write to, and the field says so rather than editing a
-  // default no screen could ever show again.
+  // This bank's own wording is the whole story (no BU-wide fallback), so an empty box is an
+  // empty description on the JV. With no bank selected there is nothing to write to, and the
+  // field says so.
   const current = (bankCode && bankDescriptions[bankCode]) || ''
   const write = (next: string) => {
     if (bankCode) setBankDescriptions({ ...bankDescriptions, [bankCode]: next })
@@ -135,9 +134,9 @@ export default function TopLevelConfigSection({
           </small>
         </div>
 
-        {/* One field, scoped to the selected bank — the same way File Source is. It is
-            that bank's Description and nothing else: no BU-wide fallback since 2026-09-30
-            (decision-log #33), so what the box and preview show is what the JV posts. */}
+        {/* One field, scoped to the selected bank, like File Source: that bank's Description
+            and nothing else (decision-log #33), so what the box and preview show is what the
+            JV posts. */}
         <label htmlFor="description" className="ar-desc-label">
           {t('cc.cfgDescription')}
           <span className="gl-help-tip" title={t('cc.cfgDescriptionHelp')}>

@@ -1,8 +1,7 @@
 """The credit-card activity table's queries and counts — the body behind
 `routers/credit_card/activity.py`, whose docstring says what the table is for.
 
-The constants below carry their design history inline, by section of
-docs/email-automation/07-human-in-the-loop.md.
+Design: docs/email-automation/07-human-in-the-loop.md (§ numbers below).
 """
 
 from __future__ import annotations
@@ -26,91 +25,66 @@ from app.services.email_automation.review import to_review_row
 from app.services.pms.carmen_config import short_labels
 from app.services.shared.tenant_lookup import username_map
 
-# The three status chips, and the reader's question is what splits them — not the pipeline's
-# vocabulary:
+# The three status chips, split by the reader's question, not the pipeline's vocabulary:
 #
 #   review    a document waiting for somebody's decision
 #   success   reached Carmen. Manual scans land here too once they have posted.
 #   unposted  it did not become a JV — every failure, rejection and clearable refusal,
 #             one row per attachment.
 #
-# `failed` and `skipped` used to be two chips. That split is `status = "skipped" if charged
-# is None else "failed"` (email_automation/pipeline.py) — whether a credit was charged — and a
-# reader has no way to guess it: both words mean "it did not post".
-#
-# **These are not a map of statuses.** §13 re-keyed them on *who can act*, which put every
-# clearable cause on `review` — right about where the attention belonged, wrong about the
-# volume: 46 signature logos buried the nine statements the chip is named for. §18 removes
-# the volume at the source (`NOISE_REASONS`) instead of re-filing it, which leaves `review`
-# holding documents and `unposted` holding everything that did not become one.
+# Not a map of statuses: `failed` vs `skipped` is whether a credit was charged
+# (email_automation/pipeline.py), which a reader cannot guess. Volume is removed at the source
+# (`NOISE_REASONS`, §18).
 STATUS_CHIPS = ("review", "success", "unposted")
 
-# The one bucket with no chip of its own, and what puts a row in it is **volume** — not the
-# charge §14 used, and not who can act (§18).
+# The one bucket with no chip of its own; what puts a row in it is volume (§18).
 #
 # `NOISE_REASONS` fires per *attachment* on mail that was legitimately this BU's: the summary
 # PDF inside every bank zip, an image that survived the filename rule and turned out not to be
 # a document. Nothing on the status filters.
 #
-# The other pre-charge refusals — a wrong PDF password, an unregistered sender, a file type
-# we cannot read — are **ordinary rows under `unposted`**, listed one per attachment like
-# every other row in the table. They were briefly folded into one row per cause; see §18 #86
-# for why that came out again.
+# The other pre-charge refusals (wrong PDF password, unregistered sender, unreadable file type)
+# are ordinary `unposted` rows, one per attachment (§18 #86).
 #
-# Noise is quiet, not absent: `today` and `all` still list it in place, and `all` exists
-# precisely so the page can still answer "did my statement even arrive" (§14 #65). A row that
-# should not be in that answer at all is a different thing and gets a different mechanism —
-# see `HIDDEN_REASON`.
+# Noise is quiet, not absent: `today` and `all` still list it, so the page can answer "did my
+# statement even arrive" (§14 #65). A row that belongs in no answer is `HIDDEN_REASON`.
 NOISE = "noise"
 
 # The one reason code that is in no view at all — not a bucket, a filter.
 #
-# `no_rule_match` is the customer's own filename rule refusing a file it was written to refuse,
-# once per attachment. It was the largest single thing in the table (46 of one dev BU's 140
-# rows) and it is the one row a reader can do nothing with: there is no document behind it,
-# nothing was charged for it, and the "fix" is a setting they already chose. §18 took it off
-# the chips and left it under `all` on the grounds that a too-narrow pattern would otherwise
-# drop statements invisibly (§14 #65). True, and answered somewhere better: the rows are still
-# written, and `#/admin/email` lists them by reason, which is where support actually diagnoses
-# a pattern — reached by the customer asking, rather than by them reading 46 rows of their own
-# rule working.
+# `no_rule_match` is the customer's own filename rule refusing a file, once per attachment:
+# no document, no charge, and the "fix" is a setting they already chose. The rows are still
+# written, and `#/admin/email` lists them by reason, which is where support diagnoses a
+# pattern (§18, §14 #65).
 HIDDEN_REASON = "no_rule_match"
 
-# Every row this endpoint can see is in exactly one of these. `counts["all"]` is their sum,
-# which is why the chipless bucket has to be in the dict even though nothing filters on it.
-# `HIDDEN_REASON` rows are outside the arithmetic entirely — `_visible()` removes them before
-# the CASE runs, so there is no fifth bucket to keep out of the sum.
+# Every row this endpoint can see is in exactly one of these; `counts["all"]` is their sum, so
+# the chipless bucket must be in the dict. `_visible()` removes `HIDDEN_REASON` rows before
+# the CASE runs.
 LEDGER_BUCKETS = (*STATUS_CHIPS, NOISE)
 
 PENDING = "pending_review"
 
-# The fourth chip, and the only one that is not about state at all. `today` is a *window*
-# over the three above — what the robot did since midnight, whatever came of it.
-#
-# Deliberately unfiltered: a day on which the BU's own filename rules threw out forty
-# signature logos is a fact worth being able to see. The noise argument that pulled `all`
-# off the strip (§11 #33) was about a view a reader is *stuck* on, and an empty Today is
-# never that — `useReviewQueue` falls through it to `review`, and through that to `success`.
+# The fourth chip is a *window* over the three above: what the robot did since midnight,
+# whatever came of it. Deliberately unfiltered by noise (§11 #33): an empty Today is never a
+# view a reader is stuck on — `useReviewQueue` falls through it to `review`, then `success`.
 TODAY = "today"
 
-# The strip, in the order it draws — `all` last, and it *is* a chip again (§14). It reads as
-# the module's log: every attachment this BU has put in front of the system, whatever became
-# of it, including the ones nobody was charged for and which therefore appear under no other
-# chip. `all` is still the API default, and still what `counts["all"]` answers.
+# The strip, in the order it draws. `all` (§14) is the module's log: every attachment this BU
+# has put in front of the system, including uncharged ones that appear under no other chip.
+# It is the API default.
 CHIPS = (TODAY, *STATUS_CHIPS, "all")
 
-# The BU's midnight, not UTC's. Every tenant on this system keeps Thai books, so a statement
-# read at 06:00 ICT belongs to the day the reviewer is having, not to the one UTC is still
-# on. Same +07 the daily rollups are cut on — see backend/db/queries.sql.
+# The BU's midnight, not UTC's: every tenant keeps Thai books. Same +07 the daily rollups are
+# cut on — see backend/db/queries.sql.
 ICT = timezone(timedelta(hours=7))
 
 # Which manual scans each chip lists: `True` = posted, `False` = charged but never posted,
 # `None` = both. A chip missing from the map lists none (`review` — nothing manual waits on
 # anyone).
 #
-# The unposted ones are here so this page can answer "what did my credits go on" for a BU
-# that only ever scans by hand. A scan is charged the moment the vision call returns, so one
-# abandoned at step 3 cost a document all the same, and it used to leave no trace at all.
+# Unposted scans are listed so the page answers "what did my credits go on": a scan is
+# charged the moment the vision call returns, even if abandoned at step 3.
 MANUAL_CHIPS: dict[str, bool | None] = {
     "all": None,
     TODAY: None,
@@ -119,17 +93,12 @@ MANUAL_CHIPS: dict[str, bool | None] = {
 }
 
 # The `skipped` reasons that fire per *attachment* on mail that was legitimately this BU's.
-# One legitimate statement mail carries a summary PDF beside the statement, so this pile grows
-# with successful traffic rather than with anything wrong — which is why the bell has always
-# refused to ring for it (`NOTIFIABLE_SKIPS` in email_automation/ledger.py: *"a bell that cries
-# every morning is a bell nobody reads on the morning it matters"*). The queue said the
-# opposite until §18: `no_rule_match` was in the tuple below, so 46 signature logos sat on the
-# work chip beside the statements waiting for approval.
+# A statement mail carries a summary PDF beside the statement, so this pile grows with
+# successful traffic — which is why the bell refuses to ring for it (`NOTIFIABLE_SKIPS` in
+# email_automation/ledger.py).
 #
-# One code, since `no_rule_match` left for `HIDDEN_REASON` — and the two are not the same
-# judgement. A file the BU's rule refused was never a document; one the rule *accepted* and we
-# then could not open is a statement we failed to read, and the BU is entitled to find it under
-# `all`. That is the line between quiet and gone.
+# A file the BU's rule refused was never a document (`HIDDEN_REASON`); one the rule accepted
+# and we could not open is a statement we failed to read, and the BU can find it under `all`.
 #
 # **Read only alongside `status == "skipped"`.** `unreadable_document` is also written on
 # charged `failed` rows by the generic handler and inside the refund boundary, and those are a
@@ -141,15 +110,9 @@ NOISE_REASONS = ("unreadable_document",)
 _EPOCH = datetime.min.replace(tzinfo=UTC)
 
 
-# ── The reader's own narrowing (search / source / bank / date range) ───────────
-#
-# Orthogonal to the status chip: the chip says what became of a document, these say which
-# documents. They are applied to the list **and** to the counts by the same predicates, for
-# the reason `_visible()` gives — the strip's numbers and the table must describe one pile.
-#
-# A source the reader switched off is `false()` in its own queries rather than a skipped
-# query: the handler keeps its fixed sequence of round trips, and an excluded source simply
-# returns nothing.
+# The reader's own narrowing (search / source / bank / date range), orthogonal to the chip.
+# Applied to the list **and** the counts by the same predicates (see `_visible()`). A source
+# switched off is `false()` in its own queries, so the round trips stay fixed.
 SOURCES = ("email", "manual", "pms")
 RANGES = {"today": 0, "7d": 6, "30d": 29}  # days back from the BU's midnight
 _ESC = "\\"
@@ -174,14 +137,11 @@ def _like(q: str) -> str:
 
 def parse_narrow(q: str, source: str, bank: str, range_: str) -> Narrow:
     """The query string's words → a `Narrow`. Unknown sources and ranges are ignored, not
-    400s — same stance as an unknown `filter`: a stale bookmark should land somewhere useful.
+    400s: a stale bookmark should land somewhere useful.
 
-    **One thing is refused: a bank together with PMS.** A PMS day has no bank, so `source=pms`
-    with `bank=KBANK` can only ever be empty — and a quietly empty list reads as "nothing
-    happened" rather than "you asked for a contradiction". The screen cannot build the
-    combination (the Bank filter locks while PMS is a source, and PMS locks while a bank is set),
-    so this is the trust boundary for a script or a stale client. A bank with **no** source is
-    fine: it means "documents with that bank", which leaves PMS out.
+    A bank together with PMS is refused: a PMS day has no bank, so the list could only be
+    quietly empty. The screen cannot build it; this is the trust boundary for scripts. A bank
+    with no source is fine and leaves PMS out.
     """
     since = None
     if range_ in RANGES:
@@ -249,10 +209,9 @@ def _manual_narrow(n: Narrow | None) -> list:
 def _pms_words():
     """What a reader can see of a PMS day, as one string: `PMS Comanche Daily 2026-11-08 08/11/2026`.
 
-    **Values, not the JSON.** Searching `cast(payload as text)` matched the hook's own field names
-    too — `InterfaceType`, `DocType`, `DocDate` — so typing "type" or "doc" listed every PMS day the
-    BU has. The words are the three fields the row prints (the date both as the hook sends it and
-    as the row shows it, `DD/MM/YYYY`) and the word PMS, which is what the row's bank column says.
+    Values, not the JSON, so the hook's own field names are not searchable. The words are the
+    three fields the row prints (the date as sent and as shown, `DD/MM/YYYY`) and the word PMS,
+    which the row's bank column says.
     """
     p = PmsEvent.payload
     day = p["DocDate"].as_string()
@@ -288,24 +247,15 @@ def _pms_narrow(n: Narrow | None) -> list:
 def _visible():
     """Rows this BU's own screen is allowed to see — everything except `HIDDEN_REASON`.
 
-    Applied to the list **and** to the counts, so the Pager can never print a number over a
-    pile it is not showing. Unconditional on both: a hidden row could only ever have been in
-    `noise`, so the three status chips are unaffected and there is one rule rather than a
-    branch per filter.
+    Applied to the list **and** the counts, so the Pager never prints a number over a pile it
+    is not showing.
 
-    **`is_distinct_from`, not `!=`, and this is the whole reason the predicate is a function
-    rather than a `~and_(...)` inline.** The obvious negation —
-    `NOT (status = 'skipped' AND reason_code = 'no_rule_match')` — evaluates to NULL for a
-    `skipped` row with no reason code, and a NULL is not a match, so that row would vanish
-    from the table without anybody deciding it should. Same three-valued trap `_chip_expr`
-    documents for `NULL IN (...)`, one clause further along. `IS DISTINCT FROM` is the
-    NULL-safe comparison and answers TRUE there.
+    `is_distinct_from`, not `!=`: `NOT (status = 'skipped' AND reason_code = 'no_rule_match')`
+    is NULL for a `skipped` row with no reason code, and that row would vanish.
 
-    The `status` arm is kept even though `no_rule_match` is only ever raised before
-    `consume_document()` (email_automation/pipeline.py — the rule check sits above the charge, and
-    that is the point of it). If it ever were written on a charged row, charged-means-
-    reviewable says that row is owed to the reader, and this way it falls to `unposted`
-    instead of disappearing.
+    The `status` arm stays although `no_rule_match` is only raised before `consume_document()`
+    (email_automation/pipeline.py): were it ever written on a charged row, charged-means-
+    reviewable (decision-log #22) says it falls to `unposted` instead of disappearing.
     """
     return or_(
         EmailDocument.status != "skipped",
@@ -314,20 +264,12 @@ def _visible():
 
 
 def _wants_a_human():
-    """The `review` chip's predicate: a parked document, and nothing else.
+    """The `review` chip's predicate: a parked document, and nothing else (§18).
 
-    §13 widened this to *"plus any undismissed fixable reason"*, to stop the seven
-    clearable causes being filed under the chip §12 itself called the one nobody works —
-    the 2026-08-28 `sender_not_allowed` incident in UI form. That was the right fix for the
-    wrong shape: it put a *cause* (one setting, forty rows) on a chip that lists *documents*
-    (one decision each), and `no_rule_match` came with it at 46 rows on the dev DB.
-
-    §18 keeps the protection and drops the widening: those rows sit under `unposted`
-    carrying `Open settings`. §24 took the amber dot that pointed at them off the strip, by
-    decision — they are found under All → Not posted, or by support on `#/admin/email`.
-
-    Since #22 every charged refusal parks as `pending_review`, so the reason codes that used
-    to need the second arm are read off the status here anyway.
+    A clearable cause (one setting, many rows) does not belong on a chip that lists documents
+    (one decision each): those rows sit under `unposted` carrying `Open settings`, and are
+    found under All → Not posted, or by support on `#/admin/email` (§24). Since #22 every
+    charged refusal parks as `pending_review`.
     """
     return EmailDocument.status == PENDING
 
@@ -335,38 +277,19 @@ def _wants_a_human():
 def _chip_expr():
     """Which ledger bucket a row is in, as SQL — **the only definition there is.**
 
-    Three of the four are chips. `NOISE` is not: it cannot be passed as a `filter`, and is
-    reachable only under `today` and `all`. There is no bucket for the rows nobody sees —
-    `_visible()` removes those before this runs, which is what keeps every arm below a
-    statement about a row a reader could reach.
+    Three of the four buckets are chips. `NOISE` cannot be passed as a `filter` and is
+    reachable only under `today` and `all`.
 
     The list filters on it and the counts group by it, so a row cannot be counted under one
-    chip and listed under another. The alternative was this rule written twice, once as a
-    WHERE clause and once as a Python fold over the GROUP BY, and the two drifting is the
-    bug this shape cannot have.
+    chip and listed under another. Exactly one bucket per row: `counts["all"]` is their sum.
 
-    Exactly one bucket per row. `counts["all"]` is their sum, so an overlap would make that
-    number a fiction — which is the same reason `today` is left out of it.
+    `status == "skipped"` is the pre-charge marker (`_park_or_finish` writes `"skipped" if
+    charged is None else "failed"`; every other writer sits upstream of `consume_document()`).
+    The noise split is by `NOISE_REASONS` (§14, §18), not by the charge.
 
-    **`status == "skipped"` is the pre-charge marker**, which is what the last two arms split
-    between them. `_park_or_finish` writes `status = "skipped" if charged is None else
-    "failed"`, and every other writer of that status (`_skip_all`, the pre-charge `_Skip`s in
-    `_open_or_fail` and the gate ladder) sits upstream of `consume_document()`.
-
-    §14 split on that marker alone, on the grounds that a BU should not be shown a signature
-    logo as *"a document that did not post"*. True of the logo; false of the wrong PDF
-    password sitting beside it, which the same arm then buried. **The split that was wanted is
-    `NOISE_REASONS`, not the charge** — so the reason code decides, and the charge is left to
-    say what it actually says, which is a billing fact and not a reader's question. What the
-    noise arm does not claim falls to `unposted` and is listed there like any other row.
-
-    A stuck `received` row falls to `unposted` on purpose. Its charge is genuinely unknown
-    (the pipeline died between the claim and `_finish`), but it certainly did not post, and
-    it is the one row that says the machine stopped mid-document.
-
-    A `skipped` row whose `reason_code` is NULL falls to `unposted` with the rest:
-    `NULL IN (...)` is NULL, so the noise arm cannot claim it, and an unexplained skip is
-    exactly the row a reader should be shown.
+    A stuck `received` row falls to `unposted` on purpose: it did not post, and it says the
+    machine stopped mid-document. A `skipped` row with a NULL `reason_code` falls there too
+    (`NULL IN (...)` is NULL): an unexplained skip is a row a reader should see.
 
     ponytail: a CASE in the WHERE clause cannot use an index. Correct at this repo's volumes
     (largest business table holds 342 rows — docs/SQL_PERFORMANCE_AUDIT.md); if a BU ever
@@ -390,19 +313,17 @@ def _chip_expr():
 def _manual_row(card: CreditCard, task: OCRTask, name: str | None) -> ActivityRow:
     """A manual scan, as a row of the same shape an email document produces.
 
-    A posted scan is timestamped by `submitted_at`, the moment it became a JV. One that never
-    posted (`submitted_at IS NULL`) is timestamped by when it was scanned — which is when it
-    was charged — and wears `status="scanned"`: it did not post, and nothing can resume it,
-    because line items are never persisted. `_manual_when` is the same rule in SQL.
+    A posted scan is timestamped by `submitted_at`. One never posted is timestamped by when it
+    was charged and wears `status="scanned"`: nothing can resume it, because line items are
+    never persisted. `_manual_when` is the same rule in SQL.
 
-    The pending-only fields stay at their defaults. There is no payload to summarise and
-    nothing waiting on a human, so `total: 0.00` would be a wrong number rather than a
-    missing one — the same rule `_summarise` follows for a resolved email document.
+    The pending-only fields stay at their defaults: `total: 0.00` would be a wrong number, not
+    a missing one (as in `_summarise`).
 
-    `name` is the scanner, already resolved in bulk by the caller — see `posted_by_name`.
+    `name` is the scanner, resolved in bulk by the caller.
 
-    `input_tax_owed` needs `tax_amt`, which is stamped with the JV since 20260929000000. A
-    card posted before that has none and raises nothing: nobody knows what it owed.
+    `input_tax_owed` needs `tax_amt`, stamped with the JV since 20260929000000; an older card
+    has none and owes nothing as far as anyone knows.
     """
     posted = card.submitted_at is not None
     return ActivityRow(
@@ -461,29 +382,16 @@ def _counts_stmt(tenant_id: uuid.UUID, day_start: datetime, narrow: Narrow | Non
     The counts span the tenant's whole history. The one clock is `day_start`, which is the
     Today filter's whole definition.
     """
-    # **Grouped by the output column's name, never by the expression again.**
-    #
-    # `GROUP BY <the CASE>` looks like the obvious way to write this and does not work:
-    # SQLAlchemy renders the expression a second time with a *fresh set of bind parameters*,
-    # so Postgres cannot see the two as the same thing and rejects the SELECT's CASE as an
-    # ungrouped expression.
-    #
-    # Postgres resolves a bare name in GROUP BY against the output columns when no input
-    # column shares it, and `email_documents` has no `chip`. One rendering, one meaning.
-    #
-    # This is invisible to `literal_binds` compilation — with the values inlined the two
-    # CASEs come out textually identical and the statement is valid — so a compiled-SQL
-    # test must assert the CASE appears exactly once, which is what
-    # `test_the_chip_is_grouped_by_name_not_by_a_second_case` does.
+    # Group by the output column's name, never the CASE again: SQLAlchemy would render it a
+    # second time with fresh bind parameters and Postgres rejects the SELECT's CASE as
+    # ungrouped. `email_documents` has no `chip` column, so the bare name resolves to the
+    # output. `literal_binds` compilation hides this, hence
+    # `test_the_chip_is_grouped_by_name_not_by_a_second_case`.
     return (
         select(
-            # The chip comes out of the database, not out of a Python fold beside it — see
-            # `_chip_expr`. That is what lets the counts and the list agree by construction.
             _chip_expr().label("chip"),
             func.count().label("n"),
-            # The Today filter, as one more aggregate over the GROUP BY that was already
-            # running. A second round trip for a number this cheap would be the only query
-            # on the page that pays for its own answer.
+            # Today rides the same GROUP BY rather than costing a round trip.
             func.count().filter(EmailDocument.created_at >= day_start).label("today"),
         )
         .where(EmailDocument.tenant_id == tenant_id, _visible(), *_email_narrow(narrow))
@@ -500,14 +408,7 @@ def _email_stmt(
     """The window, filtered by the same expression the counts group by.
 
     `chip` is None for `all` and for `today` — neither selects on state; what narrows
-    `today` is `since`. Neither escapes `_visible()`, which is the point of it: `all` is the
-    view with no state predicate, so a row that should be in no view has to be removed here
-    rather than by not naming a chip.
-
-    **No per-cause window.** A cause is one row that says what it stopped and names a few of
-    them; there is no expansion to fetch, because a list a reader has to open is a list they
-    do not read, and what clears a cause is a setting rather than any of the rows behind it.
-    Every one of those attachments is under `all` in time order, like all the others.
+    `today` is `since`. Neither escapes `_visible()`.
     """
     stmt = select(EmailDocument).where(
         EmailDocument.tenant_id == tenant_id, _visible(), *_email_narrow(narrow)
@@ -525,15 +426,12 @@ _manual_when = func.coalesce(CreditCard.submitted_at, CreditCard.created_at)
 
 
 def _manual_where(tenant_id: uuid.UUID):
-    """Manual scans only — the anti-join is what makes that true.
+    """Manual scans only: email ingestion calls the same `finalize_extraction`, so every
+    ingested document also has a `credit_cards` row, and the NOT EXISTS keeps it from showing
+    twice.
 
-    Email ingestion calls the same `finalize_extraction` the wizard does, so every ingested
-    document ALSO has a `credit_cards` row. Without the NOT EXISTS below, one forwarded
-    statement appears twice: once as Email and once as Manual.
-
-    No charge predicate is needed: a scan whose extraction failed is refunded before
-    `finalize_extraction` runs, so it never gets a `credit_cards` row. Having one means it
-    was charged.
+    No charge predicate: a failed extraction is refunded before `finalize_extraction`, so a
+    `credit_cards` row means it was charged.
     """
     ingested = select(EmailDocument.id).where(EmailDocument.task_id == CreditCard.task_id).exists()
     return (
@@ -578,12 +476,9 @@ def _manual_counts_stmt(tenant_id: uuid.UUID, day_start: datetime, narrow: Narro
     )
 
 
-# ── PMS days (CA-119): the third source ───────────────────────────────────────
-#
-# One row per BU × Data Bank day, the JV a PMS night audit makes. Same chips, by status:
-# a parked day is `review`, a posted one `success`, a rejected or failed one `unposted`.
-# `received` is a day being read right now — seconds — and is in no view, the same way a
-# document mid-extraction would not be if it had no `received` row of its own.
+# PMS days (CA-119), the third source: one row per BU × Data Bank day. Same chips, by status:
+# parked = `review`, posted = `success`, rejected or failed = `unposted`. `received` (a day
+# being read right now) is in no view.
 _PMS_VISIBLE = (PENDING, "posted", "rejected", "failed")
 
 
@@ -639,9 +534,8 @@ def _pms_row(e: PmsEvent) -> ActivityRow:
     """A PMS day, as a row of the shape an email document produces.
 
     `bank_code` is `PMS` and `doc_no` the day, so the Document column reads `PMS 05/09/2024`
-    over `Comanche · Daily`. While parked, `unmapped`/`guessed` name the PMS codes of the rows
-    the flags are about, once each, which `QueueRow.reasonFor` prints ("AI suggested mapping:
-    103, 729").
+    over `Comanche · Daily`. While parked, `unmapped`/`guessed` name the PMS codes the flags
+    are about, which `QueueRow.reasonFor` prints.
     """
     hook = e.payload or {}
     p = (e.review_payload or {}) if e.status == PENDING else {}
@@ -680,9 +574,8 @@ async def _pms_rows(
     return [_pms_row(d) for d in days]
 
 
-# `limit + offset` past which a page is built from keys, not from rows. A shallow window costs
-# one query per source and nothing else; a deep one pays two round trips per source to avoid
-# hydrating the whole window, so it only wins once the window is big.
+# `limit + offset` past which a page is built from keys, not rows: a deep window pays two
+# round trips per source to avoid hydrating the whole window.
 DEEP_WINDOW = 500
 
 
@@ -708,9 +601,8 @@ async def _deep_rows(
     3. **Rows.** Only those ids are loaded, per source, and `_email_cards` / `username_map`
        look up for that page alone.
 
-    Rows with the same instant have no order the database promises on the shallow path; here
-    ties break by `id`, so two tied rows can swap places across `DEEP_WINDOW`. Timestamps are
-    microsecond `timestamptz`, which makes a tie at a page edge rare.
+    Ties have no promised order on the shallow path; here they break by `id`, so two tied rows
+    can swap places across `DEEP_WINDOW` (rare: microsecond `timestamptz`).
     """
     window = offset + limit
 
@@ -780,7 +672,7 @@ async def _deep_rows(
             .all()
         )
         built.update({(2, d.id): _pms_row(d) for d in days})
-    # In the order phase 1 settled, and a row deleted in between is simply not there.
+    # A row deleted since phase 1 is simply absent.
     return [built[(r, i)] for _, r, i in page if (r, i) in built]
 
 
@@ -795,8 +687,6 @@ async def list_activity(
     """`GET /api/v1/credit-card/activity` — see the route's docstring for the filters."""
     if filter not in CHIPS:
         filter = "all"
-    # None for `all` and for `today` — neither selects on state; what narrows `today` is
-    # `since`.
     chip = filter if filter in STATUS_CHIPS else None
     day_start = _day_start()
     since = day_start if filter == TODAY else None
@@ -818,19 +708,15 @@ async def list_activity(
     for bucket in STATUS_CHIPS:
         counts[bucket] += getattr(pms, bucket)
     counts["all"] = sum(counts.values())
-    # After `all`, deliberately — see the docstring. Today is a window over the three chips
-    # above it, not a fourth pile beside them.
+    # After `all`, deliberately: Today is a window over the chips, not a pile beside them.
     counts[TODAY] = sum(g.today for g in groups) + manual.today + pms.today
 
-    # The chip's own size. Every bucket is listed by the chip that counts it, so the Pager
-    # can never print a number over a table holding a different pile.
+    # The chip's own size, so the Pager never counts a different pile than the table lists.
     total = counts[filter]
 
-    # ponytail: merged in Python, not a SQL UNION. Ordered selects, fetch limit+offset from
-    # each, concat, sort, slice — far more readable than a UNION ALL over subqueries with
-    # hand-aliased columns. Fine for the first pages, which is nearly every request. Past
-    # `DEEP_WINDOW` rows it hands over to `_deep_rows`, which sorts keys instead of rows:
-    # 20,000 hydrated rows was 1.1 s at the last page (p50), the same keys are cheap.
+    # ponytail: merged in Python, not a SQL UNION; fine for the first pages. Past `DEEP_WINDOW`
+    # it hands over to `_deep_rows`, which sorts keys instead of rows (20,000 hydrated rows
+    # was 1.1 s at the last page, p50).
     window = limit + offset
     if window > DEEP_WINDOW:
         deep = await _deep_rows(
@@ -842,12 +728,8 @@ async def list_activity(
     rows = [_email_row(e, cards.get(e.task_id)) for e in emails]
     if wants_manual:
         manuals = (await db.execute(manual_stmt.limit(window))).all()
-        # Who ran each scan. One bulk lookup for the whole window rather than a query per
-        # row, and `ocr_sessions` is the only table that has ever held the username — every
-        # business table carries the opaque `carmen_user_id` alone. An id it cannot resolve
-        # is simply absent from the map, and the row falls back to saying it was scanned by
-        # hand without naming anybody; printing a raw UUID at a reader is worse than the
-        # vaguer sentence it replaced.
+        # `ocr_sessions` is the only table holding the username; business tables carry the
+        # opaque `carmen_user_id`. An unresolvable id is absent and the row names nobody.
         names = await username_map(db, [c.carmen_user_id for c, _ in manuals])
         rows += [
             _manual_row(card, task, names.get(str(card.carmen_user_id or "")))

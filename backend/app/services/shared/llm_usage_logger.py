@@ -37,8 +37,8 @@ async def log_llm_usage(
 
     `cost_usd` is what OpenRouter billed for the call (`usage.cost`) and is recorded as
     given. A missing, zero-with-tokens (BYOK/free route reports 0) or malformed value
-    falls back to estimating from the `model_pricing` catalog, which is no longer
-    refreshed by cron — so every fallback is logged.
+    falls back to estimating from the `model_pricing` catalog, which is not
+    refreshed by cron, so every fallback is logged.
     """
     from app.context import current_carmen_user_id, current_ocr_session_id
 

@@ -1,9 +1,5 @@
-// ──────────────────────────────────────────────────────────────────
 // API Types — mirrored from backend Pydantic models
-// backend/app/models/schemas.py + backend/app/routers/*.py
-// ──────────────────────────────────────────────────────────────────
-
-// ── Auth ──────────────────────────────────────────────────────────
+// backend/app/models/schemas/*.py + backend/app/routers/*.py
 
 export interface ExchangeRequest {
   token: string
@@ -24,8 +20,6 @@ export interface ExchangeResponse {
     tenant_id: string
   }
 }
-
-// ── Credit Card OCR ───────────────────────────────────────────────
 
 export interface ExtractedDetailRow {
   transaction: string | null
@@ -49,8 +43,6 @@ export interface ExtractedCreditCardData {
   is_duplicate: boolean
   raw_text: string | null
 }
-
-// ── AP Invoice ────────────────────────────────────────────────────
 
 export interface APInvoiceItem {
   category: string
@@ -84,8 +76,6 @@ export interface ExtractedAPInvoiceData {
   id: string | null
   is_duplicate: boolean
 }
-
-// ── GL Mapping ────────────────────────────────────────────────────
 
 export interface FieldMapping {
   dept: string | null
@@ -132,8 +122,6 @@ export interface SuggestGLRequest {
   vn_code?: string
 }
 
-// ── Accounting Config ─────────────────────────────────────────────
-
 export interface AccountingConfigRequest {
   bank_code: string | null
   file_prefix: string | null
@@ -141,8 +129,8 @@ export interface AccountingConfigRequest {
   branch: string | null
   mappings: Record<string, FieldMapping> | null
   custom_types: string[] | null
-  /** bank_code -> description, the only description there is (no BU-wide one since
-   *  2026-09-30). Omit entirely to keep what the server has stored. */
+  /** bank_code -> description, the only description there is (decision-log #33: no
+   *  BU-wide one). Omit entirely to keep what the server has stored. */
   bank_descriptions?: Record<string, string>
   /** The `version` this bank's rules had when they were loaded. The server refuses the
    *  save (409) if it holds something newer; omit it to overwrite on purpose. */
@@ -160,8 +148,6 @@ export interface AccountingConfigResponse {
   /** When this bank's rules last changed — send it back as `base_version`. */
   version?: string | null
 }
-
-// ── Shared / Utility ──────────────────────────────────────────────
 
 export type BankCode = 'BBL' | 'KBANK' | 'SCB' | 'BAY' | 'KTC' | 'GHL' | 'PAYPAL' | 'SIAMPAY'
 export type BankDisplayName =

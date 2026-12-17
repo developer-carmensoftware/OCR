@@ -42,13 +42,11 @@ from app.services.shared.rate_limit import InMemoryRateLimiter
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
-# A liveness probe, not a real query: 3s is generous for it, and it caps how long an
-# unauthenticated caller can pin a worker waiting on a host they chose.
+# Caps how long an unauthenticated caller can pin a worker on a host they chose.
 _VALIDATE_TIMEOUT = 3.0
 
-# Brute-force guard on the pre-auth SSO exchange. Now that get_client_ip resolves
-# the real client (trust_proxy), this is genuinely per-client — keep it tight.
-# NOTE: in-memory per-process; move to Redis if running multiple replicas.
+# Brute-force guard on the pre-auth SSO exchange, per client (get_client_ip).
+# ponytail: in-memory per process; move to Redis if running multiple replicas.
 _exchange_limiter = InMemoryRateLimiter(max_calls=5, window_seconds=60.0)
 
 
@@ -92,7 +90,7 @@ def validate_uri(uri: str) -> str:
     if hostname in BlockedHosts.LOOPBACK:
         raise HTTPException(status_code=400, detail="uri hostname not allowed")
 
-    # Primary control: only permit explicitly allowlisted Carmen hosts (when set).
+    # Primary SSRF control, when configured.
     allowlist = settings.allowed_carmen_hosts_list
     if allowlist and hostname not in allowlist:
         logger.warning("Rejected Carmen uri host not on allowlist: %s", hostname)
@@ -104,14 +102,11 @@ def validate_uri(uri: str) -> str:
         addr = None
 
     if addr is not None:
-        # Literal IP in the URI — check it directly.
         if _is_internal_ip(addr):
             raise HTTPException(status_code=400, detail="uri hostname not allowed")
     else:
-        # Hostname — resolve and reject if ANY resolved address is internal.
-        # (Defence-in-depth; the host allowlist above is the primary control.)
-        # Fail open on resolution errors: a name that can't be resolved here can't
-        # be connected to either, so the IP-literal check + allowlist still hold.
+        # Reject if ANY resolved address is internal. Fails open on resolution errors:
+        # a name that cannot be resolved here cannot be connected to either.
         try:
             infos = _socket.getaddrinfo(hostname, parsed.port or 443, proto=_socket.IPPROTO_TCP)
         except OSError:
@@ -141,14 +136,11 @@ def _active_tenant_query(host: str, bu_code: str):
 async def _upsert_tenant(db: AsyncSession, host: str, bu_code: str) -> tuple[Tenant, bool]:
     """Return (tenant, created) for this (host, bu_code), creating one on first encounter.
 
-    The create path is race-safe: a Core INSERT ... ON CONFLICT DO NOTHING against the
-    partial unique index uq_tenants_host_bu_active means two concurrent first-logins for
-    the same (host, bu_code) both resolve to a single tenant row, instead of one of them
-    failing the whole /exchange with an IntegrityError.
+    Race-safe: INSERT ... ON CONFLICT DO NOTHING against uq_tenants_host_bu_active makes
+    two concurrent first-logins resolve to one row instead of an IntegrityError.
 
-    `created` is True only for the caller that actually inserted the row — the loser of
-    that race gets False. It gates the signup credit grant, so exactly one grant per
-    tenant follows from the same guarantee that gives exactly one tenant row.
+    `created` is True only for the caller that inserted the row; it gates the signup
+    credit grant, so exactly one grant follows from exactly one row.
     """
     tenant = (await db.execute(_active_tenant_query(host, bu_code))).scalar_one_or_none()
     if tenant:
@@ -174,8 +166,7 @@ async def _upsert_tenant(db: AsyncSession, host: str, bu_code: str) -> tuple[Ten
     if created is not None:
         logger.info("Auto-registered new tenant: host=%s bu=%s id=%s", host, bu_code, created[0])
 
-    # Re-select so we return a session-managed ORM Tenant — this covers both the row we
-    # just inserted and a row a concurrent transaction may have committed first.
+    # Re-select for a session-managed Tenant, whether we inserted it or a concurrent transaction did.
     tenant = (await db.execute(_active_tenant_query(host, bu_code))).scalar_one()
     return tenant, created is not None
 
@@ -185,9 +176,7 @@ async def ensure_tenant(db: AsyncSession, host: str, bu_code: str) -> Tenant:
 
     Used by `/exchange` and by Carmen's PMS settings API (`routers/pms_carmen.py`), which
     can meet a BU that never opened the app. The grant shares the tenant INSERT's
-    transaction on purpose: the free trial exists exactly as long as the tenant does, so
-    it can neither be granted twice nor be lost by a tenant that survived a half-failed
-    call. The caller commits.
+    transaction, so it can be neither granted twice nor lost. The caller commits.
     """
     tenant, created = await _upsert_tenant(db, host, bu_code)
     if created:
@@ -206,8 +195,7 @@ async def validate_token(token: str, carmen_uri: str) -> None:
             timeout=_VALIDATE_TIMEOUT,
         )
     except httpx.RequestError as exc:
-        # A Carmen that does not answer in time is "cannot reach", like one that answers badly;
-        # it escaped as our own unhandled 500 (Carmen dev past _VALIDATE_TIMEOUT, 2026-11-17).
+        # A Carmen that does not answer in time is "cannot reach", not our own 500.
         logger.warning("Carmen validation probe failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=502, detail="Cannot reach Carmen to validate token"
@@ -221,9 +209,6 @@ async def validate_token(token: str, carmen_uri: str) -> None:
         raise HTTPException(status_code=502, detail="Cannot reach Carmen to validate token")
 
 
-# ── Endpoints ─────────────────────────────────────────────────────────────────
-
-
 @router.post("/exchange", response_model=ExchangeResponse)
 async def exchange_sso_token(request: Request, body: ExchangeRequest):
     """Exchange a Carmen SSO token for an OCR session JWT."""
@@ -235,9 +220,8 @@ async def exchange_sso_token(request: Request, body: ExchangeRequest):
     if not token or not bu:
         raise HTTPException(status_code=400, detail="token and bu are required")
 
-    # In a thread: validate_uri ends in a blocking socket.getaddrinfo, and this
-    # endpoint is unauthenticated by definition — a slow DNS answer left on the event
-    # loop stalls every other request this worker is serving.
+    # In a thread: validate_uri ends in a blocking getaddrinfo, and a slow DNS answer on
+    # the event loop would stall this unauthenticated endpoint's whole worker.
     carmen_uri = await asyncio.to_thread(validate_uri, body.uri)
     host = urlparse(carmen_uri).hostname or ""
 

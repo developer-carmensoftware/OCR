@@ -1,15 +1,13 @@
 """Parse/validate the `selected_pages` form field shared by OCR + AP extract.
 
-The field arrives as a JSON-encoded list of 0-based page indices (Form data can't
-carry a list directly). We validate strictly so malformed input fails fast with a
-clear error instead of being silently coerced (e.g. `int(0.9) -> 0`).
+A JSON-encoded list of 0-based page indices (form data cannot carry a list), validated
+strictly so malformed input fails fast instead of being coerced (e.g. `int(0.9) -> 0`).
 """
 
 import json
 
-# Hard cap on pages sent to the vision LLM in one call (token-overflow guard).
-# Single source of truth lives in pdf_utils — the service layer truncates to the
-# same bound, so reject anything over it here for a clean 400 instead of silent loss.
+# Cap on pages per vision call (pdf_utils.MAX_PAGES_PER_CALL); the service truncates to
+# the same bound, so reject anything over it with a 400 instead of losing pages silently.
 from app.utils.pdf_utils import MAX_PAGES_PER_CALL as MAX_SELECTED_PAGES
 
 __all__ = ["MAX_SELECTED_PAGES", "billable_pages", "parse_selected_pages"]
@@ -35,14 +33,13 @@ def parse_selected_pages(raw: str | None) -> list[int] | None:
 
     pages: list[int] = []
     for p in parsed:
-        # Reject bool/float/str — only genuine ints. (bool is an int subclass.)
+        # Only genuine ints (bool is an int subclass).
         if not isinstance(p, int) or isinstance(p, bool):
             raise ValueError("selected_pages entries must be integers")
         if p < 0:
             raise ValueError("selected_pages entries must be non-negative")
         pages.append(p)
 
-    # De-duplicate while preserving order.
     deduped = list(dict.fromkeys(pages))
 
     if len(deduped) > MAX_SELECTED_PAGES:
@@ -54,13 +51,11 @@ def billable_pages(page_count: int | None, selected: list[int] | None) -> int:
     """How many document credits an extraction costs — one per page actually sent
     to the vision LLM. `page_count` is None for a non-PDF (a single image = 1 page).
 
-    This mirrors the page resolution in `extract_ap_invoice_data()`: an explicit
-    selection wins, otherwise the whole PDF truncated to MAX_SELECTED_PAGES. The two
-    must move together, which is why this sits next to the cap it depends on.
+    Mirrors the page resolution in `extract_ap_invoice_data()` (an explicit selection,
+    else the whole PDF truncated to MAX_SELECTED_PAGES); the two must move together.
 
-    Floor of 1: when every selected index is out of range the service raises right
-    after, and the router refunds what it charged — a 0-credit charge with a 1-credit
-    refund would hand out free credits.
+    Floor of 1: when every selected index is out of range the service raises and the
+    router refunds what it charged, so a 0 charge would hand out a free credit.
     """
     if page_count is None:
         return 1

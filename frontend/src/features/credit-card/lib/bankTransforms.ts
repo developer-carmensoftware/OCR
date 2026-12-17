@@ -85,7 +85,7 @@ export function normalizeConfigShape(
  * Twin of `description_for` in backend/app/services/credit_card/accounting_config.py —
  * the email-ingest job resolves it there, the wizard here, and the two must agree
  * or the same statement posts under two different descriptions depending on which
- * route it took. There is no BU-wide fallback since 2026-09-30 (decision-log #33). */
+ * route it took. No BU-wide fallback (decision-log #33). */
 export function descriptionForBank(
   bankDescriptions: Record<string, string> | null | undefined,
   bankCode: string | null | undefined

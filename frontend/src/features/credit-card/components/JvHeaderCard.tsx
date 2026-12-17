@@ -12,15 +12,12 @@ import type { BankCode } from '@/shared/types/api'
 /**
  * The JV's own header — the four things that reach Carmen as the journal's identity.
  *
- * Not "the extracted document", which is what this used to be: nine fields, of which only
- * these four go anywhere. `company_name`, `merchant_name`, `merchant_id`, `bank_name`,
- * `bank_company_name` and `doc_name` appear in neither `build_gljv_payload` nor
- * `build_input_tax_payload` — they are extraction context, and showing them here invited
- * the reviewer to check figures that could not be wrong in any way that matters. They
- * still travel untouched inside `extracted`.
- *
- * `BranchNo` is the one document field that survived the cut but belongs elsewhere: it is
- * used by the input-tax record and nothing else, so it lives in that panel.
+ * `company_name`, `merchant_name`, `merchant_id`, `bank_name`, `bank_company_name` and
+ * `doc_name` appear in
+ * neither `build_gljv_payload` nor `build_input_tax_payload`: they are extraction context,
+ * and showing them would invite the reviewer to check figures that cannot be wrong in any
+ * way that matters. They still travel untouched inside `extracted`. `BranchNo` is used by
+ * the input-tax record and nothing else, so it lives in that panel.
  *
  * **Prefix and Description are BU config, not per-document**, so editing one changes the
  * rule and the parent persists it on approve — the same contract the GL pickers have. Two
@@ -30,11 +27,11 @@ import type { BankCode } from '@/shared/types/api'
  *   (`{Settlement_Date}` and friends, picked on the Mapping page) are kept as they are and
  *   named beside the box, never typed in it — a stray backspace would post a broken token.
  *   What posts is that text with the fields filled from this document (`renderDescription`);
- *   nothing else is appended, so no date field means no date (2026-09-30).
- * - **The description is per bank**, as it is in the wizard's config editor — and since
- *   2026-09-30 there is nothing else: no BU-wide sentence behind it (decision-log #33). The
- *   parent names the bank on save, and `patch_config` writes that entry, the only one
- *   `description_for` reads when the JV is built.
+ *   nothing else is appended, so no date field means no date.
+ * - **The description is per bank**, as it is in the wizard's config editor, with no BU-wide
+ *   sentence behind it (decision-log #33). The parent names the bank on save, and
+ *   `patch_config` writes that entry, the only one `description_for` reads when the JV is
+ *   built.
  */
 interface Props {
   headerData: Record<string, string>
@@ -65,7 +62,7 @@ export default function JvHeaderCard({
   const effectivePrefix = prefix ?? storedPrefix
 
   // **This bank's own wording** — the uncommitted correction if there is one, else what is
-  // saved. It is all that posts: there is no BU-wide sentence behind it since 2026-09-30.
+  // saved. It is all that posts: there is no BU-wide sentence behind it.
   const storedOwn =
     ((config?.bankDescriptions as Record<string, string> | undefined) || {})[bank || ''] || ''
   const effectiveOwn = description ?? storedOwn
