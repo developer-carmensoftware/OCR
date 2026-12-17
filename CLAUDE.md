@@ -39,7 +39,7 @@ Log every meaningful change in [`changelog/`](changelog/), **one file per day** 
 - Group by area (Backend / Frontend / DB / Infra) when useful. One terse bullet per change. Link the commit hash once it exists.
 - Put **uncommitted / in-progress** work in its own section.
 - Full convention: [changelog/README.md](changelog/README.md).
-- **User-visible changes feed the monthly release note** in [`frontend/src/shared/content/releaseNotes.ts`](frontend/src/shared/content/releaseNotes.ts), which users read in the bell's Changelog dialog. One entry per month (a month with nothing user-visible gets none). Sections: New Features and Enhancements. A baseline release that sums up the product, like 0.1.0, uses Key Features instead of New Features. Every bullet is `Name (Module): description`, in EN + TH. A PR between monthly cuts parks its user-visible bullets in that day's changelog for the cut. Internal work gets a changelog entry only.
+- **User-visible changes feed the release note** in [`frontend/src/shared/content/releaseNotes.ts`](frontend/src/shared/content/releaseNotes.ts), which users read in the bell's Changelog dialog. One entry per prod deploy that carries something a user can see, added in that deploy's bump PR (see Versioning). Sections: New Features and Enhancements. A baseline release that sums up the product, like 0.1.0, uses Key Features instead of New Features. Every bullet is `Name (Module): description`, in EN + TH. A PR between prod deploys parks its user-visible bullets in that day's changelog for the next one. Internal work gets a changelog entry only.
 - The `changelog-check` CI job fails any PR that touches no `changelog/` file (escape hatch: `skip-changelog` label). Add or update today's entry **in the same commit/branch as the change, before opening the PR**.
 
 ---
@@ -50,8 +50,16 @@ Log every meaningful change in [`changelog/`](changelog/), **one file per day** 
 `backend/app/config.py` (`_read_version()` → `app_version` → `/api/version`, and `/docs` where
 `EXPOSE_API_DOCS=true`, dev/QA only, off on prod since 2026-10-30, decision-log #50),
 `frontend/vite.config.ts` (+ `vitest.config.js`) bake it in as `__APP_VERSION__` (shown on Home),
-and `deploy.yml` tags the GitHub Release `v$(cat VERSION)`. `APP_VERSION` in the env overrides the
+and `release-tag.yml` tags the GitHub Release `v$(cat VERSION)`. `APP_VERSION` in the env overrides the
 backend value, but it is an override, not the source.
+
+**A version is what customers run** (decided 2026-12-17). Customers run the branch
+`prod-deploy/vercel-render-neon` (`app.carmen.blue` + `carmen-ocr-backend`, deployed by hand); `main` is
+QA. Every prod deploy, and only a prod deploy, bumps `VERSION` once, at the highest level of everything
+since the previous tag: one bump PR into `main`, then a PR from that commit into the prod branch, whose
+push makes `release-tag.yml` tag it. No ordinary PR touches `VERSION`, and there is no fixed cadence. A
+deploy of internal work alone is a PATCH with no release-note entry. Never reset the prod branch to
+`main`: it holds a migration `main` lacks. Steps: VERSIONING.md.
 
 **Phase: `0.x.z` until the PMS interface is complete** (baseline `0.1.0`, 2026-11-05; the product is
 complete only when PMS is). At `0.x`, MINOR covers both new capability and a breaking change, and there is no
@@ -63,13 +71,10 @@ MAJOR. `1.0.0` is cut once, when PMS is done. The table below applies in full fr
 | **MINOR** | new user-visible capability: a module, a bank, an admin page, a wizard step |
 | **MAJOR** | breaks someone outside this repo: Carmen posting contract, `/api/v1` shape, forced re-onboard (a `CONSENT_VERSION` re-consent is only MINOR) |
 
-Refactors, CI, and dependency bumps bump **nothing**, the same rule `releaseNotes.ts` uses. A deploy
-with no version bump hits the existing tag and skips the release. That is the intended path, not a failure.
-
-To release, edit `VERSION` **and** add that month's `releaseNotes.ts` entry with the matching
-`version:`, in the same commit. At most one release a month. `releaseNotes.test.ts` fails if the
-two disagree or a month has two entries. Dates keep their own jobs: `changelog/YYYY-MM-DD.md` filenames
-and the release-note identity/seen-key. A date is never a version.
+Refactors, CI, and dependency bumps never raise the level above PATCH and get no release-note entry.
+`release-tag.yml` fails when the prod branch moves without a bump. `releaseNotes.test.ts` fails if an
+entry's version passes `VERSION` or two entries share a date. Dates keep their own jobs:
+`changelog/YYYY-MM-DD.md` filenames and the release-note identity/seen-key. A date is never a version.
 
 ---
 

@@ -55,18 +55,21 @@ npm run test
 ## Branch strategy
 
 Trunk-based: branch off `main`, open a PR, merge back into `main`. There is no long-lived
-integration branch.
+integration branch. The one other long-lived branch is the prod branch below, which only takes
+version-bump commits from `main`.
 
 | Branch | Purpose |
 |--------|---------|
-| `main` | Production-ready, and the only merge target. CI must pass; pushing here deploys. |
+| `main` | Production-ready, and the only merge target for work. CI must pass; pushing here deploys QA. |
+| `prod-deploy/vercel-render-neon` | What customers run. Updated only by a PR from a version-bump commit on `main` ([docs/VERSIONING.md](docs/VERSIONING.md)). |
 | `feat/...` | New capability. |
 | `fix/...` | Bug fix. |
 | `chore/...` `refactor/...` `test/...` `docs/...` | Housekeeping — no user-visible change. |
 | `perf/...` `polish/...` | Faster, or better-looking, but the same behaviour. |
 
-[`deploy.yml`](.github/workflows/deploy.yml) maps `dev` → staging and `main` → production.
-`dev` does not exist now. Create it only if you want a staging deploy target, and expect
+[`deploy.yml`](.github/workflows/deploy.yml) maps `dev` → staging and `main` → production by label,
+but its secrets hold QA values, so a push to `main` deploys QA. Prod is deployed by hand from the prod
+branch. `dev` does not exist now. Create it only if you want a staging deploy target, and expect
 it to be short-lived.
 
 ## Commit conventions

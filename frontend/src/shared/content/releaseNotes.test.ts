@@ -22,12 +22,11 @@ describe('release notes', () => {
     }
   })
 
-  // Monthly cadence: a second release in a month waits for the next month's entry. The
-  // date stays the identity (and unique by implication), so the seen-mark logic never
-  // has to know.
-  it('has at most one entry per calendar month', () => {
-    const months = RELEASE_NOTES.map(r => r.date.slice(0, 7))
-    expect(new Set(months).size).toBe(months.length)
+  // The date is the identity the seen mark compares, so two entries on one day would read
+  // as one. A second prod deploy that day adds its bullets to that day's entry instead.
+  it('has at most one entry per date', () => {
+    const dates = RELEASE_NOTES.map(r => r.date)
+    expect(new Set(dates).size).toBe(dates.length)
   })
 
   it('is sorted newest first', () => {
@@ -70,11 +69,21 @@ describe('release notes', () => {
     for (const r of RELEASE_NOTES) expect(r.version).toMatch(/^\d+\.\d+\.\d+$/)
   })
 
-  // The drift guard. VERSION is the source of truth — backend config.py reads it,
-  // vite bakes it in as __APP_VERSION__, deploy.yml tags the release from it. This
-  // catches the "bumped VERSION, forgot the release note" half of the same edit.
-  it('newest entry matches the repo-root VERSION file', () => {
-    expect(RELEASE_NOTES[0]?.version).toBe(__APP_VERSION__)
+  // Every prod deploy bumps VERSION, but only one with something a user can see adds an
+  // entry, so the newest entry may trail VERSION and may never pass it: an entry for a
+  // version that was not cut announces code nobody runs (docs/VERSIONING.md).
+  it('versions rise with the dates and the newest is at most VERSION', () => {
+    const parts = (v: string) => v.split('.').map(Number)
+    const compare = (a: string, b: string) => {
+      const [x, y] = [parts(a), parts(b)]
+      return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]
+    }
+    for (let i = 1; i < RELEASE_NOTES.length; i++) {
+      expect(compare(RELEASE_NOTES[i - 1].version, RELEASE_NOTES[i].version)).toBeGreaterThan(0)
+    }
+    if (RELEASE_NOTES[0]) {
+      expect(compare(RELEASE_NOTES[0].version, __APP_VERSION__)).toBeLessThanOrEqual(0)
+    }
   })
 
   // The note is read by a Thai accounting clerk and an English reader, so a number
