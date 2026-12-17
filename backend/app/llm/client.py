@@ -354,15 +354,6 @@ async def _with_retry(coro_factory, label: str):
 _OPENROUTER_OUTBOUND_URL = f"{settings.openrouter_base_url}/chat/completions"
 
 
-def get_client() -> AsyncOpenAI:
-    """Backward-compatible accessor — returns the first pooled key's cached client.
-
-    Internal call paths use the per-key clients via the capacity pool; this remains for
-    external callers importing from app.llm. It no longer constructs a fresh client per call.
-    """
-    return _get_pool()[0].client
-
-
 def _strip_code_fences(text: str) -> str:
     """Remove ```json / ``` wrappers that some models add around JSON output."""
     if not text.startswith("```"):

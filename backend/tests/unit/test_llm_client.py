@@ -12,8 +12,8 @@ import pytest
 def _single_key_pool(mock_client):
     """Build a one-key capacity pool whose only key wraps the given mock client.
 
-    Used to redirect call_vision_llm / call_text_llm (which now route through the
-    per-key pool instead of get_client()) onto the test's mock.
+    Used to redirect call_vision_llm / call_text_llm (which route through the
+    per-key pool) onto the test's mock.
     """
     from app.llm.client import _KeyState
 

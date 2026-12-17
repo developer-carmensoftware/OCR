@@ -11,7 +11,7 @@ HTTP mapping (see main.py):
   402  — payment required (free quota exhausted, no top-up credits left)
   413  — payload too large (file size)
   422  — unprocessable entity (LLM parse error, post-process failure)
-  429  — too many requests (quota or IP rate limit)
+  429  — too many requests (per-IP rate limit, LLM capacity)
   500  — unexpected internal error (everything else, incl. programming bugs)
   503  — upstream service unavailable (LLM API down, Carmen unreachable)
 """
@@ -93,19 +93,10 @@ class ConflictError(RuntimeError):
     """Resource is in a state that conflicts with the requested action. → 409"""
 
 
-class RateLimitExceeded(RuntimeError):
-    """Business unit has exceeded its allocated LLM call quota. → 429"""
-
-    def __init__(self, bu_name: str, limit: int):
-        self.bu_name = bu_name
-        self.limit = limit
-        super().__init__(f"BU '{bu_name}' has exceeded its monthly quota of {limit} LLM calls.")
-
-
 class InsufficientCredits(RuntimeError):
     """Subscription allowance spent (or absent) and the credit balance is empty. → 402
 
-    Distinct from RateLimitExceeded (429): this signals the tenant should buy
+    Distinct from RequestRateLimitExceeded (429): this signals the tenant should buy
     documents, not that they are being throttled. Nothing here resets on its own —
     the balance only moves when someone tops up.
     """
@@ -119,10 +110,7 @@ class InsufficientCredits(RuntimeError):
 
 
 class RequestRateLimitExceeded(RuntimeError):
-    """Caller has exceeded per-IP request rate limit. → 429
-
-    Distinct from RateLimitExceeded (tenant quota) — this is short-window IP throttling.
-    """
+    """Caller has exceeded per-IP request rate limit. → 429"""
 
     def __init__(
         self, message: str = "Too many requests — please slow down.", retry_after: int = 60
@@ -137,8 +125,8 @@ class LLMCapacityError(RuntimeError):
 
     This is the safety valve at the very edge of the capacity envelope: under normal
     load the key pool has free slots and this is never raised. Distinct from
-    RequestRateLimitExceeded (per-IP throttle) and RateLimitExceeded (tenant quota) —
-    this signals the LLM concurrency pool itself is momentarily full.
+    RequestRateLimitExceeded (per-IP throttle) — this signals the LLM concurrency pool
+    itself is momentarily full.
     """
 
     def __init__(self, retry_after: int = 5):
