@@ -1,13 +1,11 @@
-"""The review queue — a BU's own view of what email automation is holding for them.
+"""The review queue: a BU's own view of what email automation is holding for them.
 
-Separate from `email_automation.py` on purpose. That router answers **Carmen's server**
-calling us about settings, so it authenticates by replaying the customer's raw Carmen
-token and proving it against their own Carmen (`_caller` / `_resolve`). This one answers
-**our own frontend**, where the user already holds a session JWT, so it uses
-`get_current_session` like every other tenant-facing route in the app.
+Separate from `settings_api.py`, which answers Carmen's server by proving the customer's
+raw Carmen token (`_caller` / `_resolve`). This one answers our own frontend, which holds
+a session JWT, so it uses `get_current_session` like every tenant-facing route.
 
-What lives here is only what a human needs to act on a parked document. Everything a
-machine decided is already on the ledger row and visible at `#/admin/email`.
+Only what a human needs to act on a parked document lives here; what a machine decided is
+on the ledger row, visible at `#/admin/email`.
 
 Design: docs/email-automation/07-human-in-the-loop.md
 """
@@ -45,18 +43,12 @@ router = APIRouter(prefix="/api/v1/email", tags=["Email Review"])
 
 PENDING = "pending_review"
 
-# Tab → the ledger statuses under it. Grouped by what the answer means to the person
-# looking, not by which code path wrote it:
-#
-#   review   what needs you now — the only tab with anything to do
-#   posted   what went through, which is the evidence the automation is working and the
-#            reason "all caught up" is not indistinguishable from "nothing ever arrived"
-#   problem  it did not reach Carmen and somebody should know. `failed` (a gate or Carmen
-#            said no) and `rejected` (a human said no) differ in who decided, which the
-#            row shows — but not in what is now owed, which is the same errand either way.
-#   skipped  the BU's own filename and sender rules said "not this file". Free, never
-#            charged, and mostly noise — its own tab so it is findable without being in
-#            the way of the three that matter.
+# Tab -> ledger statuses, grouped by what the answer means to the person looking:
+#   review   needs you now
+#   posted   went through: the evidence the automation works
+#   problem  did not reach Carmen: `failed` (a gate or Carmen said no) and `rejected` (a
+#            human said no) differ in who decided, not in what is now owed
+#   skipped  the BU's own filename/sender rules said "not this file": free, mostly noise
 TABS: dict[str, tuple[str, ...]] = {
     "review": (PENDING,),
     "posted": ("posted",),
@@ -75,10 +67,8 @@ async def list_documents(
 ):
     """One tab of this BU's mail, newest first.
 
-    `review` is the default because it is the only tab with anything to do; the rest are
-    there so a customer can answer "did that one go through?" without asking us. An
-    unknown tab falls back to `review` rather than 400ing: the query string is a UI
-    detail, and a stale bookmark should land on the useful tab, not on an error.
+    An unknown tab falls back to `review` rather than 400ing, so a stale bookmark lands on
+    the useful tab.
     """
     statuses = TABS.get(tab, TABS["review"])
     stmt = (
@@ -103,9 +93,8 @@ async def get_pending(
 ):
     """One parked document, with the payload the review screen edits.
 
-    The tenant filter is in the WHERE clause, not an `if` after the fetch: this is the
-    only endpoint that hands back extracted line items, and "the row exists but is not
-    yours" must be indistinguishable from "no such row".
+    The tenant filter is in the WHERE clause: this is the only endpoint returning extracted
+    line items, and "not yours" must read as "no such row".
     """
     row = await db.scalar(
         select(EmailDocument).where(
@@ -130,9 +119,7 @@ async def get_pending(
     return ReviewDocumentDetail(
         **review.to_review_row(row).model_dump(),
         extracted=payload.get("extracted") or {},
-        # Read here rather than in `_summarise`: the list endpoint and
-        # `credit_card/activity.py` share that helper, and the dept/acc codes are only
-        # ever wanted by the screen that lets someone edit them.
+        # Not in `_summarise`, which the list endpoint and `credit_card/activity.py` share.
         suggested=payload.get("suggested") or {},
         doc_type=doc_type,
         ar_jv=ar_jv,
@@ -146,16 +133,15 @@ async def review_status(
 ):
     """Which of the automation page's four states to render, in one call.
 
-    `blockers` is reused verbatim from the settings service rather than re-derived here,
-    so the queue screen and the settings screen can never disagree about whether a BU is
-    set up.
+    `blockers` comes from the settings service, so the queue and settings screens agree on
+    whether a BU is set up.
     """
     tenant = await db.get(Tenant, uuid.UUID(str(session.tenant_id)))
     if tenant is None:
         raise NotFoundError("Unknown business unit")
     row = await es.get_settings(db, tenant)
     body = await es.build_settings_response(db, tenant, row)
-    # One grouped count for every tab, in one query rather than four.
+    # One grouped count for every tab.
     per_status = {
         r.status: r.n
         for r in (
@@ -185,14 +171,12 @@ async def approve(
 ):
     """Post the document the reviewer just checked, under the BU's own credential.
 
-    Synchronous on purpose. Carmen rejects JVs for reasons only a human can fix (a closed
-    period, a dept code it does not know), and telling them ten minutes later in a bell
-    notification wastes the fact that they are sitting right here. The cost is one slow
-    request, which `post_gljv` already is in the wizard.
+    Synchronous: Carmen rejects JVs for reasons only the human sitting here can fix (a
+    closed period, an unknown dept code).
 
-    No `db` dependency: the service opens its own short sessions around the lock, the
-    Carmen call and the ledger write, so a slow Carmen never holds a pooled connection
-    open. The pool is 10 for the whole application (Supavisor caps the project at 15).
+    No `db` dependency: the service opens short sessions around the lock, the Carmen call
+    and the ledger write, so a slow Carmen never holds a pooled connection (pool is 10;
+    Supavisor caps the project at 15).
     """
     result = await review.approve_document(
         document_id,
@@ -213,10 +197,8 @@ async def reject(
     body: RejectIn,
     session: SessionInfo = Depends(get_current_session),
 ):
-    """Terminal, and not a refund — the vision call ran, and that is what the credit
-    paid for. The reason is optional free text: a mandatory one gets typed as "x" by day
-    three, and an optional one that reaches `#/admin/email` is how we learn what the
-    extractor keeps getting wrong."""
+    """Terminal, and not a refund: the vision call ran, which is what the credit paid for.
+    The reason is optional free text that reaches `#/admin/email`."""
     await review.reject_document(
         document_id,
         tenant_id=str(session.tenant_id),

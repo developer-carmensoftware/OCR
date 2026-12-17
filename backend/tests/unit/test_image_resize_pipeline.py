@@ -37,9 +37,6 @@ def _data_url_parts(call_args) -> tuple[str, bytes]:
     return mime, base64.b64decode(b64)
 
 
-# ── Credit Card OCR ─────────────────────────────────────────────────────────────
-
-
 @patch("app.services.credit_card.vision.call_vision_llm", new_callable=AsyncMock)
 async def test_credit_card_oversized_rgba_png_resized_and_mime_matches_bytes(mock_call):
     mock_call.return_value = "{}"
@@ -64,9 +61,6 @@ async def test_credit_card_small_jpeg_passthrough_unchanged(mock_call):
     mime, decoded = _data_url_parts(mock_call.call_args)
     assert mime == "image/jpeg"
     assert decoded == original
-
-
-# ── AP Invoice ───────────────────────────────────────────────────────────────────
 
 
 @patch("app.services.ap_invoice.service.postprocess_ap_invoice", side_effect=lambda d: d)

@@ -3,9 +3,7 @@
 Business logic for routers/admin/quotas.py. The overview is one bulk pass across all
 tenants (not N+1 per-tenant queries); the mutation is a narrow, single-tenant op.
 
-The per-tenant limit editor that used to live here went away with the free-trial
-quota (migration 20260813000100): the lever on a tenant's document allowance is now
-`POST /admin/tenants/{id}/credits/adjust`.
+The lever on a tenant's document allowance is `POST /admin/tenants/{id}/credits/adjust`.
 """
 
 import uuid

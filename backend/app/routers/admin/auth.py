@@ -48,9 +48,7 @@ async def admin_login(
         username=str(admin.username),
         roles=roles,
         tenant_scope=tenant_scope,
-        # MFA is deferred: there is no enforced TOTP flow, so never signal that one is
-        # required (a stub that always "passed" was worse than no MFA). The mfa_secret
-        # column is kept for a future real implementation.
+        # MFA is deferred: no enforced TOTP flow, so never signal one is required.
         mfa_required=False,
     )
 
@@ -76,5 +74,5 @@ async def admin_logout(admin: AdminPrincipal = Depends(get_current_admin)):
         admin_user_id=admin.admin_id,
         action=AuditAction.LOGOUT,
     )
-    # JWT is stateless — client discards the token.
+    # JWT is stateless: the client discards the token.
     return {"detail": "Logged out"}

@@ -2,8 +2,7 @@ export const en = {
   // What the normalizers found, written here rather than in Python — the backend emits a
   // code and its numbers (`ExtractionWarning`) because a cron-driven pipeline cannot know
   // which side of the language toggle the reviewer is on. Kept to one sentence each: the
-  // heading above already says amounts need review, and five of these used to end by
-  // saying it again.
+  // heading above already says amounts need review.
   'warn.reconMismatch':
     'Lines add up to {lines}, the printed grand total is {printed} — off by {gap}.',
   'warn.totalMissing':

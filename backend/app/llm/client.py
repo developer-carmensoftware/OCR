@@ -30,13 +30,11 @@ logger = logging.getLogger(__name__)
 
 _RETRYABLE = (APITimeoutError, APIConnectionError, RateLimitError)
 _MAX_ATTEMPTS = 3
-# A key OpenRouter refuses outright: invalid (401), its account out of credit (402), or
-# forbidden (403). Another key of the pool may be on a funded account, so the call moves
-# on, and waiting will not revive this one, so it is not tried again in a later round.
+# A key OpenRouter refuses outright: invalid (401), out of credit (402), forbidden (403).
+# Another pooled key may be funded, so the call moves on; waiting will not revive this one.
 _DEAD_KEY_STATUSES = frozenset({401, 402, 403})
 
-# Hard timeout per LLM call. Vision extractions typically finish in 2-10s;
-# 120s leaves headroom for multi-page documents while preventing indefinite worker stall.
+# Hard timeout per LLM call: vision usually takes 2-10s; 120s covers multi-page documents.
 _LLM_TIMEOUT_SECONDS = 120.0
 
 _Kind = Literal["vision", "text"]
@@ -113,14 +111,9 @@ async def _guard_provider(provider: str | None, module_id: str | None) -> None:
         logger.error("_guard_provider failed: %s", exc)
 
 
-# ── Multi-key capacity pool ───────────────────────────────────────────────────
-# Each OpenRouter key gets its OWN cached client + separate vision/text semaphores.
-# OpenRouter rate-limits per key, so spreading in-flight calls across N keys yields
-# ~N× headroom. Vision (OCR) and text (suggestion) have independent slot pools so a
-# burst of suggestions never starves OCR extractions (head-of-line blocking).
-#
-# In-memory, per-process — like middleware/rate_limit.py. Under `--workers N` the real
-# cap per key is N × the configured per-key concurrency. See config.py sizing note.
+# Each OpenRouter key gets its own cached client and separate vision/text semaphores:
+# OpenRouter rate-limits per key, and a suggestion burst must not starve extractions.
+# In-memory, per process: under `--workers N` the real cap per key is N × the config.
 
 
 @dataclass
@@ -160,13 +153,13 @@ _POOL: list[_KeyState] = []  # lazily populated by _get_pool() on first use
 
 
 def _build_client(api_key: str) -> AsyncOpenAI:
-    # Explicit per-call timeout — the OpenAI SDK default is 600s, which means a
-    # hung OpenRouter request would tie up an ASGI task + DB connection for 10 minutes.
+    # The OpenAI SDK default timeout is 600s: a hung request would hold an ASGI task and
+    # a DB connection for 10 minutes.
     return AsyncOpenAI(
         api_key=api_key,
         base_url=settings.openrouter_base_url,
         timeout=httpx.Timeout(_LLM_TIMEOUT_SECONDS, connect=10.0),
-        max_retries=0,  # we handle retries via _with_retry + cross-key failover
+        max_retries=0,  # retries are _with_retry + cross-key failover
     )
 
 
@@ -201,28 +194,23 @@ def _get_pool() -> list[_KeyState]:
 
 
 async def _acquire(kind: _Kind, exclude: frozenset[str] = frozenset()) -> _KeyState:
-    """Reserve one in-flight slot on the least-loaded key, releasing the caller's
-    obligation to call _release() afterwards.
+    """Reserve one in-flight slot on the least-loaded key; the caller must _release() it.
 
-    Fast path: if any (non-excluded) key has a free slot, take the least-loaded one
-    immediately. Slow path: all candidate keys are saturated — wait on the least-loaded
-    one for up to llm_max_queue_wait_seconds, then raise LLMCapacityError (→ 429).
-    A 0 wait means "wait indefinitely" (legacy queue-and-wait, never 429 from the pool).
+    If every candidate key is saturated, wait on the least-loaded one for up to
+    llm_max_queue_wait_seconds, then raise LLMCapacityError (429). 0 waits indefinitely.
     """
     pool = [ks for ks in _get_pool() if ks.label not in exclude]
     if not pool:
         raise LLMCapacityError()
 
-    # Fast path — a free slot exists. No await between the check and acquire(), so the
-    # event loop can't hand the slot to another coroutine in between; acquire() returns
-    # without suspending when the semaphore has capacity.
+    # No await between the check and acquire(), and acquire() does not suspend when the
+    # semaphore has capacity, so no other coroutine can take the slot in between.
     for ks in sorted(pool, key=lambda k: k.inflight(kind)):
         if ks.inflight(kind) < ks.limit(kind):
             await ks.sem(kind).acquire()
             ks.incr(kind)
             return ks
 
-    # Slow path — everything is full. Wait on the least-loaded key, bounded.
     ks = min(pool, key=lambda k: k.inflight(kind))
     max_wait = settings.llm_max_queue_wait_seconds
     try:
@@ -298,9 +286,8 @@ async def _call_with_pool(kind: _Kind, build_call, label: str):
             assert last_dead_exc is not None
             logger.error("All %d LLM key(s) refused (last HTTP %d)", n, last_dead_exc.status_code)
             raise last_dead_exc
-        # Every live key was throttled this sweep. Back off (3s, 6s) then sweep again, unless
-        # this was the final round — re-raise the original RateLimitError so the caller's
-        # `except (*_RETRYABLE, ...)` maps it to 503.
+        # Every live key was throttled: back off, then sweep again. The final round
+        # re-raises the RateLimitError so the caller maps it to 503.
         if round_idx == _MAX_ATTEMPTS - 1:
             assert last_rate_exc is not None
             logger.error("All %d LLM key(s) rate-limited after %d rounds", n, _MAX_ATTEMPTS)
@@ -315,7 +302,7 @@ async def _call_with_pool(kind: _Kind, build_call, label: str):
             _MAX_ATTEMPTS,
         )
         await asyncio.sleep(wait)
-    # Unreachable (loop either returns or raises), but keeps type-checkers happy.
+    # Unreachable; satisfies type-checkers.
     assert last_rate_exc is not None
     raise last_rate_exc
 
@@ -355,11 +342,7 @@ _OPENROUTER_OUTBOUND_URL = f"{settings.openrouter_base_url}/chat/completions"
 
 
 def get_client() -> AsyncOpenAI:
-    """Backward-compatible accessor — returns the first pooled key's cached client.
-
-    Internal call paths use the per-key clients via the capacity pool; this remains for
-    external callers importing from app.llm. It no longer constructs a fresh client per call.
-    """
+    """The first pooled key's cached client, for callers importing from app.llm."""
     return _get_pool()[0].client
 
 
@@ -481,13 +464,11 @@ async def call_vision_llm(
         provider = getattr(response, "provider", None)
         await _guard_provider(provider, module_id)
     except LLMCapacityError:
-        # Pool saturated past the max queue wait → 429 (Retry-After). Propagate as-is so
-        # the global handler maps it; do NOT wrap into 503/500.
+        # Propagate as-is: the global handler maps it to 429 (Retry-After).
         status_code = 429
         raise
     except (*_RETRYABLE, httpx.HTTPError) as exc:
-        # Upstream LLM provider unavailable/slow after retries → 503 so the client
-        # knows to retry, rather than a generic 500 that looks like our bug.
+        # 503 so the client retries, rather than a 500 that looks like our bug.
         status_code = 503
         raise LLMServiceError(f"LLM provider unavailable: {exc}") from exc
     except Exception as exc:
@@ -589,8 +570,7 @@ async def call_text_llm(
         provider = getattr(response, "provider", None)
         await _guard_provider(provider, module_id)
     except LLMCapacityError as exc:
-        # Suggestion is best-effort — under pool saturation, degrade to "no suggestion"
-        # rather than surfacing a 429. The caller already handles None.
+        # Suggestion is best-effort: degrade to None instead of surfacing a 429.
         status_code = 429
         logger.warning("Text LLM skipped — pool at capacity: %s", exc)
         return None
@@ -620,10 +600,8 @@ async def call_text_llm(
             task_id=task_id,
             module_id=module_id,
             duration_ms=duration_ms,
-            # Every caller of the text path is a GL-mapping suggestion today
-            # (gl_suggestion_service, ap_invoice_service.suggest_for_items). If a
-            # non-suggestion text call ever lands here, give it its own call_type
-            # rather than letting it inherit this one.
+            # Every text caller is a GL-mapping suggestion (services/credit_card/gl_suggestion.py,
+            # services/ap_invoice/service.py suggest_for_items); a new kind needs its own call_type.
             call_type="suggest",
             cost_usd=_usage_cost(response.usage),
         )

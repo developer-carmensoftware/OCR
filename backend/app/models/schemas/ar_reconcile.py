@@ -1,13 +1,9 @@
 """Request/response schemas for a settlement report's per-bank posting profile.
 
-Since decision #3 (2026-09-22, docs/email-automation/06-decision-log.md #29) the
-payment-type mapping is not part of this feature's own schemas any more — it lives in
-`bu_accounting_mapping_entries` alongside commission/tax/net, saved through
-`PUT /api/v1/config/accounting` (see `AccountingConfigRequest`), the same call the
-merged mapping page uses for everything else on it. What is left here is the
-per-(tenant, bank) posting profile: whether it reconciles, how it groups, how it is
-worded — and the JV preview, which still needs the *unsaved* form state to track
-edits live.
+The payment-type mapping is not part of these schemas (decision-log #29): it lives in
+`bu_accounting_mapping_entries`, saved through `PUT /api/v1/config/accounting` (see
+`AccountingConfigRequest`). What is here is the per-(tenant, bank) posting profile and
+the JV preview, which needs the *unsaved* form state to track edits live.
 """
 
 from __future__ import annotations
@@ -19,10 +15,9 @@ from app.models.schemas.common import FieldMapping
 
 
 class ARMappingItem(BaseModel):
-    """One payment type this tenant's own settlement report has printed, before it has
-    a GL account of its own — `GET /sample-payment-types`' only remaining job. Once a
-    code has an account it is an ordinary entry in `AccountingConfigResponse.mappings`
-    like any other, so this carries no dept/acc of its own to save."""
+    """One payment type this tenant's settlement report has printed, before it has a GL
+    account (`GET /sample-payment-types`). Once mapped it is an ordinary entry in
+    `AccountingConfigResponse.mappings`."""
 
     payment_type_code: str
     payment_type_desc: str | None = None
@@ -31,10 +26,9 @@ class ARMappingItem(BaseModel):
 class ARSettingsIn(BaseModel):
     """One bank's settlement JV grouping, saved from the mapping page.
 
-    Only `post_type` since 2026-09-29: whether the bank reconciles at all is its email
-    rule (`doc_type: ar_reconcile`), written by the Settings API — not a field here.
-    No `jv_description_template` either (Ticket D, 2026-09-22) — a settlement JV's wording
-    is the fee-invoice path's own `description`/`bank_descriptions`.
+    Only `post_type`: whether the bank reconciles is its email rule (`doc_type:
+    ar_reconcile`, decision-log #31), and a settlement JV's wording is the fee-invoice
+    path's `description`/`bank_descriptions` (decision-log #30).
     """
 
     bank_code: str
@@ -49,12 +43,10 @@ class ARSettingsIn(BaseModel):
 
 
 class ARSettingsOut(ARSettingsIn):
-    # An active `ar_reconcile` email rule exists for this bank — read-only here, the
-    # switch is the rule, on the settings screen (`#/CreditCardOCR/email-settings`).
+    # An active `ar_reconcile` email rule exists for this bank; read-only here, the
+    # switch is the rule on `#/CreditCardOCR/email-settings`.
     enabled: bool = False
-    # Whether this bank has a settlement layout at all (`banks.settlement_grouping is
-    # not null`) — what the mapping page reads to decide whether its Settlement card
-    # renders for the currently selected bank.
+    # `banks.settlement_grouping is not null`: whether the mapping page renders its Settlement card.
     has_settlement_layout: bool = False
 
 
@@ -64,21 +56,17 @@ class ARPreviewRow(BaseModel):
     desc: str
     debit: float
     credit: float
-    # The group this leg is, as `cc_jv.group_key` resolved it — empty on the debit leg,
-    # which is the counterpart to all of them. Carried so the review screen can put each
-    # printed payment type beside the leg it became without re-deriving the grouping in
-    # the browser from `desc`.
+    # The group this leg is, as `group_key` (services/credit_card/jv.py) resolved it; empty
+    # on the debit leg. Lets the review screen pair each printed payment type with its leg.
     key: str = ""
 
 
 class ARPreviewOut(BaseModel):
     """What the JV would look like for this configuration.
 
-    Always computed from the worked example, never from a real document — hence the
-    fixed `doc_no`/`doc_date`, which the panel labels as a sample. What the preview is
-    for is the shape a configuration produces (how many lines, which accounts, whether
-    it balances, what the description reads); the real document's own JV is shown in the
-    review screen, by the reviewer who is about to approve it.
+    Always computed from the worked example, never a real document (hence the fixed
+    `doc_no`/`doc_date`, labelled as a sample): it shows the shape a configuration
+    produces. A real document's JV is shown in the review screen.
     """
 
     rows: list[ARPreviewRow]
@@ -89,9 +77,7 @@ class ARPreviewOut(BaseModel):
     total_credit: float
     balanced: bool
     unmapped: list[str] = Field(default_factory=list)
-    # Which grouping produced these rows. The settings screen already knows — it asked for
-    # it — but the reviewer does not, and Detail and Summary are the same table with
-    # different arithmetic behind it.
+    # Which grouping produced these rows; the reviewer does not otherwise know.
     post_type: str = ""
 
 
@@ -99,18 +85,13 @@ class ARPreviewIn(BaseModel):
     """The unsaved state of the merged mapping page, so the preview tracks what is on
     it rather than what was last saved.
 
-    `mappings` is the page's *whole* live mapping dict — commission/tax/net, every
-    fee-invoice payment type, and this bank's settlement credit-side rows, all in the
-    one flat shape `AccountingConfigResponse.mappings` already uses. Sending the same
-    shape the page already holds in memory means no reshaping at the call site; only
-    the keys this bank's grouping actually resolves matter to the arithmetic, so a
-    fee-invoice-only key sent along for the ride is simply never looked up.
+    `mappings` is the page's whole live mapping dict in the flat shape of
+    `AccountingConfigResponse.mappings`; keys this bank's grouping does not resolve are
+    never looked up.
 
-    `jv_description_template` keeps its name for minimal diff (Ticket D, 2026-09-22)
-    but no longer means "the settlement-only template" — it is whatever the page's one
-    merged Description field currently holds, tag or no tag, rendered the same way
-    `resolve_jv_description` would (`render_description` below, directly, since this
-    endpoint deliberately has no DB config read of its own — decision #3).
+    `jv_description_template` is the page's one merged Description field (decision-log
+    #30), rendered as `resolve_jv_description` would (`render_description` directly: this
+    endpoint has no DB config read, decision-log #29).
     """
 
     bank_code: str

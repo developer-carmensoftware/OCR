@@ -34,9 +34,6 @@ def _ctx(tenant_id):
     current_tenant_id.set(str(tenant_id))
 
 
-# ── Module gate ──────────────────────────────────────────────────────────────
-
-
 def test_the_module_gate_answers_per_bu(real_engine, tenants):
     """AP invoice is explicitly disabled for A and enabled for B. Same call, both ways."""
     from app.exceptions import ModuleDisabled
@@ -113,9 +110,6 @@ def test_disabling_a_module_for_one_bu_leaves_the_other_alone(real_engine, tenan
         assert run(_check(tenants.a)) == "allowed", "disabling B's module disabled A's"
     finally:
         run(_set(tenants.b, True))
-
-
-# ── Credits ──────────────────────────────────────────────────────────────────
 
 
 def _balances(engine, tenants):
@@ -220,9 +214,6 @@ def test_no_ledger_row_lands_on_a_bu_that_never_scanned(real_engine, tenants):
     assert str(tenants.c) not in run(_counts())
 
 
-# ── Maintenance mode ─────────────────────────────────────────────────────────
-
-
 def test_maintenance_for_one_bu_does_not_stop_the_other(tenants):
     """Per-tenant maintenance is one of only two readers of `tenant_config_overrides`.
     The cache behind it is a single process-wide dict, so this also checks that a
@@ -250,7 +241,7 @@ def test_maintenance_for_one_bu_does_not_stop_the_other(tenants):
     assert run(_is(tenants.a))[0] is False
 
 
-# ── Accounting config: a full replace, per BU ────────────────────────────────
+# Accounting config: a full replace, per BU
 
 
 def test_one_bus_config_save_does_not_touch_the_others(real_engine, tenants):

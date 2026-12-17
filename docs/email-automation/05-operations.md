@@ -2,7 +2,7 @@
 
 ## Config
 
-All in `backend/app/config.py:193-206`, documented at `backend/.env.example:126-152`.
+All in `backend/app/config.py`, documented at `backend/.env.example`.
 
 | Var | Default | Effect |
 |---|---|---|
@@ -27,26 +27,26 @@ Shared vars this feature also depends on:
 
 ## Deployment gap
 
-`render.yaml` declares **no** `IMAP_*` or `EMAIL_*` variable — grepping it for either
+`render.yaml` declares **no** `IMAP_*` or `EMAIL_*` variable. Grepping it for either
 returns nothing. The live dev `.env` points `IMAP_HOST` at `imap.gmail.com` with folder
 `ocr-test`, using a personal Gmail address as the shared mailbox. Before this goes to
-production: add the `IMAP_*` / `EMAIL_INGEST_ADDRESS` vars to `render.yaml`, and provision
-a real mailbox at the address customers are actually told to forward to
+production, add the `IMAP_*` / `EMAIL_INGEST_ADDRESS` vars to `render.yaml`, and provision
+a real mailbox at the address customers are told to forward to
 (`AIAGENT+<tag>@carmensoftware.com` per `../CARMEN_INTEGRATION.md §2.5`, not the dev Gmail
 address).
 
 ## Scheduling
 
 **All four jobs are scheduled.** `20260817000000_email_ingest_cron.sql` schedules
-`email-ingest` every 10 minutes and `email-confirm` every minute;
+`email-ingest` every 10 minutes and `email-confirm` every minute.
 `20260828000000_email_token_health_cron.sql` schedules `email-token-health` daily at 02:15
-UTC (09:15 ICT — before the working day, after the overnight commission mail; it re-proves
-every BU with email on or a live PMS key, since the credential is the BU's one);
+UTC (09:15 ICT, before the working day and after the overnight commission mail). It re-proves
+every BU with email on or a live PMS key, because the credential is the BU's one.
 `20261030000100_email_mailbox_purge_cron.sql` schedules `email-mailbox-purge` daily at 04:00
-UTC, which calls `POST /api/v1/carmen/email-ingest/purge` (job token; `?dry_run=true` counts
-and moves nothing — run that by hand first in a new environment). The SQL below
-is what the migrations run — reproduced because it is also what you re-issue by hand when the
-launcher cache goes stale (see below), and it is documented as a docstring on
+UTC, which calls `POST /api/v1/carmen/email-ingest/purge` (job token). `?dry_run=true` counts
+and moves nothing, so run that by hand first in a new environment. The SQL below
+is what the migrations run. It is reproduced because you re-issue it by hand when the
+launcher cache goes stale (see below), and because it is documented as a docstring on
 `check_token_health()` (`routers/email_automation/settings_api.py`):
 
 ```sql
@@ -78,36 +78,36 @@ $$);
 **Schedule the ingest poll at 10 minutes, not 5.** Attachments within a message are
 processed serially, so a full `IMAP_BATCH_SIZE` batch costs roughly
 `batch × (one vision call + two Carmen posts)` ≈ 3–5 minutes. Some banks send commission
-daily, which across ~100 BUs is ~300 messages a day arriving mostly in one overnight
-window — comfortably inside a 10-minute poll's ~1,440/day capacity (144 polls × `IMAP_BATCH_SIZE` 10), without polls routinely
-overlapping on a small instance.
+daily. Across ~100 BUs that is ~300 messages a day, arriving mostly in one overnight
+window. A 10-minute poll has a capacity of ~1,440 messages a day (144 polls × `IMAP_BATCH_SIZE` 10), so it
+absorbs that load without polls routinely overlapping on a small instance.
 
-**Use `value #>> '{}'`, never `trim(both '"' from value)`.** This exact substitution
-silently disabled every HTTP-callback cron job for months — see
+**Use `value #>> '{}'`, never `trim(both '"' from value)`.** This substitution
+silently disabled every HTTP-callback cron job for months. See
 `supabase/migrations/20260715010000_fix_cron_sql_bugs.sql`. Copy the SQL above verbatim
-rather than retyping it.
+and do not retype it.
 
 **If `job_run_details` stays empty after scheduling**, pg_cron's launcher may not have
-reloaded after `supabase db push` applied the schedule (a recurring trap on this project —
-see the `pgcron_stale_launcher_cache` memory note). Fix by re-issuing one `cron.schedule`
+reloaded after `supabase db push` applied the schedule. This is a recurring trap on this project
+(see the `pgcron_stale_launcher_cache` memory note). Re-issue one `cron.schedule`
 call directly from the Supabase SQL Editor.
 
 ## Switching a mailbox to the `$OcrDone` queue (one-off, 2026-09-25)
 
 The poll reads "mail without `$OcrDone`", not `UNSEEN`. On a mailbox that predates that,
-nothing carries the flag yet, so **before the first poll of the new code** run:
+nothing carries the flag yet. **Before the first poll of the new code**, run:
 
 ```bash
 python scripts/ops/imap_mark_done_backfill.py            # dry run: counts only
 python scripts/ops/imap_mark_done_backfill.py --apply
 ```
 
-It flags every mail older than the hold window done — no poll can reach those, and without
+It flags every mail older than the hold window as done. No poll can reach those, and without
 the flag they all count as `beyond_window` and raise the alert. Mail **inside** the window is
-left pending on purpose: the first polls re-read it newest first, anything already decided
+left pending on purpose. The first polls re-read it newest first, anything already decided
 dedupes on `email_documents` for free, and anything the old `UNSEEN` queue lost because a
 person had opened it is found and processed. `--seen-as-done` also flags in-window `\Seen`
-mail (old behaviour, no re-reading, no recovery). It reads `backend/.env`, so point that at
+mail (old behaviour, no re-reading, no recovery). The script reads `backend/.env`, so point that at
 the mailbox you mean. Dev, 2026-09-25 dry run: 209 old → done, 86 in-window left pending.
 
 ## Observability today
@@ -120,31 +120,31 @@ the mailbox you mean. Dev, 2026-09-25 dry run: 209 old → done, 86 in-window le
 | `GET /api/v1/carmen/settings` | Per-BU `status.documents_total` / `status.last_received_at` (an aggregate `COUNT`/`MAX` over `email_documents`) |
 | `cron.job_run_details` (`email-documents-purge`) | Daily 03:50 UTC retention: `skipped` deleted at 90 d, other terminal rows scrubbed at 90 d and deleted at 2 y, `pending_review` untouched, `job_runs` at 90 d — see [04-data-model.md](04-data-model.md#email_documents) |
 
-**`#/admin/email` reads `email_documents`** — list, filter by `status` / `reason_code` /
+**`#/admin/email` reads `email_documents`.** It offers a list, filters by `status` / `reason_code` /
 tenant / date, per-row detail (error, Message-ID, bank, task), and the two manual buttons
 (Poll documents, Check confirmations). The `held` and `beyond-window` counts appear in the
-poll toast; neither leaves a row in the table, so the toast is where a growing backlog is
-visible at all.
+poll toast. Neither leaves a row in the table, so the toast is the only place a growing backlog is
+visible.
 
 ## Running with review on
 
 `auto_post` defaults to `false`, so a new BU's documents stop at `pending_review` instead of
-posting. **A BU with it on still parks anything flagged** (decision #24) — so a queue on a
-BU you believe is fully automated is the feature working, not a fault. Three operational
+posting. **A BU with `auto_post` on still parks anything flagged** (decision #24). A queue on a
+BU you believe is fully automated is the feature working, not a fault. It has three operational
 consequences:
 
 - **`rows_affected` on `#/admin/jobs` counts posted documents, so it reads `0` for a BU in
   review** even on a poll that worked perfectly. The poll summary carries `pending_review`
-  separately; that is the number that moves. Do not read a run of zeroes as a broken poll
-  without checking whether the BUs involved have review on.
-- **The backlog cap is 50 pending per BU.** Past it, mail is handed back unread — no ledger
-  row, nothing charged, and it replays on the poll after someone clears the queue. It is
+  separately, and that is the number that moves. Before you read a run of zeroes as a broken poll,
+  check whether the BUs involved have review on.
+- **The backlog cap is 50 pending per BU.** Past it, mail is handed back unread. No ledger
+  row is written, nothing is charged, and the mail replays on the poll after someone clears the queue. The cap is
   bounded by `IMAP_HOLD_DAYS`, so a BU that ignores its queue for longer than the hold
   window loses the offer, and `email_ingest_beyond_window` is the alert that says so.
 - **Nobody tells the customer their queue is waiting.** There is no outbound mail in this
-  codebase (see [Not built](02-architecture.md#not-built)) and the in-app bell is only seen
-  by someone already looking at the app. Today the queue depth is visible to us in
-  `#/admin/email` (filter `status = pending_review`) and to them only when they open the
+  codebase (see [Not built](02-architecture.md#not-built)), and only someone already in the app sees the
+  in-app bell. We can see the queue depth in
+  `#/admin/email` (filter `status = pending_review`). The customer sees it only when they open the
   page.
 
 ```sql
@@ -156,7 +156,7 @@ group by tenant_id
 order by oldest;
 ```
 
-Straight to SQL only when you need something the page does not group by:
+Use SQL directly only when you need something the page does not group by:
 
 ```sql
 select message_id, attachment, status, reason_code, error_message, created_at
@@ -204,10 +204,10 @@ python scripts/qa/email_multibu_loadtest.py --mode overlap
 python scripts/qa/email_multibu_loadtest.py --mode cleanup     # only if a run died mid-way
 ```
 
-`--dry-check` swaps both LLM calls for canned answers, so the harness itself can be proven
-before any money is spent. Mail goes to a `LoadTest` folder the script creates — never
-`AR Agent`, which the deployed cron is polling. Scratch tenants and their rows are deleted
-in a `finally`, after the numbers have been printed. The script refuses to start if
+`--dry-check` swaps both LLM calls for canned answers, so you can prove the harness
+before spending any money. Mail goes to a `LoadTest` folder that the script creates, never to
+`AR Agent`, which the deployed cron is polling. The script deletes scratch tenants and their rows
+in a `finally`, after it prints the numbers. The script refuses to start if
 `DATABASE_URL` points at production.
 
 Run the whole feature's test surface:
@@ -217,48 +217,48 @@ cd backend && venv\Scripts\activate
 pytest tests/unit/test_email_ingest_routing.py tests/unit/test_email_ingest_pipeline.py tests/unit/test_email_settings_service.py tests/integration/test_email_automation_router.py -q
 ```
 
-If the process hangs silently at startup rather than failing, that's usually a stuck
-Windows `Winmgmt` service on this machine, not a test problem — restart the service rather
-than debugging the test suite.
+If the process hangs silently at startup instead of failing, the cause is usually a stuck
+Windows `Winmgmt` service on this machine, not a test problem. Restart the service instead of
+debugging the test suite.
 
 **`scripts/qa/email_ingest_e2e.py`** runs 17 free-path and 3 paid-path cases against the real
-dev mailbox and database. It delivers test messages with IMAP `APPEND` rather than SMTP
-(there is no SMTP send path in this codebase) specifically so it can write a `Delivered-To`
-header the way a real inbound hop would. It asserts the free-path run leaves
-`llm_usage_logs`, `ocr_tasks` and `credit_ledger` completely untouched, and mutates
-`email_ingest_settings` via raw SQL before restoring it in a `finally` block. Running
+dev mailbox and database. It delivers test messages with IMAP `APPEND` and not SMTP
+(there is no SMTP send path in this codebase), so it can write a `Delivered-To`
+header the way a real inbound hop would. It asserts that the free-path run leaves
+`llm_usage_logs`, `ocr_tasks` and `credit_ledger` completely untouched. It changes
+`email_ingest_settings` via raw SQL and restores it in a `finally` block. Running
 ad-hoc scripts like this one against the dev database while `uvicorn` is also running can
-hit Supabase's 15-connection session-pool cap (`EMAXCONNSESSION`) — connect on port `6543`
-with `statement_cache_size=0` rather than raising the app's own pool size.
+hit Supabase's 15-connection session-pool cap (`EMAXCONNSESSION`). Connect on port `6543`
+with `statement_cache_size=0` and do not raise the app's own pool size.
 
 ## Known gaps / roadmap
 
-Everything below is a real, currently-absent piece — flagged here so it isn't rediscovered
-by surprise.
+Everything below is a real, currently absent piece. It is listed here so nobody rediscovers
+it by surprise.
 
 - **No webhooks to Carmen.** `../CARMEN_INTEGRATION.md §3` (`document.posted`,
-  `document.failed`) is a proposal; nothing in this repo sends a signed outbound POST.
-- **No retry of a failed document.** Single pass, one attempt, a human has to re-forward.
+  `document.failed`) is a proposal, and nothing in this repo sends a signed outbound POST.
+- **No retry of a failed document.** There is a single pass and one attempt, and a human has to re-forward.
 - **Nothing notifies a BU that documents are waiting for them.** See *Running with review
-  on* above — the reason the 50-document cap exists is that a queue nobody reads would
+  on* above. The 50-document cap exists because a queue nobody reads would
   otherwise keep charging for documents nobody has looked at.
 - **Sender authentication is measured, not enforced.** `email_documents.auth_verdict`
   records our MX's dmarc/dkim/spf verdict (since 2026-09-23). After ~2 weeks, run
-  `backend/db/queries.sql` item 26: if real auto-forwards pass DMARC, the next step is
+  `backend/db/queries.sql` item 26. If real auto-forwards pass DMARC, the next step is
   refusing `dmarc!=pass` for BUs that set `owner_emails`. Until then `sender_allowed`
   reads spoofable headers only.
 - **The admin-JWT auth path is unreachable from any UI.** `_caller()` accepts
-  `Bearer <admin JWT>` specifically so operators can fix a customer's settings without a
-  Carmen token, but `EmailSettings.tsx` only ever sends the raw Carmen token — there's no
-  screen that exercises the admin branch.
-- **No i18n on `#/CreditCardOCR/email-settings`.** English-only by design: CLAUDE.md makes English the
+  `Bearer <admin JWT>` so operators can fix a customer's settings without a
+  Carmen token, but `EmailSettings.tsx` only ever sends the raw Carmen token. No
+  screen exercises the admin branch.
+- **No i18n on `#/CreditCardOCR/email-settings`.** The page is English-only by design. CLAUDE.md makes English the
   default for a new surface, and the user kept it that way when the page became the
   customer's screen (decision-log #34).
 - **No in-app link to `#/CreditCardOCR/email-settings` except the fix buttons.** Carmen's menu is the front
   door. Until Carmen ships it, send a BU that needs setup the URL
   `#/CreditCardOCR/email-settings?token=…&bu=…&uri=…`, or set it for them via the admin-JWT path.
-- **Attachments within a message are processed serially**, not in parallel — this is what
-  sets the ≥10-minute poll floor above. Parallelizing per-message is the documented next
+- **Attachments within a message are processed serially**, not in parallel. This sets
+  the ≥10-minute poll floor above. Parallelizing per message is the documented next
   step if daily-commission-bank backlogs start showing up in `job_runs`.
-- **No outbound SMTP anywhere in this codebase** — see
-  [02-architecture.md — Not built](02-architecture.md#not-built).
+- **No outbound SMTP anywhere in this codebase.** See
+  [02-architecture.md, Not built](02-architecture.md#not-built).

@@ -21,7 +21,7 @@ describe('useUserConsent', () => {
     )
 
     const { result } = renderHook(() => useUserConsent(user))
-    expect(result.current.showConsent).toBe(false) // <- the bug: used to be true
+    expect(result.current.showConsent).toBe(false) // no flash while the server check is in flight
 
     resolve(true)
     await waitFor(() => expect(result.current.showConsent).toBe(false))

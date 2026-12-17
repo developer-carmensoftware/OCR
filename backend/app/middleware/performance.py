@@ -24,23 +24,16 @@ _REF_PATTERN = re.compile(
     r"/(?:task|credit-card|correction|feedback|ap-invoice|tasks|credit-cards)/([a-zA-Z0-9_\-]+)"
 )
 
-# ── Performance log buffer ────────────────────────────────────────────────────
-# Requests append here; a background task (main.py) flushes every 10 seconds.
+# Requests append here; a background task (lifecycle.py) flushes every 10 seconds.
 #
-# The saving is O(n) → O(1) *transactions*, not statements. Measured 2026-08-19
-# (docs/SQL_PERFORMANCE_AUDIT.md §3.2): 84,355 INSERT statements for 84,376 rows —
-# db.add_all() still emits one statement per row, so a 500-row flush is 500 round trips
-# inside a single commit. That costs the database almost nothing (8.2% of a 68-day total
-# that is itself only 18.5 minutes, i.e. ~1.3 s/day), which is why it has not been changed.
-#
-# What is NOT ruled out is the Python side: building and compiling 500 statements is CPU
-# that blocks the event loop, and this app runs on 0.1 vCPU (render.yaml plan: free). If
-# the endpoint-latency investigation in that report's §3.1e goes looking, collapsing this
-# into one multi-row INSERT is the first thing to try — and to measure before and after.
+# The saving is one transaction, not fewer statements: db.add_all() still emits one INSERT
+# per row (docs/SQL_PERFORMANCE_AUDIT.md section 3.2), which costs the database almost
+# nothing. The Python side (compiling 500 statements, blocking the event loop) is not
+# ruled out; a multi-row INSERT is the first thing to measure if latency work looks here
+# (same report, section 3.1e).
 _PERF_BUFFER: list[dict] = []
 _FLUSH_SIZE = 500  # also flush immediately when buffer reaches this size
-# Hard cap — if flushes keep failing (e.g. DB down), drop the oldest rows
-# rather than letting the buffer grow until the worker OOMs.
+# Hard cap: if flushes keep failing, drop the oldest rows rather than OOM the worker.
 _BUFFER_HARD_CAP = 5000
 
 
@@ -101,10 +94,9 @@ class PerformanceMiddleware(BaseHTTPMiddleware):
         try:
             response = await call_next(request)
         except Exception:
-            # An unhandled exception is answered by `unhandled_exception_handler`, which
-            # Starlette mounts on ServerErrorMiddleware — outside this middleware. So the 500
-            # never comes back through here; record it on the way out or #/admin/errors never
-            # counts it (2026-10-21: four 500s from a missing column, zero rows here).
+            # `unhandled_exception_handler` sits on Starlette's ServerErrorMiddleware, outside
+            # this middleware, so the 500 never comes back through here; record it on the
+            # way out or #/admin/errors never counts it.
             _record(request, tenant_id, carmen_user_id, doc_ref, 500, start)
             raise
         duration_ms = _record(
@@ -142,9 +134,7 @@ def _record(
             "resource_id": final_doc_ref,
         }
     )
-    # If flushes have been failing (DB outage etc.), trim oldest rows so we
-    # never grow past _BUFFER_HARD_CAP. Losing the oldest perf data beats
-    # OOM-ing the worker.
+    # Trim the oldest rows if flushes keep failing.
     overflow = len(_PERF_BUFFER) - _BUFFER_HARD_CAP
     if overflow > 0:
         del _PERF_BUFFER[:overflow]

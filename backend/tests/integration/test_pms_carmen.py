@@ -77,9 +77,6 @@ def _call(method, path, caller=CARMEN, waiting=(), read_tenant=TENANT, forbidden
     return res, started
 
 
-# ── settings ───────────────────────────────────────────────────────────────────────
-
-
 def test_get_reads_this_pms_and_writes_nothing():
     res, m = _call("GET", "/settings", params=REF)
     assert res.status_code == 200 and res.json() == OUT
@@ -153,9 +150,6 @@ def test_a_pms_the_hook_could_not_send_is_a_422(pms):
     m["resolve"].assert_not_awaited()
 
 
-# ── keys ───────────────────────────────────────────────────────────────────────────
-
-
 def test_generate_returns_the_key_once_and_stores_the_credential():
     key = SimpleNamespace(id=uuid4())
     with patch(
@@ -207,9 +201,6 @@ def test_revoke_switches_this_pms_off():
     # …and switches it off for good: its open days close, its auto-post goes off (#56).
     assert m["switch_off"].await_args.args[1:] == (TENANT.id, "comanche")
     assert m["switch_off"].await_args.kwargs == {"actor": CARMEN.actor}
-
-
-# ── #/pms is gone ──────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(

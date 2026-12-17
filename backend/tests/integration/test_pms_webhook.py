@@ -4,7 +4,7 @@ Built to settle, before Carmen sends anything, every way a real sender can diffe
 sample: auth header forms, body variants a .NET client produces, content types, the size
 boundary, and the bodies that must be refused (above all a DocDate that would land on the
 wrong day). The key itself is pinned in tests/unit/test_api_keys.py; `authenticate` is
-patched here. The real-DB run is scripted separately (changelog 2026-10-08).
+patched here. The real-DB run is scripted separately (see the changelog).
 """
 
 import json
@@ -72,9 +72,6 @@ def _inserted(db) -> dict:
     return stmt.compile(dialect=postgresql.dialect()).params
 
 
-# ── Auth ───────────────────────────────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     "header",
     ["Bearer cpk_good", "bearer cpk_good", "BEARER cpk_good", "cpk_good", "Bearer  cpk_good"],
@@ -104,7 +101,7 @@ def test_a_key_for_another_pms_is_403_and_writes_nothing():
     db.scalar.assert_not_awaited()
 
 
-# ── Bodies that must be accepted, and the day they must land on ────────────────────
+# Bodies that must be accepted, and the day they must land on
 
 
 def _camel(d):
@@ -185,8 +182,8 @@ def test_same_day_again_is_200_on_the_same_row():
 
 def test_a_day_held_in_another_casing_is_the_same_day():
     """Decision-log #58: the 06:00 sweep stores the day as Carmen's list spells the PMS
-    (`Hoteltime`), and a hook may spell it `HotelTime`. Suite 3 (2026-11-13) saw that hook
-    store a second day. The insert is skipped when the day exists in any casing, and the
+    (`Hoteltime`), and a hook may spell it `HotelTime`. Without the casing rule that hook
+    stores a second day. The insert is skipped when the day exists in any casing, and the
     repeat path finds that row the same way."""
     first_id = uuid4()
     db = _db(None, first_id, first_id)
@@ -200,7 +197,7 @@ def test_a_day_held_in_another_casing_is_the_same_day():
     assert "lower(pms_events.event_id) = " in touch
 
 
-# ── Processing starts (CA-119) ──────────────────────────────────────────────────────
+# Processing starts (CA-119)
 
 
 def test_a_new_day_starts_processing(kick):
@@ -233,9 +230,6 @@ def test_refused_hooks_start_nothing(kick):
     kick.assert_not_called()
 
 
-# ── Size ───────────────────────────────────────────────────────────────────────────
-
-
 def _padded(total: int) -> str:
     base = json.dumps({**EVENT, "Padding": ""})
     return json.dumps({**EVENT, "Padding": "x" * (total - len(base))})
@@ -253,7 +247,7 @@ def test_one_byte_over_16kb_is_413():
     assert res.status_code == 413
 
 
-# ── Bodies that must be refused, and that the refusal names the field ──────────────
+# Bodies that must be refused, and that the refusal names the field
 
 
 @pytest.mark.parametrize(

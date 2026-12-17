@@ -2,9 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 /**
- * The tenant filter used to be a plain <select> capped at the endpoint's default 200,
- * so BU #201 was simply not in the list and finding one meant scrolling. It is now a
- * native <datalist> type-ahead over 500.
+ * The tenant filter is a native <datalist> type-ahead over the endpoint's maximum of 500,
+ * so no BU falls off the list.
  */
 
 vi.mock('@/i18n/LanguageContext', () => ({
@@ -35,7 +34,7 @@ describe('TenantSelector', () => {
   it('asks for more than the endpoint default so no BU is invisible', async () => {
     render(<TenantSelector value="" onChange={() => {}} />)
     await waitFor(() => expect(fetchTenants).toHaveBeenCalled())
-    // 200 was the default; the 201st tenant could never be selected.
+    // The endpoint's default of 200 would drop the 201st tenant.
     expect(fetchTenants.mock.calls[0][0].limit).toBe(500)
   })
 

@@ -232,10 +232,9 @@ const COLUMN_FOR_KEY: Record<string, keyof Detail> = {
 /**
  * Put an amount edited on the JV back into the detail lines it came from.
  *
- * The review screen has no separate line-items table any more — the JV is the one place
- * figures are read and changed. But `details` is not display: `build_input_tax_payload`
- * files the VAT record from it, line by line, so an edit that only moved the JV would
- * post a tax record that disagrees with the journal.
+ * The JV is the one place figures are read and changed, but `details` is not display:
+ * `build_input_tax_payload` files the VAT record from it, line by line, so an edit that only
+ * moved the JV would post a tax record that disagrees with the journal.
  *
  * A credit leg maps to exactly one line, so it is written straight through. A consolidated
  * debit leg is a sum over several, and splitting one total back has no single right
@@ -278,9 +277,9 @@ export function applyJvAmount<T extends Detail>(details: T[], row: JvRow, next: 
 }
 
 /** The saved description with its three tags filled — and nothing added: the date is
- *  there only where the BU put `{Settlement_Date}` (no auto ` - docDate` since
- *  2026-09-30). Twin of `render_description` in credit_card/jv.py; the JV, the
- *  input-tax record and every preview of them go through this one function. */
+ *  there only where the BU put `{Settlement_Date}`. Twin of `render_description` in
+ *  credit_card/jv.py; the JV, the input-tax record and every preview of them go through
+ *  this one function. */
 export function renderDescription(
   base: string,
   docDate: string | undefined,
@@ -329,7 +328,7 @@ export function joinDescription(text: string, tags: string[]): string {
 /**
  * JV rows + accounting config → the exact Carmen `gljv` body the wizard posts.
  *
- * Server-side twin: `build_gljv_payload()` in backend/app/services/cc_jv.py, which
+ * Server-side twin: `build_gljv_payload()` in backend/app/services/credit_card/jv.py, which
  * email automation uses because it has no browser. The two are pinned together by
  * `contracts/cc-jv.contract.json` — read `ccJv.contract.test.ts` before changing
  * any field here, and change the Python side in the same commit.

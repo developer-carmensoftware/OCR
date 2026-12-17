@@ -72,9 +72,6 @@ def ensure_decidable(order: CreditOrder) -> None:
         raise ConflictError(f"Order is '{order.status}', expected in_progress or on_hold")
 
 
-# ── Slip review queue ─────────────────────────────────────────────────────────
-
-
 async def list_orders(
     db: AsyncSession,
     *,
@@ -317,9 +314,6 @@ async def list_order_documents(db: AsyncSession, order_id: str) -> list[BillingD
         .scalars()
         .all()
     )
-
-
-# ── KPI Summary ──────────────────────────────────────────────────────────────
 
 
 async def get_kpi(db: AsyncSession, *, is_global: bool, tenant_scope: str) -> KpiSummaryResponse:

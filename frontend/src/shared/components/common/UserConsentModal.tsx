@@ -144,7 +144,6 @@ export default function UserConsentModal({ show, onConfirm }: Props) {
             exit={isMobile ? { opacity: 0, y: '4%' } : { opacity: 0, scale: 0.97, y: 8 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
           >
-            {/* Header */}
             <div className="uc-header">
               <div className="uc-icon" aria-hidden="true">
                 <FileText size={20} strokeWidth={1.75} />
@@ -172,7 +171,6 @@ export default function UserConsentModal({ show, onConfirm }: Props) {
               </section>
             </div>
 
-            {/* Body */}
             <div className="uc-body">
               <p className="uc-intro">{c.intro}</p>
 
@@ -220,7 +218,6 @@ export default function UserConsentModal({ show, onConfirm }: Props) {
               </div>
             </div>
 
-            {/* Footer */}
             <div className="uc-footer">
               <div className="uc-check-area">
                 <label className="uc-check-row">

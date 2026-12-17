@@ -78,10 +78,9 @@ class _Encrypted(TypeDecorator):
     cache_ok = True
 
     def compare_values(self, x: Any, y: Any) -> bool:
-        # What the ORM asks to decide whether an assignment changed anything. None is
-        # ambiguous here — a token this key cannot open reads as None too — so two Nones are
-        # never "equal" and assigning None always writes NULL. Otherwise `_finish` clearing
-        # such a row looked like no change and left the ciphertext behind (E2E, 2026-10-29).
+        # None is ambiguous (a token this key cannot open reads as None too), so two Nones
+        # are never "equal": clearing such a row must still write NULL, or `_finish` would
+        # leave the ciphertext behind.
         return x is not None and x == y
 
 
@@ -100,9 +99,8 @@ class EncryptedJSON(_Encrypted):
         self.clear = clear
 
     def load_dialect_impl(self, dialect):
-        # `none_as_null`: a cleared payload is SQL NULL. The plain JSON type stored Python
-        # None as the JSON value `null`, so `_finish` "cleared" 77 dev rows to something
-        # `IS NOT NULL` still matched (found 2026-10-29).
+        # `none_as_null`: the plain JSON type stores None as the JSON value `null`, which
+        # `IS NOT NULL` still matches, so a cleared payload would not read as cleared.
         impl = JSONB if dialect.name == "postgresql" else JSON
         return dialect.type_descriptor(impl(none_as_null=True))
 

@@ -118,20 +118,16 @@ export default function CreditOrdersPage() {
   const toggleAll = (ids: string[]) =>
     setChecked(prev => (ids.every(id => prev.includes(id)) ? [] : ids))
 
-  // Shared cleanup after any bulk/inline table action: drop the acted-on ids from
-  // the selection, refresh the list (re-pointing the open drawer only if it was one
-  // of the acted-on orders — it'll have left the stage, so the drawer auto-closes),
-  // and refresh the KPI counts.
+  // Shared cleanup after a table action. An acted-on order has left its stage, so the
+  // drawer closes if it was open on one of them.
   const afterBulkAction = (ids: string[]) => {
     setChecked(prev => prev.filter(id => !ids.includes(id)))
     loadList(workflowTab, selected && ids.includes(selected.id) ? [selected.id] : [])
     refreshKpi()
   }
 
-  // The one place that posts orders to Carmen AR — used by the inline row Post
-  // button, the batch bar, and the drawer's "Post to AR" button alike, so there is
-  // exactly one network call + refresh + toast implementation for posting, whether
-  // it's 1 order or many.
+  // The one place that posts orders to Carmen AR: the row button, the batch bar and the
+  // drawer all call it.
   const postOrders = async (ids: string[]) => {
     if (ids.length === 0) return
     setBusy(true)
@@ -153,11 +149,8 @@ export default function CreditOrdersPage() {
     }
   }
 
-  // The one place that approves orders — used by the inline row Approve button and
-  // the batch bar on the To Review / On Hold tabs. Deliberately no confirmation
-  // step: the admin checks the amount/date against their own bank statement before
-  // checking a row, so the table itself is the "are you sure" (unlike the two-tap
-  // Approve inside the deep-review drawer, which is the only-click-you-get path).
+  // The one place that approves orders (row button and batch bar). No confirmation step:
+  // the admin checks the amount/date against their bank statement before ticking a row.
   // No batch-approve endpoint exists, so this fires one request per order.
   const approveOrders = async (ids: string[]) => {
     if (ids.length === 0) return
@@ -188,10 +181,8 @@ export default function CreditOrdersPage() {
     }
   }
 
-  // The one place that parks orders on_hold — a manual, on-demand version of the
-  // hourly expiry sweep, for To Review rows the admin wants to set aside today
-  // rather than wait 14 days for the cron. Uses the real batch endpoint (one
-  // request either way), unlike approveOrders which has no batch endpoint yet.
+  // The one place that parks orders on_hold: a manual version of the hourly expiry sweep
+  // (14 days), through the real batch endpoint.
   const holdOrders = async (ids: string[]) => {
     if (ids.length === 0) return
     setBusy(true)
@@ -239,7 +230,6 @@ export default function CreditOrdersPage() {
     <div className="orev-page">
       <OrderKpiCards kpi={kpi} />
 
-      {/* Main tab bar — the orders table + customer mapping */}
       <div className="orev-main-tabs">
         <button
           type="button"
@@ -267,7 +257,6 @@ export default function CreditOrdersPage() {
         </button>
       </div>
 
-      {/* Tab content */}
       {mainTab === 'mapping' ? (
         <ArCustomerProfiles
           onMapped={() => {

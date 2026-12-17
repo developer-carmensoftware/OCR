@@ -61,7 +61,6 @@ export default function ProformaDocument({
       </div>
 
       <article className="proforma-doc" aria-label={`${title} ${doc.number}`}>
-        {/* Header — logo + seller identity */}
         <header className="pf-head">
           <img src={logo} alt="Carmen" className="pf-logo" />
           <div className="pf-seller">
@@ -80,7 +79,6 @@ export default function ProformaDocument({
 
         <div className="pf-banner">{title.toUpperCase()}</div>
 
-        {/* Buyer + document meta */}
         <section className="pf-meta-grid">
           <div className="pf-card">
             <div className="pf-card-title">{isProforma ? 'PROFORMA TO' : 'BILL TO'}</div>
@@ -118,7 +116,6 @@ export default function ProformaDocument({
           </div>
         </section>
 
-        {/* Line items */}
         <table className="pf-table">
           <thead>
             <tr>
@@ -140,7 +137,6 @@ export default function ProformaDocument({
           </tbody>
         </table>
 
-        {/* Payment instructions + totals */}
         <section className="pf-summary">
           {isProforma && pi && (pi.bank_account_no || pi.cheque_payee) && (
             <div className="pf-pay-info">

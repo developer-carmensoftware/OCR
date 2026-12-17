@@ -74,7 +74,6 @@ export default function PDFPageSelector({ thumbnails, onConfirm, onCancel, remai
         className="pdf-selector-dialog"
         onClick={e => e.stopPropagation()}
       >
-        {/* Header */}
         <div style={{ padding: '1rem 1.25rem 0.875rem', borderBottom: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
             <FileText size={16} color="var(--primary)" />
@@ -143,7 +142,6 @@ export default function PDFPageSelector({ thumbnails, onConfirm, onCancel, remai
           )}
         </div>
 
-        {/* Thumbnail grid */}
         <section
           aria-label="PDF pages"
           style={{
@@ -184,7 +182,6 @@ export default function PDFPageSelector({ thumbnails, onConfirm, onCancel, remai
                   boxShadow: isHovered ? 'var(--shadow-md)' : 'var(--shadow-sm)',
                 }}
               >
-                {/* Image container */}
                 <div
                   style={{
                     position: 'relative',
@@ -208,7 +205,6 @@ export default function PDFPageSelector({ thumbnails, onConfirm, onCancel, remai
                     draggable={false}
                   />
 
-                  {/* Overflow tint */}
                   {isOverflow && (
                     <div
                       aria-hidden="true"
@@ -237,7 +233,6 @@ export default function PDFPageSelector({ thumbnails, onConfirm, onCancel, remai
                     </div>
                   )}
 
-                  {/* Checkbox badge */}
                   <div
                     aria-hidden="true"
                     className="pdf-selector-checkbox"
@@ -257,7 +252,6 @@ export default function PDFPageSelector({ thumbnails, onConfirm, onCancel, remai
                   </div>
                 </div>
 
-                {/* Page label */}
                 <div
                   style={{
                     width: '100%',
@@ -280,7 +274,6 @@ export default function PDFPageSelector({ thumbnails, onConfirm, onCancel, remai
           })}
         </section>
 
-        {/* Footer */}
         <div className="pdf-selector-footer">
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
             Cancel

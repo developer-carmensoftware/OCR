@@ -1,5 +1,5 @@
 """
-Unit tests for app/routers/ocr.py (Credit Card OCR Router).
+Unit tests for app/routers/credit_card/ocr.py (Credit Card OCR Router).
 """
 
 import uuid
@@ -45,9 +45,6 @@ def mock_session():
     ctx.__aenter__.return_value = db
     ctx.__aexit__.return_value = None
     return ctx, db
-
-
-# ── POST /extract ─────────────────────────────────────────────────────────────
 
 
 class TestExtractCard:
@@ -224,7 +221,7 @@ class TestExtractCard:
         assert dummy_task.status == TaskStatus.FAILED
         assert dummy_task.error_message == "LLM Failure"
 
-    # ── Billing: one credit per file, not one per request ─────────────────────
+    # Billing: one credit per file, not one per request
 
     @patch("app.routers.credit_card.ocr.refund_document", new_callable=AsyncMock)
     @patch("app.routers.credit_card.ocr.consume_document", new_callable=AsyncMock)
@@ -410,7 +407,7 @@ class TestExtractCard:
         """Core regression: when no bank_code query param is sent, finalize_extraction
         must detect it from bank_company_name and persist a non-NULL bank_code row —
         it selects the normalizer and it is what the wizard and Carmen bookkeeping read.
-        It is no longer part of the duplicate key (see the assertion below)."""
+        It is not part of the duplicate key (see the assertion below)."""
         ctx_mock, db_mock = mock_session
         mock_get_hints.return_value = {}
 
@@ -534,9 +531,6 @@ class TestExtractCard:
         assert "bank_code" not in mock_has_submitted.call_args[1]
 
 
-# ── GET /tasks ────────────────────────────────────────────────────────────────
-
-
 class TestListTasks:
     @patch("app.routers.credit_card.ocr.ocr_service.get_all_tasks", new_callable=AsyncMock)
     def test_list_tasks_200(self, mock_get_all):
@@ -559,9 +553,6 @@ class TestListTasks:
         data = resp.json()
         assert data["total"] == 1
         assert data["tasks"][0]["original_filename"] == "receipt.jpg"
-
-
-# ── GET /tasks/{task_id} ───────────────────────────────────────────────────────
 
 
 class TestGetTask:

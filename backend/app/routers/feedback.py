@@ -41,8 +41,7 @@ async def log_correction(
     row_id = result.scalar_one()
     await db.commit()
 
-    # Hints are cached per (tenant, bank) for 10min — drop the entry so
-    # the next /extract reflects this new correction.
+    # Hints are cached per (tenant, bank) for 10 minutes; drop the entry for the next /extract.
     invalidate_hints_cache(session.tenant_id)
 
     record = await db.get(CorrectionFeedback, row_id)

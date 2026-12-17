@@ -1,7 +1,7 @@
 """Decision-log #43, #51, #54 — deriving Carmen's PMS posting config (services/pms/carmen_config.py).
 
-`INTERFACES` is what dev Carmen's `interfaceThirdParties` answered on 2026-11-03. `PREVIEW`
-is the shape of Carmen's engine previewing a real Comanche day (2026-11-10): a DataTable named
+`INTERFACES` is what dev Carmen's `interfaceThirdParties` answered. `PREVIEW`
+is the shape of Carmen's engine previewing a real Comanche day: a DataTable named
 `Mapping`, one row per line of the day. Nothing here computes a side or a total: those are
 Carmen's engine's.
 """
@@ -119,7 +119,7 @@ def test_the_days_rows_are_the_engines_preview_in_its_order():
 
 
 def test_a_blank_or_null_key_value_reads_as_blank_on_both_sides():
-    """HotelTime's `Department` and Cloudbeds' `Channel` come back blank or null (dev, 2026-11-10).
+    """HotelTime's `Department` and Cloudbeds' `Channel` come back blank or null (dev).
 
     Either reads `""`, as `table_of` reads Carmen's table, so a key the engine previews is
     the same key the table maps.
@@ -222,7 +222,7 @@ def test_new_keys_are_the_rows_carmens_table_has_no_account_for():
 
 
 def test_the_previews_unmapped_rows_are_the_new_keys():
-    """Its null accounts and our table read agree: checked on five dev days (2026-11-10)."""
+    """Its null accounts and our table read agree: checked on five dev days."""
     unmapped = [
         cfg.key_id([str(r.get(c) or "") for c in COLUMNS])
         for r in PREVIEW["Rows"]

@@ -2,7 +2,7 @@
 Unit tests for the post-LLM row cleaner in llm_service.
 
 Regression: this bank-blind filter runs BEFORE the bank-aware normalizer and
-used to drop every fee-invoice line row (pay_amt is null by design there),
+must not drop every fee-invoice line row (pay_amt is null by design there),
 leaving details=[] — a blank Details table in the wizard.
 """
 
@@ -65,7 +65,7 @@ def test_statement_bank_keeps_all_nonzero_card_rows():
     assert len(kept) == 2
 
 
-# ── The model's own answer, through the real extract path ─────────────────────
+# The model's own answer, through the real extract path
 #
 # Everything above tests the cleaner directly. These drive `extract_from_image` with a
 # monkeypatched vision call, so the whole chain runs for real: parse_vision_json →
@@ -74,8 +74,8 @@ def test_statement_bank_keeps_all_nonzero_card_rows():
 
 _GHL_FEE_INVOICE = {
     # A fee invoice whose only issuer signal is what the model says it matched: no
-    # bank_company_name, no bank_name, a doc title that names nobody. Before tier 0 this
-    # document was undetectable, and its line row — pay_amt null by design — was dropped
+    # bank_company_name, no bank_name, a doc title that names nobody. Without tier 0 this
+    # document is undetectable, and its line row — pay_amt null by design — is dropped
     # by the bank-blind cleaner, leaving the reviewer a blank Details table.
     "bank_code": "GHL",
     "doc_name": "ใบเสร็จรับเงิน/ใบกำกับภาษี",
@@ -105,6 +105,6 @@ async def test_an_issuer_we_do_not_support_is_dropped_not_stored():
     _, extracted = await _extract({**_GHL_FEE_INVOICE, "bank_code": "KASIKORN"})
     assert extracted.bank_code is None
     # And with no issuer signal left, the row cleaner treats it as a statement bank —
-    # the blank pay_amt row goes. That is the old behaviour, still correct for a
+    # the blank pay_amt row goes. That is correct for a
     # document nothing can identify.
     assert extracted.details == []

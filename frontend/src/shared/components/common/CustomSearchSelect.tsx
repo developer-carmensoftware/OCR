@@ -100,8 +100,8 @@ export default function CustomSearchSelect({
       }
     }
 
-    // Follows its field while the page scrolls — off screen with it, too. It used to close on
-    // any scroll, and the app scrolls smoothly: focusing a field that is off screen opens the
+    // Follows its field while the page scrolls, off screen with it too. Not closed on scroll:
+    // the app scrolls smoothly, so focusing a field that is off screen opens the
     // list and *then* scrolls the field into view, so it closed on the first frame (measured:
     // open at 15 ms, gone at 32). Mid-reveal, that field is off screen exactly like one
     // scrolled away, so there is no screen test to close on either. Click-away and Tab close.
@@ -243,22 +243,17 @@ export default function CustomSearchSelect({
               : ''
         }
         className="search-select-input custom-search-select-input"
-        /* State as data attributes, not inline style. It was inline, which meant no
-           stylesheet could reach it: the review screen sets every other field flat until
-           hover or focus and this one kept a permanent box, with no way to match it short
-           of `!important`. The rendered look is unchanged — see components.css. */
+        /* State as data attributes, not inline style, so a stylesheet can reach it
+           (the review screen sets fields flat until hover or focus). See components.css. */
         data-open={isOpen || undefined}
         data-suggested={isAISuggested || undefined}
         data-error={hasError || undefined}
         aria-invalid={hasError || undefined}
-        // Escape closes the list, and stops there. Without this the key reaches whatever
-        // is behind — inside the review modal that closed the whole dialog and threw away
-        // the reviewer's edits, because a dropdown that ignores Escape is indistinguishable
-        // from no dropdown being open.
+        // Escape closes the list and stops there: otherwise it reaches the review modal
+        // behind and discards the reviewer's edits.
         //
-        // Tab moves on with the list closed: it used to stay open behind, one more with every
-        // field tabbed through. ArrowDown opens it, or steps into it — the options sit at the
-        // end of <body>, where Tab would only reach them after everything else on the page.
+        // Tab moves on with the list closed. ArrowDown opens it, or steps into it: the
+        // options sit at the end of <body>, where Tab would reach them last.
         onKeyDown={e => {
           if (e.key === 'Tab') {
             if (isOpen) close()

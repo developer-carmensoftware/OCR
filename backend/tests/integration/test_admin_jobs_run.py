@@ -19,7 +19,7 @@ def _admin(*perms: str, scope: str = "") -> AdminPrincipal:
 
 
 def test_viewer_cannot_run_a_job():
-    """`viewer` holds every *:read permission, including the old gate (tenants:read)."""
+    """`viewer` holds every *:read permission, including tenants:read, which is not the gate."""
     with pytest.raises(HTTPException) as exc:
         require_permission("configs", "write")(admin=_admin("tenants:read"))
     assert exc.value.status_code == 403

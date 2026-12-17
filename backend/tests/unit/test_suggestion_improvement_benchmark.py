@@ -22,8 +22,8 @@ Run with:
 """
 
 
-# -- Realistic mock account list (simulates Carmen chart of accounts) ----------
-# IMPORTANT: noise accounts appear FIRST so that without keyword filtering the
+# Realistic mock account list (simulates Carmen chart of accounts)
+# Noise accounts appear FIRST so that without keyword filtering the
 # correct specific account is buried beyond the top-10 cutoff.
 
 MOCK_ACCOUNTS = [
@@ -77,8 +77,6 @@ EXPENSE_ACCOUNTS = [a for a in MOCK_ACCOUNTS if a["type"] in {"expense", "e", "e
 _MAX_ACC = 10
 
 
-# -- OLD _CATEGORY_KW (before this PR) ----------------------------------------
-
 _OLD_CATEGORY_KW = {
     "service": ["service", "fee", "consultant"],
     "software": ["software", "license", "program"],
@@ -93,16 +91,13 @@ _OLD_CATEGORY_KW = {
 }
 
 
-# -- NEW _CATEGORY_KW (after this PR) -- import from service ------------------
+# _CATEGORY_KW, imported from the service
 
 
 def _get_new_category_kw():
     from app.services.ap_invoice.service import _CATEGORY_KW
 
     return _CATEGORY_KW
-
-
-# -- Account filtering logic (mirrors _filter_expense_accounts) ---------------
 
 
 def _filter_expense_with_kw(accounts, items, category_kw, max_acc=10):
@@ -128,9 +123,7 @@ def _account_in_list(acc_code: str, filtered: list[dict]) -> bool:
     return any(a["code"] == acc_code for a in filtered)
 
 
-# =============================================================================
 # 1. Account Recall Benchmark -- new categories vs old categories
-# =============================================================================
 
 # Test cases: (category_from_OCR, item_description, expected_correct_account_code)
 #
@@ -280,9 +273,7 @@ class TestAccountRecallBenchmark:
         assert new_recall == 100.0
 
 
-# =============================================================================
 # 2. Commission Account Type Benchmark -- income (wrong) vs expense (correct)
-# =============================================================================
 
 
 class TestCommissionAccountTypeBenchmark:
@@ -382,9 +373,7 @@ class TestCommissionAccountTypeBenchmark:
         assert new_recall == 100.0, "New filter must include the correct expense account"
 
 
-# =============================================================================
 # 3. Prompt Quality Benchmark -- accounting context present/absent
-# =============================================================================
 
 
 class TestPromptQualityBenchmark:
@@ -569,9 +558,7 @@ class TestPromptQualityBenchmark:
         assert new_score > old_score
 
 
-# =============================================================================
 # 4. Final Summary Report
-# =============================================================================
 
 
 class TestFinalSummaryReport:

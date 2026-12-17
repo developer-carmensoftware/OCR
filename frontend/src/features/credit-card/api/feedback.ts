@@ -31,7 +31,7 @@ export async function logCorrections(
   corrections: Correction[]
 ): Promise<void> {
   // Only fields the server's `FieldName` enum knows. It validates the batch as a whole, so
-  // one unmapped key (BranchNo, until 2026-09-30) 422'd every correction sent beside it.
+  // one unmapped key would 422 every correction sent beside it.
   const known = corrections.filter(c =>
     Object.prototype.hasOwnProperty.call(FIELD_NAME_MAP, c.fieldName)
   )

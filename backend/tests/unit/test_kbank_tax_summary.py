@@ -77,8 +77,6 @@ def test_a_csv_with_no_merchant_id_column_yields_nothing_not_an_error():
     assert k.parse(b"A,B\n1,2\n") == {}
 
 
-# ── cross_check (ticket 05) ─────────────────────────────────────────────────────
-
 CSV_ROW = k.parse(REAL_CSV)["451005282039001"]
 # Same figures, comma-formatted the way the report itself prints them — proves the
 # comparison tolerates that formatting difference rather than a real disagreement.

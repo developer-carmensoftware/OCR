@@ -66,8 +66,7 @@ async def list_alerts(
         default_sort="created_at",
         searchable=(AnomalyAlert.metric, AnomalyAlert.description, AnomalyAlert.module_id),
     )
-    # `total` comes off the unlimited statement — Overview's KPI card calls this with
-    # limit=1, and counting the returned rows could only ever have answered 0 or 1.
+    # `total` comes off the unlimited statement: Overview's KPI card calls this with limit=1.
     rows, total = await paginate(db, q, lq.limit, lq.offset)
     names = await tenant_name_map(db, [r.tenant_id for r in rows])
     return {
@@ -130,7 +129,6 @@ async def jobs_overview(
     _admin: AdminPrincipal = Depends(require_permission("tenants", "read")),
 ):
     """Catalog of scheduled jobs: schedule, type, run stats for given window (24h/7d/30d), and last execution details."""
-    # 1. Known jobs metadata dictionary (Static catalog + types)
     catalog = {
         "pms-process": {
             "title": "PMS Processing Sweep",
@@ -274,7 +272,7 @@ async def jobs_overview(
         },
     }
 
-    # 2. Query pg_cron if available (with latest scheduler firing details)
+    # pg_cron, if available, for the latest scheduler firing.
     pg_cron_jobs = {}
     try:
         res = await db.execute(
@@ -298,7 +296,6 @@ async def jobs_overview(
     except Exception as exc:  # noqa: BLE001
         logger.info("[admin] pg_cron not available: %s", exc)
 
-    # 3. Aggregated window stats from job_runs
     delta = (
         timedelta(hours=24)
         if window == "24h"
@@ -320,7 +317,7 @@ async def jobs_overview(
     )
     stats_map = {r.job_name: r for r in stats_query.all()}
 
-    # 4. Fetch the absolute last run per job (even if older than the window)
+    # Last run per job, even if older than the window.
     latest_runs_subq = (
         select(
             JobRun.job_name,
@@ -338,7 +335,6 @@ async def jobs_overview(
     )
     latest_run_map = {r.job_name: r for r in latest_runs_query.scalars().all()}
 
-    # 5. Merge all unique job names
     all_job_names = sorted(
         set(catalog.keys()) | set(pg_cron_jobs.keys()) | set(latest_run_map.keys())
     )
@@ -362,13 +358,10 @@ async def jobs_overview(
         stat = stats_map.get(name)
         last_run = latest_run_map.get(name)
 
-        # Compute effective job health status
-        # If the last recorded job_run was failed, but it occurred before the selected window
-        # AND pg_cron scheduler has since been firing successfully (or job is idle),
-        # don't flag the entire job as currently failing.
+        # A failed last run from before the window, with pg_cron since firing fine (or idle),
+        # does not make the job currently failing.
         is_currently_failing = False
         if last_run and last_run.status == JobStatus.FAILED:
-            # Check if this failure happened within the current window
             if stat and stat.failed_runs > 0:
                 is_currently_failing = True
             elif cron_info and cron_info.get("last_fired_status") == "failed":
@@ -383,7 +376,6 @@ async def jobs_overview(
         total_runs += runs_count
         total_failed += failed_count
 
-        # Check if last_run is stale (older than current window)
         is_stale_run = last_run and last_run.started_at < since
 
         jobs.append(
@@ -405,7 +397,7 @@ async def jobs_overview(
                     "success_runs": success_count,
                     "failed_runs": failed_count,
                 },
-                # Backward-compat alias:
+                # Alias read by JobsPage.tsx.
                 "stats_24h": {
                     "total_runs": runs_count,
                     "success_runs": success_count,
@@ -440,7 +432,7 @@ async def jobs_overview(
             "failing_jobs": sum(1 for j in jobs if j["is_failing"]),
             "total_runs": total_runs,
             "failed_runs": total_failed,
-            # Backward-compat aliases:
+            # Aliases read by JobsPage.tsx.
             "total_runs_24h": total_runs,
             "failed_runs_24h": total_failed,
         },
@@ -456,9 +448,8 @@ async def trigger_job_run(
 ):
     """Manually trigger a background job execution.
 
-    These jobs spend credits, post JVs to Carmen and scrub data across every BU, so the
-    gate is the same as the other job triggers (`configs:write`, global admin) — not the
-    `tenants:read` that `viewer` holds.
+    These jobs spend credits, post JVs and scrub data across every BU, so the gate is
+    `configs:write`, global admin, not the `tenants:read` that `viewer` holds.
     """
     if not admin.is_global:
         raise HTTPException(status_code=403, detail="A global admin is required for this job")

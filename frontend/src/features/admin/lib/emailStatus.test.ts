@@ -79,8 +79,7 @@ describe('relativeAge', () => {
   })
 
   it('returns null for a job that has never run, so the tile can say so in its own words', () => {
-    // REGRESSION GUARD: this used to render a 19-character timestamp at 1.6rem/800 in
-    // a 200px tile, which ran straight out past the card border.
+    // REGRESSION GUARD: a 19-character timestamp at 1.6rem/800 overflows the 200px tile.
     expect(relativeAge(null)).toBeNull()
     expect(relativeAge(undefined)).toBeNull()
   })

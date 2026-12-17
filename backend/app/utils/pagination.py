@@ -1,8 +1,7 @@
 """Offset pagination for list endpoints.
 
 One helper and one envelope (`app.models.schemas.common.Page`) so every list endpoint
-answers the same shape. Converges the three that grew organically: `{total, data}`
-(admin/tenants), `{count, has_more, data}` (admin/usage), `{total, tasks}` (ocr).
+answers the same shape.
 
 ponytail: offset paging, not keyset. A row inserted while the user sits on page 2
 shifts the window, which is harmless for settled orders and append-only logs at our
@@ -20,12 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 async def count_rows(db: AsyncSession, stmt: Select[Any]) -> int:
     """Total rows the statement matches, ignoring any LIMIT/OFFSET on it.
 
-    Returning `len(rows)` instead is a real bug this repo has already shipped twice
-    (see the comment on `GET /admin/tenants`): the caller then has no way to know the
-    list was truncated, and a pager built on it can never render "page 1 of N".
+    `len(rows)` instead would hide that the list was truncated, and a pager could never
+    render "page 1 of N".
     """
-    # order_by(None): ORDER BY is meaningless inside a COUNT and Postgres would have to
-    # sort rows it is only going to tally.
+    # order_by(None): ORDER BY inside a COUNT only makes Postgres sort rows it tallies.
     return (
         await db.execute(select(func.count()).select_from(stmt.order_by(None).subquery()))
     ).scalar_one()

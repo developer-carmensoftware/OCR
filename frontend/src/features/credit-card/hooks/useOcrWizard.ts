@@ -30,11 +30,11 @@ const DRAFT_SAVE_DEBOUNCE_MS = 400
  * Whether a saved draft is still worth offering back.
  *
  * A posted draft exists only to file its input tax (step 4), so it is offered only while the
- * server says that is still owed. On 2026-10-20 the prompt offered a document that had been
- * deleted, and its JV voided, hours before; Restore → Add Input Tax would then have filed
- * VAT for it through the card-less proxy. Filed from the queue, deleted, or finished on
- * another device all answer "not owed". A failed check offers it anyway: a network blip
- * must not throw away someone's unfinished work.
+ * server says that is still owed: a document deleted (and its JV voided) since would
+ * otherwise be offered, and Restore → Add Input Tax would file VAT for it through the
+ * card-less proxy. Filed from the queue, deleted, or finished on another device all answer
+ * "not owed". A failed check offers it anyway: a network blip must not throw away someone's
+ * unfinished work.
  */
 export async function draftWorthOffering(
   posted: boolean,
@@ -115,14 +115,14 @@ export function useOcrWizard() {
   }, [fileUpload.previewUrl])
 
   // Keep an unsent copy on disk. Both session clocks (our JWT and Carmen's token) expire
-  // without warning mid-wizard, and everything above is React state that dies with the
-  // unmount — this is the only thing standing between a drop and a re-scan.
+  // without warning mid-wizard and everything above is React state that dies with the
+  // unmount, so this is the only thing standing between a drop and a re-scan.
   //
   // No terminal-step cut-off here, unlike AP: step 4 is the input-tax reconciliation, a
-  // second Carmen post that still has to happen after the JV lands. The draft is cleared
-  // by resetAll() when the user finishes. Restoring a posted document lands on step 4,
-  // which has no GLJV submit control, and re-submitting is refused server-side anyway
-  // (routers/carmen.py — card.submitted_at is not None).
+  // second Carmen post that still has to happen after the JV lands. The draft is cleared by
+  // resetAll() when the user finishes. Restoring a posted document lands on step 4, which has
+  // no GLJV submit control, and re-submitting is refused server-side anyway (routers/carmen.py
+  // — card.submitted_at is not None).
   useEffect(() => {
     if (step <= 1) return
     const id = window.setTimeout(() => {
@@ -161,9 +161,9 @@ export function useOcrWizard() {
     restorePromptedRef.current = true
     const draft = loadDraft<CcDraft>('cc')
     if (!draft) return
-    // A JV id means the JV is already in Carmen, so the only thing left is step 4. Drafts
-    // written before useOcrSubmission advanced on success can say step 3 here, and step 3's
-    // submit is refused as a duplicate — so the id wins over the recorded step.
+    // A JV id means the JV is already in Carmen, so the only thing left is step 4. An older
+    // draft can say step 3 here, and step 3's submit is refused as a duplicate, so the id
+    // wins over the recorded step.
     const posted = !!draft.data.carmenJvId || draft.data.step >= 4
     void draftWorthOffering(posted, draft.data.cardId).then(worth => {
       if (movedOnRef.current) return
@@ -264,9 +264,9 @@ export function useOcrWizard() {
   }
 
   function reExtract(bankType?: string) {
-    // A restored document has no File — the image is never persisted. Without this the
-    // re-extract control is a silent no-op (extraction.reExtract early-returns on an
-    // empty list), which reads as a broken button.
+    // A restored document has no File (the image is never persisted); without this the
+    // re-extract control is a silent no-op (extraction.reExtract early-returns on an empty
+    // list), which reads as a broken button.
     if (!fileUpload.files || fileUpload.files.length === 0) {
       showModal({
         title: 'Original file not available',

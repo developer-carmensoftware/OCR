@@ -22,23 +22,19 @@ from .deps import require_permission
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# Row-bounded endpoints (extraction-failures, quotas/overview) carry their own `limit`,
-# so the date range only has to stay inside what the partitions actually hold —
-# llm_usage_logs is retained 12 months via pg_partman.
+# Row-bounded endpoints carry their own `limit`; the range only has to stay inside what
+# the partitions hold (llm_usage_logs is retained 12 months via pg_partman).
 _MAX_DATE_RANGE_DAYS = 366
 
-# /usage-summary at daily granularity returns one row per date×tenant×module with no row
-# limit at all, so the range is the only lever that bounds it. Ask for longer and you get
-# `granularity=month`, which reads the monthly rollup instead.
+# Daily /usage-summary has no row limit, so the range is the only bound; longer ranges
+# use `granularity=month`, which reads the monthly rollup.
 _MAX_DAILY_RANGE_DAYS = 92
 
-# The monthly rollup is tiny (one row per month×tenant×module, kept indefinitely), so this
-# guard is about typos — ?from=1970-01-01 — not about cost.
+# The monthly rollup is tiny; this guards against typos like ?from=1970-01-01, not cost.
 _MAX_MONTHLY_RANGE_DAYS = 366 * 5
 
-# The two endpoints that still window by hours instead of dates. Derived from the day
-# ceiling rather than written as 8760: a UI range of "365 days ago 00:00 → today 23:59"
-# is 366 days of hours, so a bare year here made the picker's own 12-month preset 422.
+# For the two endpoints that window by hours. Derived from the day ceiling, not 8760:
+# "365 days ago 00:00 to today 23:59" is 366 days of hours, so a bare year 422s the picker.
 _MAX_PERIOD_HOURS = _MAX_DATE_RANGE_DAYS * 24
 
 
@@ -110,10 +106,7 @@ async def get_usage_totals(
         from_date = date.today().replace(day=1)
     if not to_date:
         to_date = date.today()
-    # Same cap as /usage-summary above — this endpoint aggregates the same partitioned
-    # tables and had been accepting any range at all, so ?from=2020-01-01 pruned no
-    # partition and summed the full retention window. `granularity=month` reads the
-    # rollup instead, which is what makes a year-long range answerable at all.
+    # Same cap as /usage-summary: this aggregates the same partitioned tables.
     _assert_usage_range(from_date, to_date, granularity)
     tid = _resolve_tenant(admin, tenant_id)
     if granularity == "month":
@@ -141,9 +134,7 @@ async def get_llm_usage(
 ):
     """Every LLM call, sorted and windowed by the database.
 
-    The old `order_by` literal is gone: `?sort=&dir=` covers it and more, and the page
-    that used to carry both a sort dropdown *and* clickable headers no longer disagrees
-    with itself. `total` is the real count, so "highest cost" now means highest cost.
+    `?sort=&dir=` orders in the database, and `total` is the real count.
     """
     tid = _resolve_tenant(admin, tenant_id)
     data, total = await svc.get_llm_usage(db, tid, from_date, to_date, module_id, lq)
@@ -228,8 +219,7 @@ async def tenant_ranking(
     db: AsyncSession = Depends(get_db),
     admin: AdminPrincipal = Depends(require_permission("tenants", "read")),
 ):
-    # Scope the ranking to a non-global admin's own tenant — this endpoint compares
-    # tenants against each other and must not expose other tenants' metrics.
+    # A scoped admin sees only their own tenant: this endpoint compares tenants.
     tid = _resolve_tenant(admin, None)
     data = await svc.get_tenant_ranking(db, metric, period_hours, limit, tenant_id=tid)
     return {"metric": metric, "period_hours": period_hours, "data": data}
@@ -267,7 +257,6 @@ async def user_usage(
 @router.get("/error-breakdown")
 async def error_breakdown(
     group_by: Literal["module", "tenant", "endpoint"] = Query("module"),
-    # See /tenant-ranking above for why a year is allowed here.
     period_hours: int = Query(24, ge=1, le=_MAX_PERIOD_HOURS),
     tenant_id: str | None = Query(None),
     limit: int = Query(50, le=200),
