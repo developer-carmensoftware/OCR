@@ -65,7 +65,7 @@ async def test_starter_pack_posts_524_30_not_double_vated_561():
             ),
         )
 
-    # The proforma itself must be correct (it always has been).
+    # The proforma itself must be correct.
     assert proforma.subtotal == Decimal("490")
     assert proforma.vat_amount == Decimal("34.30")
     assert proforma.total == Decimal("524.30")
@@ -73,8 +73,8 @@ async def test_starter_pack_posts_524_30_not_double_vated_561():
     client = MagicMock()
     client.post = AsyncMock(return_value=_mock_resp({"Code": 0, "MoreInfo": "AR000999"}))
     with patch.object(ar_posting_service, "get_http_client", return_value=client):
-        # Mirrors exactly what routers/admin/credits.py's post_ar now sends —
-        # sourced entirely from the proforma, no internal tax invoice involved.
+        # Mirrors exactly what routers/admin/credits.py's post_ar sends —
+        # sourced entirely from the proforma.
         await ar_posting_service.post_ar_entry(
             deal_id=str(proforma.number),
             ar_code="AR-TEST001",

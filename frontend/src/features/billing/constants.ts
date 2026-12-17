@@ -37,8 +37,7 @@ export const PLAN_META: Record<string, PackPresentation> = {
   sub_pro: { name: 'Professional' },
 }
 
-// ponytail: the per-card feature checklist was removed in a897c31 as redundant —
-// FeatureFlows.tsx covers those capabilities. Don't re-add it here.
+// ponytail: no per-card feature checklist here; FeatureFlows.tsx covers those capabilities.
 
 /** One-time top-up packs — credits never expire, used after the monthly quota. */
 export const PACK_META: Record<string, PackPresentation> = {

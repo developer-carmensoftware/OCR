@@ -24,8 +24,8 @@ from .mixins import SoftDeleteMixin, TimestampMixin, WriterMixin
 
 class Module(Base, TimestampMixin):
     """
-    Hub module catalog. Adding a module = INSERT row; no schema or code change required.
-    module id is a natural key (e.g. 'credit_card_ocr') used as FK in many tables.
+    Hub module catalog. The id is a natural key (e.g. 'credit_card_ocr') used as FK in
+    many tables.
     """
 
     __tablename__ = "modules"
@@ -51,9 +51,9 @@ class TenantModule(Base, TimestampMixin, WriterMixin):
 
 class Bank(Base, TimestampMixin, SoftDeleteMixin, WriterMixin):
     """
-    Bank registry. Replaces the old hardcoded BankType enum.
-    `detection_pattern` is a regex matched against company_name from LLM output.
-    Adding a bank = INSERT row + create prompt via dashboard; zero redeploy.
+    Bank registry. `detection_pattern` is a regex matched against company_name from LLM
+    output. Adding a bank takes a prompt file, a registry entry, this INSERT and a
+    frontend constant; CLAUDE.md lists the steps.
     """
 
     __tablename__ = "banks"
@@ -66,23 +66,16 @@ class Bank(Base, TimestampMixin, SoftDeleteMixin, WriterMixin):
     sort_order = Column(Integer, default=0)
     icon_url = Column(String(500), nullable=True)
 
-    # The issuer's identity as it appears on the tax invoice it sends. `name` above is
-    # the short label a UI shows; these three go verbatim into the Carmen input-tax
-    # (ACTX) record, so they are the bank's registered details, not a display string.
-    # `address` is stored exactly as the bank prints it — Thai when the invoice is
-    # Thai — because it is copied, never parsed.
+    # The issuer's registered identity, copied verbatim into the Carmen input-tax (ACTX)
+    # record; `address` is stored as the bank prints it (Thai when the invoice is Thai).
     legal_name = Column(String(200), nullable=True)
     tax_id = Column(String(20), nullable=True)
     address = Column(String(500), nullable=True)
 
-    # Whether — and how — this bank's settlement report (not its fee invoice) folds
-    # payment types when Summary mode is chosen. NULL = no settlement layout at all,
-    # which is what gates the merged mapping page's Settlement card (decision #8,
-    # 2026-09-22 — replaces the old SUPPORTED_BANKS/RECONCILABLE_BANKS constants in
-    # ar_reconcile_service.py). The value names the fold rule for readability
-    # ('first_token', the only one anyone has needed so far — cc_jv.group_key hardcodes
-    # it) but nothing dispatches on its content yet; add that the day a second bank
-    # needs a different rule, not before.
+    # How this bank's settlement report folds payment types in Summary mode. NULL = no
+    # settlement layout, which gates the mapping page's Settlement card (decision-log #29).
+    # ponytail: 'first_token' is the only rule and `group_key` (services/credit_card/jv.py)
+    # hardcodes it; dispatch on this value when a second bank needs another.
     settlement_grouping = Column(String(20), nullable=True)
 
 

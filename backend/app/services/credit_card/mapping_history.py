@@ -1,14 +1,12 @@
-"""
-Mapping History Service — confirmed GL mappings for credit card, derived from Carmen.
+"""Mapping History Service — confirmed GL mappings for credit card, derived from Carmen.
 
 Source: Carmen `/spGetListJvBySource/{source}` (prior JV detail lines). Each line's
 `JvdDesc` is the field_type label ("Credit card commission", "Input Tax",
 "Bank Account", or a payment-type code like "VSA-INT-P"), so we match by
 normalized-description equality and count frequency across prior JVs.
 
-The local `mapping_history` table is no longer used — Carmen is the source of truth.
-Cache pattern mirrors `ap_vendor_history_service.py`: plain dict keyed by
-(tenant_id, source) with monotonic-time TTL.
+Carmen is the source of truth. Cache pattern mirrors `ap_invoice/vendor_history.py`: plain
+dict keyed by (tenant_id, source) with monotonic-time TTL.
 """
 
 import logging
@@ -48,10 +46,8 @@ async def get_confirmed_mappings(
     if not rows:
         return {}
 
-    # normalized field-type label → original field_type
     label_lookup = {normalize_description(ft): ft for ft in field_types}
 
-    # field_type → {(dept, acc): [count, last_index]}
     tallies: dict[str, dict[tuple[str, str], list[int]]] = {}
     for idx, row in enumerate(rows):
         desc = row.get("JvdDesc") or ""
@@ -73,7 +69,7 @@ async def get_confirmed_mappings(
 
     best: dict[str, dict] = {}
     for ft, combos in tallies.items():
-        # most frequent combo; tie-break = last-seen (highest index)
+        # most frequent combo; ties go to the last seen
         (dept, acc), (count, _idx) = max(combos.items(), key=lambda kv: (kv[1][0], kv[1][1]))
         best[ft] = {"dept": dept, "acc": acc, "confirmed_count": count}
 

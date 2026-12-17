@@ -22,8 +22,6 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-/* ── Shared helpers ── */
-
 function useInViewSequence(timeline: readonly number[], active: boolean) {
   const ref = useRef<HTMLElement>(null)
   const [phase, setPhase] = useState(0)
@@ -96,8 +94,6 @@ function HArrow({ on }: { on: boolean }) {
   )
 }
 
-/* ── Feature definitions ── */
-
 const FEATURES = [
   {
     key: 'cc',
@@ -127,8 +123,6 @@ const FEATURES = [
   accent: string
   descKey: TKey
 }>
-
-/* ── Flow detail panels ── */
 
 const CC_TIMELINE = [850, 2050] as const
 
@@ -389,8 +383,6 @@ function GlSuggestionDetail({ active }: { active: boolean }) {
 }
 
 const FLOW_PANELS = [CreditCardDetail, ApInvoiceDetail, GlSuggestionDetail] as const
-
-/* ── Main export: tab selector + expandable detail ── */
 
 export default function FeatureFlows() {
   const { t } = useT()

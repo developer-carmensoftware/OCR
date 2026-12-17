@@ -12,36 +12,34 @@ import type { ARPreview } from './arReconcile'
 import type { Page } from '@/shared/api/page'
 
 /** Why a parked document might be worth opening. Computed once at park time and stored,
- *  because neither survives a list query: see `_review_flags` in email_ingest_service.py. */
+ *  because neither survives a list query: see `_review_flags` in email_automation/ledger.py. */
 export type ReviewFlag =
   | 'unbalanced'
   | 'mapping_guessed'
   | 'mapping_missing'
   | 'doc_no_missing'
   | 'warnings'
-  // AR reconciliation only: the settlement report's own page prints no tax ID, so
-  // `foreign_tax_id` has nothing to check unless the CSV sidecar (ticket 04) supplied
-  // one by merchant ID. Not a conflict — that is `tax_id_mismatch`, a terminal reason
-  // code raised earlier and never reaching a flag — just an unattended post this
-  // document has not earned yet. See `_review_flags` in email_ingest_service.py.
+  // AR reconciliation only: the settlement report's page prints no tax ID, so
+  // `foreign_tax_id` has nothing to check unless the CSV sidecar (ticket 04) supplied one by
+  // merchant ID. Not a conflict (that is the terminal `tax_id_mismatch`), just an
+  // unattended post this document has not earned yet. See `_review_flags` in
+  // email_automation/ledger.py.
   | 'tin_unverified'
 
-/** Which filter chip a row lives under — see `_chip_expr` in routers/credit_card_activity.py,
+/** Which filter chip a row lives under — see `_chip_expr` in services/credit_card/activity.py,
  *  which is the only definition there is.
  *
  *  `success` and `unposted` are both about a document this BU **paid to have read**: it
- *  posted, or it did not. An attachment nobody was charged for — a filename rule refusing a
- *  signature logo, a sender the BU never allowed — is in neither, because it is not a
- *  document that failed to post, it is a file that was never one.
+ *  posted, or it did not. An attachment nobody was charged for (a filename rule refusing a
+ *  signature logo, a sender the BU never allowed) is in neither.
  *
- *  `today` and `all` are the two that are not about state. `today` selects on *time* and
- *  overlaps all the others, which is why the server leaves it out of `counts.all`. `all`
- *  selects on nothing at all: it is the module's log, and the only view that shows the
- *  never-charged rows. */
+ *  `today` and `all` are not about state. `today` selects on *time* and overlaps all the
+ *  others, which is why the server leaves it out of `counts.all`. `all` selects on nothing:
+ *  it is the module's log, and the only view that shows the never-charged rows. */
 export type ActivityFilter = 'all' | 'today' | 'review' | 'success' | 'unposted'
 
 /** The strip: the work, then the log (§24). Two chips because the page is for what somebody
- *  here has to do — everything else is one chip further, behind `ALL_SCOPES`. */
+ *  here has to do; everything else is one chip further, behind `ALL_SCOPES`. */
 export const QUEUE_CHIPS = ['review', 'all'] as const satisfies readonly ActivityFilter[]
 
 /** Every value `?filter=` may carry. Not a second strip: `success` / `unposted` are the Status
@@ -69,9 +67,8 @@ export interface ReviewDocument {
   bank_code: string | null
   doc_no: string | null
 
-  // Only while pending_review — `_finish` clears the payload these come from, so on a
-  // resolved row they are absent rather than stale. Rendering `0.00` for a posted
-  // document would not be a missing value, it would be a wrong one.
+  // Only while pending_review: `_finish` clears the payload these come from, so on a
+  // resolved row they are absent rather than stale (`0.00` would be a wrong value).
   doc_date: string | null
   /** Gross (Σ pay_amt) — what lands on the credit side of the JV, so what a reviewer
    *  is agreeing to. Not the net. */
@@ -85,19 +82,17 @@ export interface ReviewDocument {
    *  `flags` only says one of them was guessed, which is not enough to point at. */
   guessed: string[]
 
-  // Plain ledger columns, kept for ever.
+  // Plain ledger columns.
   jv_no: string | null
-  /** Why the pipeline stopped. Once only set on a resolved row — but since a refusal that
-   *  came *after* a paid-for extraction parks instead of finishing, a `pending_review` row
-   *  can carry one too, and then it is the strongest thing the row has to say. */
+  /** Why the pipeline stopped. A refusal after a paid-for extraction parks instead of
+   *  finishing, so a `pending_review` row can carry one too, and then it is the strongest
+   *  thing the row has to say. */
   reason_code: string | null
   error_message: string | null
   reviewed_by_name: string | null
   reviewed_at: string | null
   /** Who ran the scan, on a `manual` row only — resolved server-side from the session that
-   *  did it, not a stored column, so it goes null once that session has been scrubbed. The
-   *  row then says it was scanned by hand without naming anybody, which is the honest
-   *  answer; a raw user id would not be. */
+   *  did it, not a stored column, so it goes null once that session has been scrubbed. */
   posted_by_name: string | null
   /** A posted row whose JV owed VAT and whose input-tax record was never resolved — step 4
    *  died or was skipped, the reviewer unticked the box, or the filing was refused. Manual
@@ -112,16 +107,16 @@ export interface ReviewDocument {
  *  what `useOcrExtraction.applyExtractedData` consumes. */
 export interface ReviewDocumentDetail extends ReviewDocument {
   extracted: Record<string, unknown>
-  /** What the AI proposed for each key in `guessed`. Ingest no longer writes these to the
-   *  BU's accounting config — a human approving is what does that — so the live config
-   *  this screen derives its JV rows from will not have them, and this is the only copy. */
+  /** What the AI proposed for each key in `guessed`. Ingest does not write these to the
+   *  BU's accounting config (a human approving does), so the live config will not have them
+   *  and this is the only copy. */
   suggested: Record<string, { dept?: string; acc?: string }>
   /** `fee_invoice` or `ar_reconcile`. Two different documents producing two different
    *  JVs; only the first is editable in the browser. */
   doc_type?: string
-  /** AR reconciliation only: the JV this document would post, built server-side against
-   *  the BU's current mapping. Approving posts exactly these rows — this feature has no
-   *  client-side JV builder, so what is shown and what posts are one object. */
+  /** AR reconciliation only: the server's read of the BU's settlement rule (null = none
+   *  active) and how its JV groups. The browser builds the rows (`buildJvRows`' settlement
+   *  branch); approve rebuilds them server-side. */
   ar_jv?: ARPreview | null
 }
 
@@ -303,9 +298,9 @@ export async function approveDocument(
     body: JSON.stringify(body),
   })
   if (!res.ok) {
-    // 400 carries Carmen's own rejection message, 409 means someone else got there
-    // first — or, with `code: duplicate_document`, that this is a copy of a document
-    // already posted. All are things the reviewer needs to read, so surface the detail.
+    // 400 carries Carmen's own rejection message, 409 means someone else got there first or,
+    // with `code: duplicate_document`, that this is a copy of a document already posted.
+    // The reviewer needs to read all of them.
     const body = await res
       .json()
       .then(d => d as { detail?: string; code?: string })

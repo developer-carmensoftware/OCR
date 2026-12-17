@@ -11,8 +11,6 @@ import pytest
 from app.services.shared.pricing_cache import estimate_cost
 from tests.conftest import set_context
 
-# ── estimate_cost ────────────────────────────────────────────────────────────
-
 
 class TestEstimateCost:
     def test_calculates_cost_per_million_tokens(self):
@@ -25,9 +23,6 @@ class TestEstimateCost:
         rates = (Decimal("1.0"), Decimal("2.0"))
         cost = estimate_cost(0, 0, rates)
         assert float(cost) == 0.0
-
-
-# ── log_llm_usage ─────────────────────────────────────────────────────────────
 
 
 class TestLogLlmUsage:
@@ -160,9 +155,6 @@ class TestLogLlmUsage:
             )
         # Nothing is charged here — that's the assertion (the logger only logs)
         mock_db.add.assert_called_once()
-
-
-# ── schedule_llm_usage ────────────────────────────────────────────────────────
 
 
 class TestScheduleLlmUsage:

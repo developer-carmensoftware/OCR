@@ -59,9 +59,9 @@ function readFromLocalStorage(): AccountingConfig | null {
 
 /**
  * @param bankCode The bank whose GL rules to read — the document's own. GL rules are per
- * bank since 20260924000000, and an unscoped read answers with whichever bank the mapping
- * page saved last, so a JV built for one bank's statement took another bank's accounts.
- * Omit only where no mapping is read (header fields and per-bank descriptions).
+ * bank, and an unscoped read answers with whichever bank the mapping page saved last, so a
+ * JV built for one bank's statement would take another bank's accounts. Omit only where no
+ * mapping is read (header fields and per-bank descriptions).
  * @param options.wait The bank is not known yet (a document still loading): read nothing and
  * stay `loading`, rather than send the unscoped read that answers for the wrong bank.
  */
@@ -80,9 +80,10 @@ export function useAccountingConfig(
   const refresh = useCallback(() => setRefreshKey(k => k + 1), [])
 
   useEffect(() => {
-    // ponytail: storage-only listener. Safe today because Mapping Settings opens in a
-    // separate tab (CreditCardOCR.tsx window.open) and 'storage' never fires in the
-    // writing tab. Add a 'focus' listener too if it ever becomes an in-app route.
+    // ponytail: storage-only listener. Safe today because every way into Mapping Settings
+    // either opens a new tab (window.open in ManualScan, ReviewQueue, ReviewDocument) or
+    // navigates away, which unmounts this hook; 'storage' never fires in the writing tab.
+    // Add a 'focus' listener if Mapping Settings ever opens beside a mounted screen.
     const onStorage = (e: StorageEvent) => {
       if (e.key === appKey('accounting_config_updated')) refresh()
     }

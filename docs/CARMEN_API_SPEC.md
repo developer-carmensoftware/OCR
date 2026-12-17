@@ -3,10 +3,10 @@
 **v4.3 · 2026-10-01** · Base URL `https://{ocr-host}/api/v1/carmen` · schema: `/openapi.json`
 เหตุผลเบื้องหลัง: [CARMEN_INTEGRATION.md](CARMEN_INTEGRATION.md)
 
-หน้านี้คือสัญญาสำหรับหน้าจอ **Email Automation Settings** ฝั่ง Carmen — Carmen เป็นเจ้าของ UI,
+หน้านี้คือสัญญาสำหรับหน้าจอ **Email Automation Settings** ฝั่ง Carmen โดย Carmen เป็นเจ้าของ UI,
 เราเป็นเจ้าของ storage + validation ทั้งหมด
 
-> **📌 ข้อเสนอ v5.0 (2026-10-01) — รอทีม Carmen ยืนยัน: ไม่ต้องสร้างหน้าจอ settings แล้ว**
+> **📌 ข้อเสนอ v5.0 (2026-10-01) รอทีม Carmen ยืนยัน: ไม่ต้องสร้างหน้าจอ settings แล้ว**
 >
 > หน้า `#/CreditCardOCR/email-settings` ในแอป OCR มีครบทุกฟิลด์แล้ว รวมถึง `auto_post` กับ `doc_type` ที่ฝั่ง
 > Carmen ยังไม่ได้ทำ ข้อเสนอคือ **Carmen ทำแค่เมนูที่เปิดลิงก์มาหน้าเรา** โดยใช้ SSO แบบเดียวกับลิงก์
@@ -46,10 +46,10 @@ Authorization: <token>
 `<token>` = Carmen token ตัวเดียวกับที่แนบมากับ URL ตอนกดปุ่ม AI · ส่งดิบ ๆ ไม่มี prefix ·
 **อย่า trim/split** (ค่าจริงมีช่องว่างข้างในได้) · `CarmenToken <token>` แบบเดิมยังรับอยู่
 
-**เราไม่ได้เชื่อ `uri`/`bu` ใน payload** — เราเอา token ไปยิง Carmen ของ host นั้นเพื่อพิสูจน์
+**เราไม่ได้เชื่อ `uri`/`bu` ใน payload** เราเอา token ไปยิง Carmen ของ host นั้นเพื่อพิสูจน์
 ว่าคุณมีสิทธิ์จริง จะแก้ settings ของ host ไหนได้ ต้องถือ credential ที่ Carmen ของ host นั้นยอมรับ
 
-> `Bearer <jwt>` เป็น path ของทีมเรา (admin) สำหรับเข้าไปแก้ให้ลูกค้า — ฝั่ง Carmen ไม่ต้องใช้
+> `Bearer <jwt>` เป็น path ของทีมเรา (admin) สำหรับเข้าไปแก้ให้ลูกค้า ฝั่ง Carmen ไม่ต้องใช้
 
 **Rate limit:** 20 req/นาที/IP (+ เพดานรวมทั้งระบบ 300/นาที) นับเฉพาะ path ที่ใช้ Carmen token
 เกินแล้วได้ `429` พร้อม header `Retry-After: 60`
@@ -68,21 +68,21 @@ Authorization: <token>
 | 5 | `DELETE /settings/token?uri=&bu=` | ลบสำเนา token ของเรา | `204` no body |
 | 6 | `GET /notifications?uri=&bu=&since=` | มี noti ใหม่ไหม → `{"has_notification": bool}` เอาไว้จุด badge — **ชั่วคราวแทน webhook** (ดู §6) | `200` |
 
-> **⚠️ เปลี่ยนจาก v4.1:** เพิ่ม endpoint #6 (`GET /notifications`) — ไม่มี breaking change กับ
+> **⚠️ เปลี่ยนจาก v4.1:** เพิ่ม endpoint #6 (`GET /notifications`) และไม่มี breaking change กับ
 > endpoint เดิม
 >
-> **⚠️ เปลี่ยนจาก v3.0:** ระบุ BU ด้วย **`uri`** แทน `host` แล้ว — ส่งค่าเดียวกับที่ส่งให้
+> **⚠️ เปลี่ยนจาก v3.0:** ระบุ BU ด้วย **`uri`** แทน `host` แล้ว ส่งค่าเดียวกับที่ส่งให้
 > `/auth/exchange` อยู่แล้วได้เลย ไม่ต้องแกะ hostname เอง · `host` ไม่รับแล้ว (ส่งมาก็ถูกเมิน
 > แล้วจะได้ `422` เพราะไม่มี `uri`)
 
 `uri` / `bu` เป็น **query string** สำหรับ GET/DELETE และอยู่ใน **body** สำหรับ PUT
 
-`uri` = origin ของ Carmen instance เช่น `https://hotelgroup.carmenwork.com` — **ค่าเดียวกับที่ส่งให้
+`uri` = origin ของ Carmen instance เช่น `https://hotelgroup.carmenwork.com` โดยเป็น **ค่าเดียวกับที่ส่งให้
 `/auth/exchange`** · เราดึงเฉพาะ hostname ออกมาใช้หา BU (scheme/port/path ที่เกินมาถูกตัดทิ้ง ตัวพิมพ์
 ใหญ่-เล็กไม่สำคัญ) · บน querystring ต้อง encode: `?uri=https%3A%2F%2Fhotelgroup.carmenwork.com&bu=hq`
 · `bu` = รหัส BU ตัวพิมพ์เล็ก เช่น `hq`
 
-`uri` ใช้**หา BU อย่างเดียว** ไม่ใช่ปลายทางที่เรายิงกลับ — ปลายทางจริงมาจาก host ที่เก็บไว้ตอน BU login
+`uri` ใช้**หา BU อย่างเดียว** ไม่ใช่ปลายทางที่เรายิงกลับ ปลายทางจริงมาจาก host ที่เก็บไว้ตอน BU login
 ครั้งแรกเสมอ (ดู `carmen_uri` ใน §3–4 ถ้าอยากยืนยันว่าเรายิงไปที่ไหน)
 
 ---
@@ -95,7 +95,7 @@ Authorization: <token>
 { "banks": [ { "code": "BBL", "name": "Bangkok Bank" }, { "code": "KTC", "name": "Krungthai Card" } ] }
 ```
 
-ดึงจากตาราง bank เดียวกับที่ OCR wizard ใช้ — เพิ่มธนาคารใหม่ = INSERT ไม่ต้อง deploy ใหม่ ดังนั้น
+ดึงจากตาราง bank เดียวกับที่ OCR wizard ใช้ การเพิ่มธนาคารใหม่คือ INSERT ไม่ต้อง deploy ใหม่ ดังนั้น
 **อย่า hardcode ลิสต์นี้ฝั่ง Carmen** ให้ดึงจาก endpoint นี้แทน (หรืออย่างน้อย cache แบบ refresh เป็นระยะ)
 
 ---
@@ -153,7 +153,7 @@ Authorization: <token>
 | `status.documents_total` | int | นับเอกสารสะสมของ BU นี้ · **ไม่ปรากฏ**เมื่อ blocker = `not_configured` |
 | `status.last_received_at` | ISO8601 \| null | เช่นกัน |
 
-**`status.blockers`** — ลิสต์ทุกข้อที่ยังค้าง (ไม่ใช่ข้อเดียว) แสดงเป็น checklist ได้เลย
+**`status.blockers`** เป็นลิสต์ทุกข้อที่ยังค้าง ไม่ใช่ข้อเดียว แสดงเป็น checklist ได้เลย
 
 | Value | หมายความว่า | ทางแก้ |
 |---|---|---|
@@ -163,7 +163,7 @@ Authorization: <token>
 | `no_rule` | ไม่มี rule ที่ `is_active` | เพิ่ม rule อย่างน้อย 1 |
 | `disabled` | `enabled` ยังเป็น false | เปิดสวิตช์ |
 
-**`gmail_confirm`** — **ไม่ต้องสร้างหน้าจอรองรับ** ระบบกด link ยืนยัน forwarding ของ Gmail
+**`gmail_confirm`**: **ไม่ต้องสร้างหน้าจอรองรับ** ระบบกด link ยืนยัน forwarding ของ Gmail
 ให้เอง ผลจะอยู่ที่ `gmail_confirmed_at` · จากเมลยืนยันจริงที่ตรวจมา 4 ฉบับ Google ไม่ส่งโค้ดมาแล้ว
 ฟิลด์นี้จึงแทบจะเป็น `null` ตลอด ที่ยังเก็บไว้ก็เผื่อ Google กลับมาส่งโค้ดอีก
 (CARMEN_INTEGRATION.md §2.5)
@@ -172,7 +172,7 @@ Authorization: <token>
 
 ## 2 · `PUT /settings` → `200` (body เหมือน `GET /settings`)
 
-> **ทับทั้งก้อน ไม่ใช่ PATCH** — ฟิลด์ที่ไม่ส่ง = ล้างเป็นค่า default **ยกเว้น 3 ตัวที่ไม่ส่ง = คงค่าเดิม:**
+> **ทับทั้งก้อน ไม่ใช่ PATCH** ฟิลด์ที่ไม่ส่ง = ล้างเป็นค่า default **ยกเว้น 3 ตัวที่ไม่ส่ง = คงค่าเดิม:**
 > `auto_post`, `rules[].doc_type`, `rules[].pdf_password`
 > ต้องส่ง `tax_ids` + `rules` + `owner_emails` ครบทุกครั้ง วิธีที่ปลอดภัยคือ
 > `GET /settings` → แก้ในมือ → `PUT` กลับ · **ส่ง `auto_post` เฉพาะตอนที่ user กดสวิตช์นั้นจริง**
@@ -199,7 +199,7 @@ Authorization: <token>
 | `doc_type` | `"fee_invoice"` \| `"ar_reconcile"` \| null | **ไม่ส่ง = คงค่าเดิม** · default `fee_invoice` · `ar_reconcile` = ไฟล์ของ rule นี้เป็น settlement report (ตอนนี้มีแค่ `KBANK`) · `422 no_settlement_layout` / `invalid` (CARMEN_INTEGRATION.md §2.9) |
 | `merchant_id` | string \| null | merchant ของ settlement report — เลขหลัง `SUM_` ในชื่อไฟล์ · **required (≥6 หลัก) เมื่อ `doc_type: "ar_reconcile"`** · เก็บเป็นตัวเลขล้วน · **ไม่ส่ง = คงค่าเดิม** · `""` = ล้างทิ้ง · `422 required` / `invalid` |
 
-⚠ **`pdf_password` ผูกกับ `bank_code`** — ตอน save เรา match rule เก่ากับใหม่ด้วย `bank_code`
+⚠ **`pdf_password` ผูกกับ `bank_code`** ตอน save เรา match rule เก่ากับใหม่ด้วย `bank_code`
 ถ้าลูกค้าแก้ `bank_code` ของ rule เดิม password ที่เก็บไว้จะไม่ตามไป ต้องกรอกใหม่
 
 ```jsonc
@@ -245,7 +245,7 @@ Authorization: <token>
 ```
 
 `configured: true` + `verified_at: null` = เคยเก็บไว้ แต่รอบตรวจสุขภาพรายวันล่าสุดยิงไม่ผ่าน
-(ถูกเพิกถอน หรือ Carmen ล่มชั่วคราว) — ควรขึ้นเตือนให้ลูกค้าส่ง token ใหม่
+(ถูกเพิกถอน หรือ Carmen ล่มชั่วคราว) ควรขึ้นเตือนให้ลูกค้าส่ง token ใหม่
 
 **BU ที่ไม่เคยตั้งค่า** `GET /settings/token` คืน `200` ทุกฟิลด์เป็น `null` / `false`
 (ไม่ใช่ `404`)
@@ -254,7 +254,7 @@ Authorization: <token>
 
 ## 5 · `DELETE /settings/token?uri=&bu=` → `204`
 
-ลบ **สำเนา token ของเรา** ทิ้ง — `carmen_token_enc`, `fingerprint`, `verified_at` เป็น `null` หมด
+ลบ **สำเนา token ของเรา** ทิ้ง ทำให้ `carmen_token_enc`, `fingerprint`, `verified_at` เป็น `null` หมด
 
 | | |
 |---|---|
@@ -269,28 +269,28 @@ curl -X DELETE "https://{ocr-host}/api/v1/carmen/settings/token?uri=https%3A%2F%
 ```
 
 **ผลข้างเคียงที่ต้องบอกลูกค้าบนหน้าจอ:** ตั้งแต่วินาทีนี้เอกสารที่เข้ามายัง extract ปกติ
-แต่ **post เข้า Carmen ไม่ได้** — จะค้างรอจนกว่าจะส่ง token ใหม่ ถ้าจะหยุดรับเมลด้วย
+แต่ **post เข้า Carmen ไม่ได้** จะค้างรอจนกว่าจะส่ง token ใหม่ ถ้าจะหยุดรับเมลด้วย
 ต้อง `PUT /settings` `enabled:false` แยกอีกที
 
-⚠ **นี่ไม่ใช่การเพิกถอน token** — สำเนาที่อื่นยังใช้ได้อยู่ Carmen ต้องเพิกถอนฝั่งตัวเอง
+⚠ **นี่ไม่ใช่การเพิกถอน token** สำเนาที่อื่นยังใช้ได้อยู่ Carmen ต้องเพิกถอนฝั่งตัวเอง
 ลำดับที่ถูกคือ **เพิกถอนที่ Carmen ก่อน → แล้วค่อย DELETE**
 
 ---
 
 ## 6 · `GET /notifications?uri=&bu=&since=` → `200`
 
-**มีอะไรใหม่ไหม — แค่นั้น** ไว้จุด badge/dot บนหน้าจอ Carmen
+**มีอะไรใหม่ไหม แค่นั้น** ไว้จุด badge/dot บนหน้าจอ Carmen
 
 ```jsonc
 { "has_notification": true }
 ```
 
-**ชั่วคราวแทน webhook** — [CARMEN_INTEGRATION.md §3](CARMEN_INTEGRATION.md)
+**ชั่วคราวแทน webhook**: [CARMEN_INTEGRATION.md §3](CARMEN_INTEGRATION.md)
 (`notification.created`) ยังเป็นแค่ proposal ยังไม่มีใครสร้างจริง ระหว่างรอ endpoint นี้คือทางที่ใช้ได้
-วันนี้ — **โพล ไม่ push** ไม่มี delivery guarantee แบบ webhook (retry, signature ฯลฯ) Carmen
+วันนี้ โดย **โพล ไม่ push** ไม่มี delivery guarantee แบบ webhook (retry, signature ฯลฯ) Carmen
 กำหนดเองว่าจะโพลถี่แค่ไหน
 
-> **ทำไมไม่คืนรายการเอกสาร** — §3.2 ของ integration contract ตั้งใจไม่ใส่ข้อความใน payload
+> **ทำไมไม่คืนรายการเอกสาร**: §3.2 ของ integration contract ตั้งใจไม่ใส่ข้อความใน payload
 > อยู่แล้ว (ข้อความเปลี่ยนบ่อย + ต่างภาษา) สิ่งที่ badge ต้องรู้มีแค่ "มี/ไม่มี" · รายการเต็มเป็นงานของ
 > bell ในแอป OCR (`GET /api/v1/notifications`) ถ้าก๊อปมาไว้ที่นี่ด้วยจะกลายเป็น contract ซ้อนกัน
 > 2 ที่ที่ต้องคอย sync ให้ตรงกัน เพื่อ caller ที่แค่อยากจุดไฟดวงเดียว
@@ -301,15 +301,15 @@ curl -X DELETE "https://{ocr-host}/api/v1/carmen/settings/token?uri=https%3A%2F%
 | `bu` **required** | string | |
 | `since` | ISO-8601 | **ควรส่ง** — อะไรที่เกิดหลังเวลานี้นับว่าใหม่ |
 
-⚠ **`since` สำคัญกว่าที่คิด** — ถ้าไม่ส่ง คำว่า "ใหม่" จะแปลว่า "ยังไม่ถูกอ่าน" ซึ่งล้างได้ทางเดียว
+⚠ **`since` สำคัญกว่าที่คิด** ถ้าไม่ส่ง คำว่า "ใหม่" จะแปลว่า "ยังไม่ถูกอ่าน" ซึ่งล้างได้ทางเดียว
 คือมีคนเปิด bell ในแอป OCR · BU ที่ทำงานอยู่ใน Carmen อย่างเดียวไม่เคยเปิดแอปเรา (ซึ่งคือเคสปกติของ
 email automation เพราะมันตั้งใจให้ไม่ต้องมีคนดู) **badge จะติดค้าง `true` ตลอดตั้งแต่เอกสารใบแรก**
-· วิธีที่ถูกคือ Carmen เก็บเวลาที่ user เปิดดูล่าสุดไว้เอง แล้วส่งมาเป็น `since` — cursor เป็นของ
+· วิธีที่ถูกคือ Carmen เก็บเวลาที่ user เปิดดูล่าสุดไว้เอง แล้วส่งมาเป็น `since` cursor เป็นของ
 Carmen, ฝั่งเราไม่เก็บ state อะไรเลย
 
 endpoint นี้**ไม่ mark ว่าอ่านแล้ว** ยิงกี่ครั้งก็ไม่เปลี่ยนอะไรใน DB
 
-Auth และ rate limit เหมือน endpoint อื่นทุกประการ (ดู §Auth ด้านบน) — ใช้ token เดียวกับที่ใช้เปิด
+Auth และ rate limit เหมือน endpoint อื่นทุกประการ (ดู §Auth ด้านบน) ใช้ token เดียวกับที่ใช้เปิด
 หน้า settings ได้เลย ไม่มี credential แยก
 
 ```bash
@@ -317,7 +317,7 @@ curl "https://{ocr-host}/api/v1/carmen/notifications?uri=https%3A%2F%2Fhotelgrou
      -H "Authorization: <carmen-token>"
 ```
 
-อยากรู้ว่า *อะไร* เกิดขึ้น (เอกสารไหน post สำเร็จ/ล้มเพราะอะไร) — นั่นคือ `document.posted` /
+อยากรู้ว่า *อะไร* เกิดขึ้น (เอกสารไหน post สำเร็จ/ล้มเพราะอะไร) นั่นคือ `document.posted` /
 `document.failed` ใน §3.3 ของ integration contract ซึ่งยังรอ Carmen ยืนยันว่าต้องการ แล้วค่อยทำ
 เป็น webhook จริง
 
@@ -337,22 +337,22 @@ curl "https://{ocr-host}/api/v1/carmen/notifications?uri=https%3A%2F%2Fhotelgrou
 แล้วใช้ `token` เดิมเรียก §1–§2 · **ใช้ token เดียว**: credential ที่โพสต์ JV คือ token ของคนที่เปิดเมนูล่าสุด
 ดังนั้นมันมีอายุเท่าที่ Carmen ให้ token นั้นใช้ได้ (ถ้า Carmen ยังส่ง `posting_token` มาด้วย เราจะใช้ค่านั้นแทน)
 
-**ทำไมส่ง token ผ่านลิงก์ได้** — ค่าหลัง `#` ไม่ถูกส่งไป server ไหนเลย (ทั้งของเราและของ Carmen) และไม่อยู่ใน
+**ทำไมส่ง token ผ่านลิงก์ได้**: ค่าหลัง `#` ไม่ถูกส่งไป server ไหนเลย (ทั้งของเราและของ Carmen) และไม่อยู่ใน
 `Referer` หน้าเราลบ query ออกจาก address bar ทันทีที่อ่าน และระบบ error reporting ซ่อน token
 ที่เหลือคือ browser history ในเครื่องนั้น ซึ่ง token จะใช้ไม่ได้แล้วตั้งแต่มีคนเปิดเมนูครั้งถัดไป
 
-**ถ้าเก็บไม่สำเร็จ** (Carmen ไม่รับ token, เน็ตหลุด) — เพราะการเปิดเมนูทำให้ token ตัวเดิมที่เราเก็บไว้ใช้ไม่ได้แล้ว
+**ถ้าเก็บไม่สำเร็จ** (Carmen ไม่รับ token, เน็ตหลุด) เพราะการเปิดเมนูทำให้ token ตัวเดิมที่เราเก็บไว้ใช้ไม่ได้แล้ว
 หน้าเราจะขึ้นเตือนด้านบนสุด เก็บ token ไว้ให้กด *Reload* ลองใหม่ หรือเปิดจากเมนู Carmen อีกรอบก็ได้
 
-**สิทธิ์ใช้ของ Carmen ที่เดียว** — ใครเห็นเมนูนี้ Carmen กำหนดเองตามระบบสิทธิ์ที่มีอยู่ ฝั่งเราไม่เช็คซ้ำ
+**สิทธิ์ใช้ของ Carmen ที่เดียว**: ใครเห็นเมนูนี้ Carmen กำหนดเองตามระบบสิทธิ์ที่มีอยู่ ฝั่งเราไม่เช็คซ้ำ
 และไม่มี role ของตัวเอง การเช็คฝั่งเรายังเหมือนวันนี้ทุกอย่าง (§Auth): token ที่ Carmen ของ host นั้นยอมรับ
 อ่านและแก้ settings ของ host นั้นได้
 
-**ปิดฟีเจอร์แล้ว token ยังอยู่ — ยอมรับได้ ไม่ต้องทำอะไร** สวิตช์ปิด (`enabled`) อยู่หน้าเรา Carmen จึงไม่เห็นตอนที่ลูกค้ากดปิด
+**ปิดฟีเจอร์แล้ว token ยังอยู่ ยอมรับได้ ไม่ต้องทำอะไร** สวิตช์ปิด (`enabled`) อยู่หน้าเรา Carmen จึงไม่เห็นตอนที่ลูกค้ากดปิด
 และ token ของ BU ยังใช้ได้อยู่ แต่ไม่มีอะไรใช้มัน เพราะระบบเราไม่รับเมลของ BU ที่ปิดอยู่ ส่วน token เก็บแบบเข้ารหัสและไม่เคยส่งออกไปไหน
 และการเปิดเมนูครั้งไหนก็ตามจะ mint ตัวใหม่มาแทนอยู่แล้ว ฝั่งเราตัดสินใจเรื่องนี้แล้ว (2026-10-01) Carmen ไม่ต้องตอบหรือทำอะไรเพิ่ม
 
-**token ที่ใช้ post ตาย ไม่ต้องทำอะไรเพิ่ม** — ปุ่ม *Reconnect* ในหน้า queue ของเราเปิดหน้า settings ของเรา
+**token ที่ใช้ post ตาย ไม่ต้องทำอะไรเพิ่ม**: ปุ่ม *Reconnect* ในหน้า queue ของเราเปิดหน้า settings ของเรา
 ซึ่งจะแสดงว่า token ใช้ไม่ได้แล้ว และบอกให้เปิดหน้านี้ใหม่จากเมนู Carmen ขั้น 1 ข้างบนจะ mint ตัวใหม่ให้เอง
 จึงไม่ต้องมี route reconnect แยก
 
@@ -363,7 +363,7 @@ curl "https://{ocr-host}/api/v1/carmen/notifications?uri=https%3A%2F%2Fhotelgrou
 
 ## Errors
 
-หน้าตา error มี **3 แบบ** — เช็คตามลำดับนี้
+หน้าตา error มี **3 แบบ** ให้เช็คตามลำดับนี้
 
 ```jsonc
 // A) field error (422/409 จาก validation ของเรา) — render จาก errors[] ทีละช่อง
@@ -401,7 +401,7 @@ curl "https://{ocr-host}/api/v1/carmen/notifications?uri=https%3A%2F%2Fhotelgrou
 | `422` | `invalid_uri` (`carmen_uri`) | origin ที่ derive จาก host ที่เก็บไว้ ไม่ผ่าน SSRF check | ไม่ใช่เรื่องของค่าที่ส่งมา — แจ้งเรา |
 
 `PUT` ทุกตัวเป็น **all-or-nothing**: มี error ข้อเดียวก็ไม่เขียนอะไรลง DB เลย
-(validation รวบทุกช่องก่อนค่อยโยน — error ขึ้นครบทีเดียว ไม่ต้องกดแก้ทีละรอบ)
+(validation รวบทุกช่องก่อนค่อยโยน จึง error ขึ้นครบทีเดียว ไม่ต้องกดแก้ทีละรอบ)
 
 ---
 

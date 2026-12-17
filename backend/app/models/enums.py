@@ -25,9 +25,6 @@ class JobStatus(str, Enum):
     FAILED = "failed"
 
 
-# ── Control plane ────────────────────────────────────────────────────────────
-
-
 class PromptType(str, Enum):
     OCR = "ocr"
     MAPPING = "mapping"
@@ -69,9 +66,8 @@ class CreditLedgerReason(str, Enum):
     CONSUMPTION = "consumption"
     ADMIN_ADJUST = "admin_adjust"
     REFUND = "refund"
-    # The one-time new-tenant free-trial grant. Kept apart from TOPUP so "money
-    # received" stays answerable from the ledger now that free and purchased
-    # credits share one balance.
+    # The one-time free-trial grant; kept apart from TOPUP so "money received" stays
+    # answerable from the ledger.
     SIGNUP_GRANT = "signup_grant"
 
 
@@ -80,10 +76,8 @@ class CreditOrderStatus(str, Enum):
     PAID = "paid"
     COMPLETE = "complete"
     VOID = "void"
-    # Auto-set by the hourly expiry sweep (fn_hold_expired_orders) when an
-    # in_progress order's 14-day proforma window passes with no admin decision
-    # yet — parks it for the quota admin to contact the buyer instead of
-    # force-voiding it (buyer-side approval chains can outlast 14 days).
+    # Set by the hourly sweep (fn_hold_expired_orders) when an in_progress order's 14-day
+    # proforma window lapses undecided, so an admin contacts the buyer instead of voiding.
     ON_HOLD = "on_hold"
 
 
@@ -100,4 +94,3 @@ class SubscriptionStatus(str, Enum):
     ACTIVE = "active"  # in-window, allowance consumable
     LAPSED = "lapsed"  # period ended (use-it-or-lose-it expired)
     SUPERSEDED = "superseded"  # replaced by a newer subscription
-    # 'scheduled' (queued renewal, Option B) reserved — add via `alter type` when needed.

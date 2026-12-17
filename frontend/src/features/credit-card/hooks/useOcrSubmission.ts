@@ -128,8 +128,8 @@ export function useOcrSubmission({
         if (carmenRes?.Code !== 0) {
           carmenRejected = true
           // Carmen puts its reason in UserMessage, sometimes in InternalMessage, and its
-          // framework puts framework-level refusals in Message. Falling straight to
-          // `Code: undefined` (the old text) named nothing the user could act on.
+          // framework puts framework-level refusals in Message; `Code: undefined` named
+          // nothing the user could act on.
           carmenError =
             ((carmenRes?.UserMessage || carmenRes?.InternalMessage || carmenRes?.Message) as
               string | undefined) || `Carmen returned Code ${carmenRes?.Code} with no message`
@@ -165,9 +165,8 @@ export function useOcrSubmission({
           onConfirm: closeModal,
         })
       } else if (carmenRejected) {
-        // Titled "Warning: Data Already Posted" until 2026-08-28, over a JV Carmen had
-        // just refused. The server no longer stamps submitted_at on a rejection either,
-        // so the document really is still submittable and the modal may say so.
+        // The server does not stamp submitted_at on a rejection, so the document really is
+        // still submittable and the modal may say so.
         showModal({
           title: 'Carmen rejected the JV',
           message:
@@ -182,9 +181,9 @@ export function useOcrSubmission({
         })
       } else {
         // Step 4 now, not on the modal's button. The JV is in Carmen whether or not anyone
-        // clicks, and the draft records `step` — a session that died with this modal open
-        // used to restore onto step 3, whose submit is refused as a duplicate and from which
-        // step 4 cannot be reached, so the input tax was lost without a word.
+        // clicks, and the draft records `step`: a draft saved at step 3 would restore onto a
+        // submit that is refused as a duplicate, with step 4 unreachable, so the input tax
+        // would be lost without a word.
         setStep(4)
         showModal({
           title: 'JV Saved Successfully!',

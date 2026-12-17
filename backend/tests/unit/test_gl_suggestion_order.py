@@ -7,7 +7,7 @@ department list is sliced at 50. So the candidates the model was shown, and the 
 them in, were whatever order Carmen happened to answer in, and nothing guarantees that to be
 stable between two calls.
 
-Measured consequence (2026-09-07): seven documents asked against one master returned
+Measured consequence: seven documents asked against one master returned
 `commission → GEN/6080008` six times and `307/6080008` once. `commission` is BU-wide, so the
 odd answer became the rule for every bank the moment that document was approved.
 

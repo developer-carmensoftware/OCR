@@ -65,9 +65,6 @@ def _err(status: int, detail: str = "upstream error"):
     return AsyncMock(side_effect=CarmenAPIError(status, detail))
 
 
-# ── GET /account-codes ────────────────────────────────────────────────────────
-
-
 def test_account_codes_200():
     mock_db = make_mock_db()
     with _patch_service("get_account_codes", _ok({"Data": [{"Code": "5100"}]})):
@@ -83,9 +80,6 @@ def test_account_codes_forwards_401():
         with make_test_client(mock_db) as client:
             resp = client.get(f"{BASE}/account-codes", headers=AUTH)
     assert resp.status_code == 401
-
-
-# ── GET /departments ──────────────────────────────────────────────────────────
 
 
 def test_departments_200():
@@ -105,7 +99,7 @@ def test_departments_forwards_502():
     assert resp.status_code == 502
 
 
-# ── GET /gl-prefix (soft error — returns degraded response) ──────────────────
+# GET /gl-prefix (soft error — returns degraded response)
 
 
 def test_gl_prefix_200_even_on_carmen_error():
@@ -118,9 +112,6 @@ def test_gl_prefix_200_even_on_carmen_error():
     body = resp.json()
     assert "Data" in body
     assert "upstream_503" in body.get("Status", "")
-
-
-# ── POST /gljv ────────────────────────────────────────────────────────────────
 
 
 def test_gljv_200():
@@ -140,9 +131,6 @@ def test_gljv_forwards_409():
             resp = client.post(f"{BASE}/gljv", json={}, headers=AUTH)
     assert resp.status_code == 409
     assert "Carmen" in resp.json().get("detail", "")
-
-
-# ── POST /gljv — duplicate-submit guard ──────────────────────────────────────
 
 
 def _card(*, submitted: bool, bank_code: str | None = "KBANK"):
@@ -207,8 +195,8 @@ def test_gljv_rejects_a_second_document_with_the_same_doc_no():
 
 
 def test_gljv_guards_a_card_whose_bank_was_never_identified():
-    """The guard used to require a bank_code to run at all, so a card the detector could
-    not name skipped the duplicate check entirely — the one case most likely to be
+    """The guard must not require a bank_code to run, or a card the detector could
+    not name skips the duplicate check entirely — the one case most likely to be
     re-scanned by a confused user."""
     card = _card(submitted=False, bank_code=None)
     mock_db = make_mock_db(execute_rows=[card])

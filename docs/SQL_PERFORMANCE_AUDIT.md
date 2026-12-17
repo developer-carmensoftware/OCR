@@ -522,8 +522,8 @@ Verdicts: **PASS** in budget and ≥ 12 months headroom · **WATCH** in budget b
 **Hypothesis.** `/llm-usage` ([`routers/admin/usage.py:79-94`](../backend/app/routers/admin/usage.py))
 and `/performance-logs` ([`routers/admin/monitoring.py:159-186`](../backend/app/routers/admin/monitoring.py))
 default `from`/`to` to `None`, and neither frontend page sends them
-([`LLMLogsPage.tsx:77`](../frontend/src/pages/admin/LLMLogsPage.tsx),
-[`PerformancePage.tsx:82`](../frontend/src/pages/admin/PerformancePage.tsx)). With no
+([`LLMLogsPage.tsx:77`](../frontend/src/features/admin/pages/LLMLogsPage.tsx),
+[`PerformancePage.tsx:82`](../frontend/src/features/admin/pages/PerformancePage.tsx)). With no
 predicate on the partition key there is no pruning; and because every index on both tables
 leads with `tenant_id` rather than `created_at`
 (`20260615000001_partition_log_tables.sql:46-51`, `:129-131`), there is no ordered path for

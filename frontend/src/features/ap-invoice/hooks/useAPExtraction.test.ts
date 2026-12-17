@@ -62,8 +62,6 @@ const getAPVendorMapping = vi.mocked(realGetAPVendorMapping)
 const getUsage = vi.mocked(realGetUsage)
 const getPdfInfo = vi.mocked(realGetPdfInfo)
 
-// ─── helpers ──────────────────────────────────────────────────────────────────
-
 // useAPExtraction now pulls copy from the i18n dict via useT(); on error it sets
 // the localized `ap.errProcess` string (English default in tests). Keep this in
 // sync with i18n/dict/.
@@ -82,11 +80,7 @@ function makeProps(overrides: Record<string, unknown> = {}) {
 
 const MOCK_FILE = new File(['%PDF-1.4'], 'invoice.pdf', { type: 'application/pdf' })
 
-/**
- * Vitest's own per-test timeout is 5s, which killed the previewUrl test before the 10s
- * `waitFor` budget below could ever be spent — so the 2026-08-21 flake fix never took
- * effect in a full-suite run. Both numbers are needed; raising only one does nothing.
- */
+/** Vitest's per-test timeout (5s) would cut the 10s `waitFor` budget short; raise both. */
 const PDF_PARSE_TIMEOUT_MS = 15_000
 
 const MOCK_API_RESPONSE = {
@@ -121,8 +115,6 @@ function mockSuccess(data: Record<string, unknown> = MOCK_API_RESPONSE) {
   getAPVendorMapping.mockRejectedValue(new Error('no mapping'))
 }
 
-// ─── tests ────────────────────────────────────────────────────────────────────
-
 describe('useAPExtraction', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -138,8 +130,6 @@ describe('useAPExtraction', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
-
-  // ── F1: runOCR happy path ────────────────────────────────────────────────────
 
   describe('F1: runOCR — happy path', () => {
     it('sets apInvoiceId, headerData, and lineItems from API response', async () => {
@@ -207,7 +197,6 @@ describe('useAPExtraction', () => {
     })
   })
 
-  // ── F1b: vendor column mapping restore ───────────────────────────────────────
   // Every other test in this file mocks getAPVendorMapping as rejected, so neither
   // branch of the restore was covered. The GET wraps the flat map in `mapping` —
   // reading the wrong key here silently drops a vendor's saved column layout.
@@ -263,8 +252,6 @@ describe('useAPExtraction', () => {
     })
   })
 
-  // ── F2: duplicate document ───────────────────────────────────────────────────
-
   describe('F2: duplicate document', () => {
     it('shows duplicate warning modal when is_duplicate=true', async () => {
       mockSuccess({ ...MOCK_API_RESPONSE, is_duplicate: true })
@@ -317,8 +304,6 @@ describe('useAPExtraction', () => {
     })
   })
 
-  // ── F3: out of documents / rate limit ────────────────────────────────────────
-
   describe('F3: billing limits', () => {
     it('shows out-of-documents modal on 402 response', async () => {
       apiFetch.mockResolvedValue({ ok: false, status: 402 } as unknown as Response)
@@ -351,12 +336,11 @@ describe('useAPExtraction', () => {
     })
   })
 
-  // ── F4: no auto-retry (billing safety) ───────────────────────────────────────
   //
   // /extract charges a document credit server-side before calling the LLM. A failed
   // extraction is refunded, but a response lost after a *successful* one is not — and
   // the client can't tell those apart — so a retry risks charging twice for one
-  // document. The old 3x auto-retry did exactly that; extraction now posts once.
+  // document, so extraction posts once.
 
   describe('F4: no auto-retry (billing safety)', () => {
     it('posts /extract exactly once on a 500 — a retry would re-charge a document', async () => {
@@ -423,8 +407,6 @@ describe('useAPExtraction', () => {
     })
   })
 
-  // ── F5: handleFileChange ─────────────────────────────────────────────────────
-
   describe('F5: handleFileChange', () => {
     it(
       'sets file, previewUrl, and triggers runOCR automatically',
@@ -468,8 +450,6 @@ describe('useAPExtraction', () => {
     })
   })
 
-  // ── F6: state manipulation ───────────────────────────────────────────────────
-
   describe('F6: updateHeader / updateItem', () => {
     async function withExtractedData(props: ReturnType<typeof makeProps>) {
       mockSuccess()
@@ -511,7 +491,6 @@ describe('useAPExtraction', () => {
     })
   })
 
-  // ── F8: page selector affordability ──────────────────────────────────────────
   //
   // Every selected page costs a document, so the picker has to know what's left. The
   // lookup is deliberately non-blocking: the picker opens first, and a failed /usage
@@ -556,8 +535,6 @@ describe('useAPExtraction', () => {
       expect(result.current.pdfSelector?.remaining).toBeUndefined()
     })
   })
-
-  // ── F7: resetExtraction ──────────────────────────────────────────────────────
 
   describe('F7: resetExtraction', () => {
     it('clears all extraction state to initial values', async () => {

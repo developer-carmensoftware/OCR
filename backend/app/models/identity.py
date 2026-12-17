@@ -1,8 +1,7 @@
 """Control plane — Identity & Multi-tenancy: Plan, Tenant.
 
-A tenant is a (host, bu_code) pair — one row per Carmen ERP customer+BU.
-Sharing a host across BUs means two distinct tenant rows; quota/config are
-scoped per tenant, so each BU gets its own.
+A tenant is a (host, bu_code) pair: one row per Carmen ERP customer+BU. BUs sharing a
+host are distinct tenants.
 """
 
 import uuid

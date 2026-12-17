@@ -1,11 +1,11 @@
 """
-Unit tests for services/email_ingest_service.py's `_process_attachment` pipeline
-and the `_claim` dedupe ledger.
+Unit tests for services/email_automation/pipeline.py's `_run_document` pipeline
+and services/email_automation/ledger.py's `_claim` dedupe ledger.
 
 Every collaborator (extraction, GL config, Carmen posting, credit consume/refund,
 task creation) is monkeypatched at the name it is imported under in
-email_ingest_service — the same style as test_carmen_proxy.py's `_patch_service`.
-Only `_claim`/`_finish` (the ledger read/write) and the pure JV math in cc_jv.py
+the email_automation modules — the same style as test_carmen_proxy.py's `_patch_service`.
+Only `_claim`/`_finish` (the ledger read/write) and the pure JV math in credit_card/jv.py
 run for real, against a hand-built fake AsyncSession that stores/returns the
 actual EmailDocument ORM instances in memory (no schema, no real DB).
 
@@ -41,9 +41,6 @@ from app.services.shared.carmen import CarmenAPIError
 TENANT_ID = str(uuid4())
 
 
-# ── Fake AsyncSession ──────────────────────────────────────────────────────────
-
-
 class _FakeDB:
     """In-memory stand-in for AsyncSession: real object identity through
     add()/get(), configurable commit() failure for the dedupe path."""
@@ -58,13 +55,11 @@ class _FakeDB:
         # (`or 0`), `_already_pending` treats it as a row and asks `hit is not None`, and
         # `notify_collapsed` treats it as an existing notification row or its absence. A
         # list is consumed one call at a time (a poll doing several scalar reads per
-        # tenant, in call order); a single value repeats for every call, unchanged from
-        # before this had callers that needed more than one answer.
+        # tenant, in call order); a single value repeats for every call.
         self._scalar = scalar
         # `_already_pending`'s own query: the `review_payload` dicts of every row already
         # matching (tenant, status, bank_code, doc_no) — everything it then filters by
-        # `doc_type` in Python. Default empty, matching the old `scalar=None` default it
-        # replaced: "nothing else in the queue for this key".
+        # `doc_type` in Python. Default empty: "nothing else in the queue for this key".
         self._pending_payloads = pending_payloads or []
 
     def add(self, obj):
@@ -79,7 +74,7 @@ class _FakeDB:
         result = MagicMock()
         result.scalars.return_value.all.return_value = self._pending_payloads
         # Same "None is the only safe default" rule as `_scalar` above, extended to the
-        # other two access patterns this fake now has to support: a plain MagicMock's
+        # other two access patterns this fake has to support: a plain MagicMock's
         # `.scalars().first()`/`.scalar_one_or_none()` are themselves truthy Mocks, which
         # would tell an unrelated caller (e.g. `_ar_setting`, `_settlement_recently_posted`
         # on the ordinary fee-invoice path) that a row exists when none was ever queued.
@@ -106,7 +101,7 @@ def _session_factory(fake_db: _FakeDB):
 
 @contextmanager
 def _patch_sessions(factory):
-    """`async_session` the way the pre-split email_ingest_service had it: one binding.
+    """`async_session` as one binding.
 
     The same functions now live in four modules, each with its own
     `from app.database import async_session`, so patching only `ingest` would leave every
@@ -119,8 +114,6 @@ def _patch_sessions(factory):
             stack.enter_context(patch.object(mod, "async_session", factory))
         yield
 
-
-# ── Fixtures ────────────────────────────────────────────────────────────────────
 
 MAPPINGS = {
     "commission": {"dept": "GEN", "acc": "5100"},
@@ -287,9 +280,6 @@ async def _run(
     return outcome, p
 
 
-# ── Happy path ───────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_happy_path_posts_and_records_ledger():
     db = _FakeDB()
@@ -362,8 +352,8 @@ async def test_auto_post_stamps_what_a_late_filing_needs_after_the_row_is_finish
 
 @pytest.mark.asyncio
 async def test_a_parked_failure_rings_no_bell_of_its_own():
-    """A Carmen refusal used to write `document_failed` here, because the row was finished.
-    It parks now, and the bell for it is raised once per BU per poll by `_notify_pending`
+    """A Carmen refusal parks, so no `document_failed` bell is written for it; the bell is
+    raised once per BU per poll by `_notify_pending`
     instead — a dead credential fails EVERY document of the BU, which is exactly the
     twenty-row burial that batching rule exists to prevent."""
     db = _FakeDB()
@@ -417,10 +407,10 @@ async def test_a_file_no_rule_wanted_does_not_notify():
 
 @pytest.mark.asyncio
 async def test_a_stranger_emailing_the_tag_rings_no_bell():
-    """`sender_not_allowed` left `NOTIFIABLE_SKIPS` 2026-09-23: anyone who learns the +tag
+    """`sender_not_allowed` is not in `NOTIFIABLE_SKIPS`: anyone who learns the +tag
     address could make it fire, for a document the customer never sent and cannot act on.
     The ledger row still exists (`#/admin/email`, the settings page) — only the bell is
-    silent now."""
+    silent."""
     db = _FakeDB()
     outcome, _ = await _run(
         db,
@@ -438,11 +428,11 @@ async def test_a_stranger_emailing_the_tag_rings_no_bell():
 
 @pytest.mark.asyncio
 async def test_posting_stamps_submitted_at_so_the_duplicate_guard_sees_it():
-    """The whole reason a re-forwarded document used to post twice.
+    """Without this stamp a re-forwarded document posts twice.
 
     `is_duplicate` on the way in reads `submitted_at IS NOT NULL`; only the wizard
     ever wrote it, so this job was blind to its own postings (JV 966 + 967 for one
-    SIAMPAY report, 2026-08-04).
+    SIAMPAY report).
     """
     db = _FakeDB()
     extracted = _extracted()
@@ -491,9 +481,6 @@ async def test_already_submitted_document_never_reaches_carmen():
     p.refund_document.assert_not_called()  # the model read it — the charge stands
 
 
-# ── Gates ──────────────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_a_bu_with_no_mappings_gets_ai_ones_offered_and_the_document_reviewed():
     """A BU that never opened the mapping page: the AI fills the gap, a human confirms it.
@@ -501,11 +488,11 @@ async def test_a_bu_with_no_mappings_gets_ai_ones_offered_and_the_document_revie
     Auto-post posts what is ready to post, and a GL rule invented thirty seconds ago is the
     definition of a document that is not — so the JV waits for a person.
 
-    **The guess is not written to the BU's config here.** It was, until 2026-09-04, and that
-    is what made the check happen once per *document that arrived first* rather than once
-    per payment type: the second copy of the statement found the rule already saved, carried
-    no flag, and auto-posted on something nobody had read (KTC and SiamPay did exactly that,
-    JV 1023 and 1026). The pairs ride on the ledger row instead — `suggested` — and the
+    **The guess is not written to the BU's config here** (decision-log #25: only a human's
+    approval does that). Writing it would make the check happen once per *document that
+    arrived first* rather than once per payment type: the second copy of the statement would
+    find the rule already saved, carry no flag, and auto-post on something nobody had read
+    (KTC and SiamPay did exactly that, JV 1023 and 1026). The pairs ride on the ledger row instead — `suggested` — and the
     review screen writes them when a person presses Approve.
     """
     db = _FakeDB()
@@ -522,7 +509,7 @@ async def test_a_bu_with_no_mappings_gets_ai_ones_offered_and_the_document_revie
     assert row.review_payload["flags"] == ["mapping_guessed"]
     # Which rules were invented, so the review screen marks those and not every field.
     assert row.review_payload["guessed"] == sorted(MAPPINGS)
-    # And WHAT was invented, because the config no longer holds it: without this the
+    # And WHAT was invented, because the config does not hold it: without this the
     # reviewer opens a document whose pickers are empty and the AI's work is gone.
     assert row.review_payload["suggested"] == MAPPINGS
     p.post_gljv.assert_not_awaited()
@@ -533,13 +520,12 @@ async def test_a_bu_with_no_mappings_gets_ai_ones_offered_and_the_document_revie
 async def test_mapping_incomplete_parks_and_keeps_the_charge_when_ai_cannot_fill_it():
     """No LLM answer, or Carmen's GL master was unreachable — with `auto_post` ON.
 
-    This used to stop here, which threw away a reading the BU had paid for. It parks
-    instead: the review screen maps in place, so the one thing that can clear this is a
+    It parks rather than stopping, which would throw away a reading the BU had paid for
+    (decision-log #22): the review screen maps in place, so the one thing that can clear this is a
     person, and the queue is where they are.
 
-    It carries no `reason_code` any more. The `mapping_incomplete` raise was the auto-post
-    half of a branch whose other half already fell through to the fork, and a gap in the GL
-    mapping is now simply one of the flags that keeps a document out of auto-post — one
+    It carries no `reason_code`: a gap in the GL
+    mapping is simply one of the flags that keeps a document out of auto-post — one
     path for both modes, which is what stops the two drifting on what the row says.
     """
     db = _FakeDB()
@@ -562,11 +548,10 @@ async def test_mapping_incomplete_parks_and_keeps_the_charge_when_ai_cannot_fill
 
 @pytest.mark.asyncio
 async def test_a_document_the_ai_cannot_map_parks_for_review_instead_of_failing():
-    """The same dead end with review ON is not a dead end any more.
+    """The same dead end with review ON is not a dead end.
 
-    Before 2026-08-31 this failed either way, and clearing it meant finding the mapping
-    page with the document no longer in front of you. The review screen maps in place, so
-    an unmappable payment type is now a question rather than an ending — and the row has
+    The review screen maps in place, so
+    an unmappable payment type is a question rather than an ending — and the row has
     to carry which types are unmapped, because the reviewer's screen cannot re-derive them
     from a config that keeps moving.
     """
@@ -678,9 +663,6 @@ async def test_extraction_failure_is_the_one_case_that_still_refunds():
     p.refund_document.assert_awaited_once()  # exactly once — never double-refunded
 
 
-# ── Carmen outcomes ────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_carmen_declines_jv_parks_but_does_not_refund():
     """Carmen refuses JVs for reasons a human standing there can fix — a closed period, a
@@ -723,8 +705,8 @@ async def test_a_silent_carmen_refusal_still_names_its_code():
 
 @pytest.mark.asyncio
 async def test_carmen_401_is_a_credential_failure_not_a_rejection():
-    """2026-08-28: three documents were filed as "Carmen rejected the JV" when the BU's
-    posting token had died. Different reason, different fixer, different screen.
+    """A dead posting token must not be filed as "Carmen rejected the JV" (decision-log #18).
+    Different reason, different fixer, different screen.
 
     It parks all the same. A dead credential fails every document of the BU, and every one
     of them was charged — parking makes them all postable the moment the token is replaced,
@@ -755,8 +737,8 @@ async def test_a_dead_credential_found_reading_the_gl_master_says_so():
     posting credential is discovered *there* first. It used to be caught and turned into an
     empty suggestion, which left the document parked as `mapping_missing` — sending the
     reader to the mapping page to fix a credential — while `mark_token_unverified` never
-    ran and the bell said nothing. carmencloud sat like that on 2026-09-04: one row saying
-    the wrong thing was the only symptom.
+    ran and the bell said nothing. One row saying
+    the wrong thing would be the only symptom.
     """
     db = _FakeDB()
     outcome, p = await _run(
@@ -786,7 +768,7 @@ async def test_a_dead_credential_found_reading_the_gl_master_says_so():
 async def test_the_documents_own_verdict_outranks_a_dead_credential(
     conflict, is_duplicate, reason, error
 ):
-    """F-6 (2026-09-24 QA): a foreign-TIN document sent to a BU whose token had died was
+    """F-6: a foreign-TIN document sent to a BU whose token had died was
     parked as `carmen_unauthorized` — the suggester's 401 pre-empted the tax-ID check, so
     the reviewer was sent to fix a credential and never told the document was not theirs.
     The document keeps its own reason; the credential is still flagged for the BU."""
@@ -866,9 +848,6 @@ async def test_carmen_transport_failure_parks_with_the_double_post_caveat():
     p.refund_document.assert_not_called()  # fate unknown — never auto-refund a maybe-posted JV
 
 
-# ── Gate: the optional owner-address layer ────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_mail_from_no_registered_address_is_stopped_before_any_spend():
     """Second layer over the tag, and free. The tag still decided *whose* ledger this
@@ -906,7 +885,7 @@ async def test_an_empty_owner_list_refuses_nothing():
     assert outcome == "posted"
 
 
-# ── Gate: an attachment no rule claims is never extracted ─────────────────────
+# Gate: an attachment no rule claims is never extracted
 
 
 @pytest.mark.asyncio
@@ -1004,10 +983,10 @@ async def test_a_rule_never_picks_the_extraction_layout():
 @pytest.mark.asyncio
 async def test_the_document_outranks_the_rule_that_matched_it():
     """The exact reported bug: one broad rule is the sole match for every bank's files,
-    and used to label all of them itself. The issuer printed on the page wins, and the
+    and must not label all of them itself. The issuer printed on the page wins, and the
     reviewer is told which rule over-reached.
 
-    And now there IS a reviewer. The warning is a flag, so a document whose rule
+    And there IS a reviewer. The warning is a flag, so a document whose rule
     over-reached parks rather than auto-posting — which is what makes the sentence below
     worth writing: a mis-scoped pattern is caught before it has filed a JV against the
     wrong vendor, rather than explained afterwards to nobody.
@@ -1025,8 +1004,8 @@ async def test_the_document_outranks_the_rule_that_matched_it():
     assert outcome == "pending_review"
     p.post_gljv.assert_not_awaited()
     assert db.added[0].bank_code == "KTC"
-    # Both banks pinned: the sentence itself lives in `i18n/dict.ts` (in two languages)
-    # since the pipeline stopped composing prose, but a warning naming the wrong rule —
+    # Both banks pinned: the sentence itself lives in `i18n/dict.ts` (in two languages),
+    # but a warning naming the wrong rule —
     # or naming neither — is one the reviewer cannot act on, which is the same as no
     # warning at all.
     assert [w.code for w in extracted.warnings] == ["bankMismatch"]
@@ -1069,13 +1048,12 @@ async def test_the_model_naming_its_issuer_beats_the_header_fields():
 
 @pytest.mark.asyncio
 async def test_three_banks_in_one_poll_come_out_as_three_banks():
-    """The reported bug, at the size it was reported: several rules, several banks, one
-    mailbox run, and every document used to come back labelled with the one rule whose
-    pattern was broad enough to catch them all."""
+    """Several rules, several banks, one mailbox run: no document may come back labelled
+    with the one rule whose pattern is broad enough to catch them all."""
     db = _FakeDB()
     rules = [
-        # The broad one. Sole match for anything the two below miss — which used to make
-        # it the answer for every bank.
+        # The broad one. Sole match for anything the two below miss — it must not become
+        # the answer for every bank.
         {"bank_code": "SCB", "filename_patterns": [".pdf"], "is_active": True},
         {"bank_code": "KTC", "filename_patterns": ["MDR"], "is_active": True},
         {"bank_code": "BAY", "filename_patterns": ["krungsri"], "is_active": True},
@@ -1112,7 +1090,7 @@ async def test_three_banks_in_one_poll_come_out_as_three_banks():
     ]
 
 
-# ── The second factor: the tax ID verifies, it no longer routes ───────────────
+# The second factor: the tax ID verifies, it does not route
 
 
 @pytest.mark.asyncio
@@ -1177,8 +1155,8 @@ async def test_a_resent_copy_of_a_tax_mismatched_document_does_not_queue_twice()
     """The dedupe guard is consulted before the tax-ID check, so it covers a document that
     parked *with a reason* too.
 
-    It used to sit after it: a bank re-sending a statement whose tax ID had already parked
-    one row raised `tax_id_mismatch` a second time and put two identical rows in front of
+    It must not sit after it: a bank re-sending a statement whose tax ID had already parked
+    one row would raise `tax_id_mismatch` a second time and put two identical rows in front of
     the same reviewer — the exact thing `_already_pending` was written to prevent.
     """
     db = _FakeDB()
@@ -1198,10 +1176,10 @@ async def test_a_resent_copy_of_a_tax_mismatched_document_does_not_queue_twice()
 
 @pytest.mark.asyncio
 async def test_a_near_duplicate_of_a_posted_document_parks_instead_of_posting():
-    """F-7 (2026-09-25 QA): a KBank receipt was posted once as `041125E00023869767` — the
+    """F-7: a KBank receipt was posted once as `041125E00023869767` — the
     printed `041125E00023869` plus a misread `767`. Both duplicate checks compare doc_no
     exactly, so a correct reading of the same receipt would have posted a second JV. It
-    now parks — not refused: nothing proves they are the same statement — with the other
+    parks — not refused: nothing proves they are the same statement — with the other
     number named, and it never auto-posts."""
     db = _FakeDB()
     outcome, p = await _run(
@@ -1253,7 +1231,7 @@ async def test_a_document_printing_no_matching_tax_id_still_posts():
     p.foreign_tax_id.assert_awaited_once()
 
 
-# ── Dedupe: one atomic claim, before anything is opened or extracted ──────────
+# Dedupe: one atomic claim, before anything is opened or extracted
 
 
 @pytest.mark.asyncio
@@ -1281,7 +1259,7 @@ async def test_claim_dedupes_on_integrity_error_second_attempt():
     db.rollback.assert_awaited_once()
 
 
-# ── Routing: the envelope names the owner, before any money is spent ──────────
+# Routing: the envelope names the owner, before any money is spent
 
 ADDRESS = "AIAGENT@carmensoftware.com"
 TAGGED = "Delivered-To: AIAGENT+a1b2c3d4@carmensoftware.com"
@@ -1517,7 +1495,7 @@ async def test_every_attachment_of_one_message_gets_its_own_outcome():
     assert process.await_count == 2
 
 
-# ── An attachment we cannot read is not the same as no attachment ─────────────
+# An attachment we cannot read is not the same as no attachment
 
 
 class _RoutingDB(_FakeDB):
@@ -1611,8 +1589,6 @@ def test_disambiguation_never_lands_on_a_name_the_message_already_uses():
     ]
 
 
-# ── Gmail's forwarding confirmation ───────────────────────────────────────────
-
 _CONFIRM = "forwarding-noreply@google.com"
 _CONFIRM_SUBJECT = "(#123456789) Gmail Forwarding Confirmation - Receive Mail from x@y.com"
 
@@ -1666,10 +1642,8 @@ async def test_a_bank_document_is_not_diverted_by_a_hash_number_in_its_subject()
     process.assert_awaited_once()
 
 
-# ── Following the confirmation link ───────────────────────────────────────────
-
-# The real thing, captured from the dev mailbox on 2026-08-07 (Thai personal Gmail,
-# tokens shortened). Fabricating this fixture would have hidden the two findings it
+# A real Gmail confirmation, captured from the dev mailbox (Thai personal Gmail,
+# tokens shortened). A fabricated fixture would hide the two findings it
 # carries: there is **no confirmation code anywhere in it**, and the cancel link sits
 # right beside the confirm link differing by a single letter.
 _REAL_THAI_CONFIRM_SUBJECT = "(การยืนยันการส่งต่อของ Gmail - รับอีเมลจาก mazato0987@gmail.com"
@@ -1746,14 +1720,10 @@ async def test_a_failed_confirmation_is_not_recorded_and_does_not_break_the_poll
     confirmed.assert_not_awaited()
 
 
-# ── run_ingest ────────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_run_ingest_summarises_every_message_and_records_the_job_run():
-    """`job_runs` is what puts this job on #/admin/jobs at all — until now it returned
-    a dict to its caller and wrote nothing, so a job that spends money on every poll
-    was absent from the one page that answers "is the machine running?"."""
+    """`job_runs` is what puts this job on #/admin/jobs at all — a job that spends money on every poll
+    must appear on the one page that answers "is the machine running?"."""
     messages = [
         {"uid": "1", "message_id": "<a>", "subject": "s", "from": "f", "recipients": []},
         {"uid": "2", "message_id": "<b>", "subject": "s", "from": "f", "recipients": []},
@@ -1810,7 +1780,7 @@ async def test_a_quiet_poll_raises_no_alert():
     alert.assert_not_awaited()
 
 
-# ── The LLM cost is attributed, not parked ────────────────────────────────────
+# The LLM cost is attributed, not parked
 
 
 @pytest.mark.asyncio
@@ -1864,13 +1834,13 @@ async def test_log_llm_usage_writes_the_row_with_the_tenant_in_context():
     assert str(db.added[0].tenant_id) == TENANT_ID
 
 
-# ── Opening the file, before anything is charged ──────────────────────────────
+# Opening the file, before anything is charged
 
 
 @pytest.mark.asyncio
 async def test_a_disguised_file_is_refused_before_the_llm_sees_it():
     """`ensure_pdf_openable` is a no-op for non-PDFs, so a .jpg that is really a text
-    file used to reach the vision model and be paid for."""
+    file must not reach the vision model and be paid for."""
     with pytest.raises(pipeline._Skip) as exc:
         await pipeline._open_or_fail(b"not an image at all", "statement.jpg", [])
     assert exc.value.reason_code == "unreadable_document"
@@ -1879,9 +1849,6 @@ async def test_a_disguised_file_is_refused_before_the_llm_sees_it():
 @pytest.mark.asyncio
 async def test_a_real_jpeg_passes_the_magic_byte_gate():
     assert await pipeline._open_or_fail(b"\xff\xd8\xff" + bytes(20), "statement.jpg", []) is None
-
-
-# ── Attachments: a cap, and forward-as-attachment ─────────────────────────────
 
 
 def _mime(parts):
@@ -1931,9 +1898,6 @@ def test_a_forward_as_attachment_still_yields_the_inner_pdf():
     assert found[0][1] == b"%PDF-1.4 inner"
 
 
-# ── Zip: the shape banks actually deliver ─────────────────────────────────────
-
-
 def _zip(entries, **kwargs):
     """A zip archive in memory. `entries` is [(name, payload)]."""
     import io
@@ -1950,7 +1914,7 @@ def test_a_bank_zip_is_expanded_into_the_documents_inside_it():
     """Measured against a real delivery: one `.zip` holding the e-tax invoice PDF, a
     summary PDF and a CSV. The inner document names are what the BU's `filename_patterns`
     see, so the customer decides which of them is worth a credit — same as a direct
-    attachment. Before this, the whole mail counted as "no attachment" and vanished
+    attachment. The whole mail must not count as "no attachment" and vanish
     with no ledger row at all. The CSV is neither of the two documents — see the sidecar
     test below for where it actually goes."""
     blob = _zip(
@@ -1970,7 +1934,7 @@ def test_a_bank_zip_is_expanded_into_the_documents_inside_it():
 
 def test_a_csv_inside_the_zip_is_a_sidecar_not_a_document():
     """The CSV from the real delivery above: never a document, never ledgered, never
-    counted against the attachment cap — `email_ingest_service.py` is the only reader,
+    counted against the attachment cap — `email_automation/ingest.py` is the only reader,
     via `kbank_tax_summary.parse`."""
     blob = _zip(
         [
@@ -2053,9 +2017,6 @@ def test_an_unreadable_member_is_skipped_and_the_rest_still_arrive(monkeypatch):
     assert _accepted(_mime([("mail.zip", blob)])) == ["open.pdf"]
 
 
-# ── Selecting the mailbox ─────────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     "configured,sent",
     [
@@ -2112,11 +2073,10 @@ _WHEN = datetime(2026, 8, 18, 9, 30, tzinfo=timezone(timedelta(hours=7))).timest
 @pytest.mark.parametrize(
     "fetched",
     [
-        # **The shape imap.gmail.com actually returns** (measured 2026-08-18): the RFC822
+        # **The shape imap.gmail.com actually returns**: the RFC822
         # literal first, INTERNALDATE in the trailing chunk. Reading it out of the first
-        # chunk — which the original hand-built fixture looked like — yielded None for
-        # every real message, leaving the enabled_at filter inert against the one server
-        # this product runs on while the test suite stayed green.
+        # chunk yields None for every real message, leaving the enabled_at filter inert
+        # against the one server this product runs on.
         [
             (b"51 (UID 52 RFC822 {%d}" % len(_RAW), _RAW),
             b' INTERNALDATE "18-Aug-2026 09:30:00 +0700" FLAGS (\\Seen))',
@@ -2329,7 +2289,7 @@ async def test_the_purge_does_nothing_where_imap_is_off(monkeypatch):
 
 
 def test_the_queue_is_the_done_flag_never_unseen(monkeypatch):
-    """F-1 (2026-09-24 QA): with `SEARCH UNSEEN` as the queue, anybody who read the mailbox —
+    """F-1: with `SEARCH UNSEEN` as the queue, anybody who read the mailbox —
     a person in Gmail, a mail client, another deployment — made mail drop out of every poll
     with no trace. Both searches must ask for "not done", and neither may mention UNSEEN."""
     box = _searching_box(monkeypatch, b"")
@@ -2356,8 +2316,7 @@ def test_the_confirmation_sweep_peeks_and_reads_the_same_queue(monkeypatch):
 
 
 def test_an_odd_fetch_response_is_left_pending_but_logged(monkeypatch, caplog):
-    """This skip used to leave no trace anywhere. It still leaves the mail pending (the next
-    poll tries again) but now says so."""
+    """This skip leaves the mail pending (the next poll tries again) and says so."""
     box = _searching_box(monkeypatch, b"9")  # FETCH answers ("OK", [None])
     with caplog.at_level("WARNING", logger=imap.logger.name):
         messages, _ = ingest.fetch_pending(10)
@@ -2393,8 +2352,6 @@ def test_every_mailbox_connection_carries_a_socket_timeout(monkeypatch):
     assert imap._connect() is box
     assert imap.imaplib.IMAP4_SSL.call_args.kwargs["timeout"] == imap.IMAP_TIMEOUT_SECONDS
 
-
-# ── Gmail confirmation sweep (the 1-minute job) ───────────────────────────────
 
 CONFIRM_LINK = "https://mail-settings.google.com/mail/vf-%5BABC-123%5D"
 INGEST_ADDR = "aragent@carmensoftware.com"
@@ -2511,9 +2468,6 @@ async def test_a_sweep_already_in_flight_is_skipped_not_queued():
     async with ingest._sweep_lock:
         with patch.object(ingest.settings, "imap_host", "imap.example.com"):
             assert await ingest.sweep_confirmations() == {"status": "busy"}
-
-
-# ── Running out of documents mid-backlog ──────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -2678,7 +2632,7 @@ async def test_a_poll_that_dies_before_the_ledger_leaves_its_mail_unread():
     """The loss this inversion exists to prevent.
 
     A process killed between the fetch and the ledger write — a deploy, an OOM, a
-    request the caller gave up on — used to leave the whole batch `\\Seen`: read,
+    request the caller gave up on — must not leave the whole batch `\\Seen`: read,
     unclaimed, and recorded in no table at all. Nothing flagged means nothing lost.
     """
     mark = MagicMock()
@@ -2737,7 +2691,7 @@ async def test_a_poll_already_running_is_skipped_not_stacked():
             assert await ingest.run_ingest() == {"status": "busy"}
 
 
-# ── job_runs is written only when there is something to say ───────────────────
+# job_runs is written only when there is something to say
 
 
 @pytest.mark.asyncio
@@ -2759,7 +2713,7 @@ async def test_a_failed_poll_writes_a_job_run_even_with_no_mail():
     assert db.added[0].error_message == "IMAP login refused"
 
 
-# ── The review fork: stop one step short of Carmen ────────────────────────────
+# The review fork: stop one step short of Carmen
 
 
 @pytest.mark.asyncio
@@ -2882,13 +2836,12 @@ async def test_a_clean_document_is_flagged_as_nothing_to_see():
     assert db.added[0].review_payload["flags"] == []
 
 
-# ── Auto-post posts what is ready to post ─────────────────────────────────────
+# Auto-post posts what is ready to post
 #
 # `auto_post` decides whether a *clean* document waits. It never decides whether a doubtful
 # one does: `_review_flags` is the gate as well as the row's reason line, deliberately one
 # predicate, so a document the reviewer would have been given a reason for can never post
-# behind their back. Before this, a reading with warnings, lines that did not reconcile, or
-# a GL rule the AI had just invented reached the customer's ledger exactly like a clean one.
+# behind their back.
 
 
 @pytest.mark.asyncio
@@ -2911,8 +2864,7 @@ async def test_auto_post_posts_a_document_with_nothing_flagged():
     "label,overrides,expected_flag",
     [
         # The extractor said something about the reading — an assumed VAT rate, a
-        # reconciliation drift, a rule that over-reached. Ignored by auto-post until now,
-        # which is the gap this closes (noted 2026-08-18, parked).
+        # reconciliation drift, a rule that over-reached. Auto-post must hold it.
         ("warnings", {"warnings": ["Assumed a 7% VAT rate"]}, "warnings"),
         # A misread digit. The JV would post unbalanced.
         (
@@ -2995,7 +2947,7 @@ async def test_finishing_a_document_clears_the_review_payload():
     assert row.review_payload is None
 
 
-# ── Backpressure: a queue nobody reads stops costing money ────────────────────
+# Backpressure: a queue nobody reads stops costing money
 
 
 @pytest.mark.asyncio
@@ -3033,10 +2985,9 @@ async def test_a_backlog_under_the_cap_keeps_ingesting():
 async def test_auto_post_is_held_by_the_backlog_too():
     """The cap is unconditional, and this is the case it was missing.
 
-    It used to be skipped with `auto_post` on, on the reasoning that nothing parked there so
-    the count was meaningless. Two changes made that false: decision #51 let a post-extraction
-    refusal park under either setting, and auto-post then narrowed to documents with nothing
-    flagged. A BU running auto-post now parks routinely — so without this a dead credential
+    It applies with `auto_post` on too: decision-log #22 lets a post-extraction
+    refusal park under either setting, and decision-log #24 narrows auto-post to documents
+    with nothing flagged. A BU running auto-post now parks routinely — so without this a dead credential
     fills their queue while every one of those documents is still charged for.
     """
     outcomes, _, process = await _route(
@@ -3076,7 +3027,7 @@ async def test_an_unnumbered_document_is_never_called_a_duplicate():
     assert await ledger._already_pending(TENANT_ID, "KTC", None, "fee_invoice") is False
 
 
-# ── Approve and reject: the human's two verbs ─────────────────────────────────
+# Approve and reject: the human's two verbs
 
 
 def _pending_row(**overrides):
@@ -3268,8 +3219,7 @@ async def test_approve_posts_the_rows_the_reviewer_saw():
 @pytest.mark.asyncio
 async def test_approve_refuses_a_line_with_money_and_no_account():
     """The screen blocks this; the API must too. Carmen would refuse it only after the
-    post, as `carmen_rejected`, with nothing saying which line lacked a code (2026-10-05
-    end-to-end run, F-3). A display-only zero leg with no account is not a problem."""
+    post, as `carmen_rejected`, with nothing saying which line lacked a code (F-3). A display-only zero leg with no account is not a problem."""
     row = _pending_row()
     db = _ReviewDB(row)
     rows = [
@@ -3372,7 +3322,7 @@ async def test_a_rejected_jv_leaves_the_document_reviewable():
 
 @pytest.mark.asyncio
 async def test_a_live_claim_turns_a_second_approve_away():
-    """DEF-1 (2026-09-24 QA). The claim is taken before Carmen is called and lives in the
+    """DEF-1: the claim is taken before Carmen is called and lives in the
     row, so a second reviewer arriving mid-post gets a 409 instead of a second JV."""
     row = _pending_row(posting_started_at=datetime.now(UTC))
     db = _ReviewDB(row)
@@ -3537,7 +3487,7 @@ async def test_reject_without_a_reason_stores_none_not_an_empty_string():
     assert row.error_message is None
 
 
-# ── One bell row per BU, kept current rather than duplicated ──────────────────
+# One bell row per BU, kept current rather than duplicated
 
 
 @pytest.mark.asyncio
@@ -3568,7 +3518,7 @@ async def test_each_bu_in_one_poll_is_told_separately():
 
 @pytest.mark.asyncio
 async def test_a_queue_holding_blocked_documents_says_so_in_the_same_row():
-    """A parked failure must not go silent — but it no longer gets a row of its own. It
+    """A parked failure must not go silent — but it gets no row of its own. It
     rides in the same "waiting for review" row the count already carries, so a dead
     credential failing every document of the BU still shows as one line, not two."""
     db = _FakeDB(scalar=[20, 7, None])
@@ -3672,3 +3622,18 @@ async def test_a_session_with_no_display_name_still_records_the_id():
     assert row.reviewed_by == "u-1"
     assert row.reviewed_by_name is None
     assert row.status == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_release_retries_before_giving_up_on_the_claim():
+    """One transient DB error must not leave the claim behind: a row that stays reads
+    'already handled' for ever and the held document is lost."""
+    row = object()
+    db = AsyncMock()
+    db.get = AsyncMock(side_effect=[RuntimeError("db down"), row])
+    db.delete = AsyncMock()
+    db.commit = AsyncMock()
+    with _patch_sessions(_session_factory(db)):
+        await ledger._release(uuid4())
+    db.delete.assert_awaited_once_with(row)
+    db.commit.assert_awaited_once()

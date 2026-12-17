@@ -28,8 +28,6 @@ function num(v: string | number | null): number {
   return typeof v === 'string' ? Number(v) : (v ?? 0)
 }
 
-// ── Loading skeletons (mirror the real slip viewer + proforma document) ────────
-
 function DocSkeleton() {
   return (
     <div className="orev-docsk" aria-hidden="true">
@@ -66,7 +64,7 @@ function DocSkeleton() {
   )
 }
 
-// ── Verify facts (display only — admin matches these against the slip) ─────────
+// Display only: the admin matches these against the slip.
 
 function VerifyFacts({
   order,
@@ -133,8 +131,6 @@ function VerifyFacts({
     </div>
   )
 }
-
-// ── Contact buyer ─────────────────────────────────────────────────────────────
 
 function ContactBuyer({
   proforma,
@@ -228,8 +224,6 @@ function ContactBuyer({
   )
 }
 
-// ── Company credits & order history (lazy, collapsible) ───────────────────────
-
 function CompanyPanel({
   tenantId,
   history,
@@ -316,8 +310,6 @@ function CompanyPanel({
     </details>
   )
 }
-
-// ── Workspace orchestrator ────────────────────────────────────────────────────
 
 interface WsState {
   slipUrl: string | null
@@ -408,8 +400,7 @@ export default function OrderWorkspace({
           proforma: docs.find(d => d.doc_type === 'proforma') ?? null,
         })
       })
-      // Swallowing this left the proforma column showing a loading skeleton forever,
-      // with no way for the reviewer to tell "still loading" from "failed to load".
+      // Surface the failure: otherwise the proforma column shows a skeleton forever.
       .catch(() => alive && dispatch({ type: 'SET_DOCS_ERR' }))
     if (order.tenant_id) {
       listCreditOrders('all', order.tenant_id)

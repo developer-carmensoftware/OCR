@@ -108,12 +108,12 @@ describe('buildJvRows', () => {
   })
 })
 
-// Ticket D (2026-09-22): one description mechanism, not two. The fee-invoice path's
-// plain `base - docDate` concatenation and a settlement JV's template both go through
-// the same decision now — twin of cc_jv.py's render_description/build_gljv_payload
-// tests, so a change to one side without the other shows up here.
+// One description mechanism, not two: the fee-invoice path and a settlement JV's template
+// both go through the same decision. Twin of credit_card/jv.py's
+// render_description/build_gljv_payload tests, so a change to one side without the other
+// shows up here.
 describe('buildGljvPayload — Description', () => {
-  // 2026-09-30: no auto ` - docDate` any more — the date is there only where a tag puts it.
+  // No auto ` - docDate`: the date is there only where a tag puts it.
   it('posts a value with no template tag exactly as saved — no date appended', () => {
     const payload = buildGljvPayload([], {
       docDate: '15/06/2026',
@@ -128,7 +128,7 @@ describe('buildGljvPayload — Description', () => {
     expect(payload.Description).toBe('Credit Card Commission')
   })
 
-  // 2026-09-30: no BU-wide fallback either — a bank with no entry posts no description.
+  // No BU-wide fallback either: a bank with no entry posts no description.
   it('posts no description for a bank with no wording of its own, even if another bank has one', () => {
     const payload = buildGljvPayload([], {
       docDate: '15/06/2026',
@@ -176,8 +176,8 @@ describe('buildGljvPayload — Description', () => {
   })
 })
 
-// 2026-09-30: the screens edit a description as text + the fields attached after it, so a
-// token is never in a text box where one backspace could break it.
+// The screens edit a description as text + the fields attached after it, so a token is
+// never in a text box where one backspace could break it.
 describe('splitDescription / joinDescription', () => {
   const SD = '{Settlement_Date}'
   const BN = '{Bank_Name}'

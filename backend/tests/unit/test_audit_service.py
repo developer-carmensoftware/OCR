@@ -29,9 +29,6 @@ def _session(tenant_id="t-001", carmen_user_id="u-1", username="alice"):
     return SimpleNamespace(tenant_id=tenant_id, carmen_user_id=carmen_user_id, username=username)
 
 
-# ── log_action ────────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_log_action_buffers_a_row_instead_of_writing():
     await aud.log_action(_session(), aud.AuditAction.EXTRACT, resource="credit_card")
@@ -101,9 +98,6 @@ async def test_log_admin_action_records_the_before_after_diff():
     assert row["after_value"] == {"enabled": False}
 
 
-# ── Buffer bounds ─────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_buffer_drops_oldest_rows_past_the_hard_cap():
     """If the flush task dies, the buffer must shed rows rather than the process.
@@ -137,9 +131,6 @@ async def test_a_quiet_buffer_does_not_schedule_a_flush():
         aud._enqueue({"action": "ONE"})
 
     flush.assert_not_called()
-
-
-# ── flush ─────────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio

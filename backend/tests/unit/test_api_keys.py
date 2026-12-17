@@ -1,7 +1,7 @@
 """CA-93 — the per-tenant API key Carmen's PMS webhook authenticates with.
 
 What is pinned: a key only works for its own scope and not after it expires, a new key
-for a BU and PMS replaces the old one, and the plaintext hashes to the stored row. Revoked
+for a BU and PMS replaces the previous one, and the plaintext hashes to the stored row. Revoked
 keys and dead tenants are filtered in the SQL, which a mock DB cannot exercise — run
 against the dev DB instead.
 """
@@ -29,9 +29,6 @@ def _key(**kw):
         "expires_at": None,
     }
     return SimpleNamespace(**{**fields, **kw})
-
-
-# ── the key ───────────────────────────────────────────────────────────────────
 
 
 def test_generated_key_hashes_to_what_is_stored():
@@ -96,7 +93,7 @@ async def test_authenticate_with_no_token_never_queries():
     db.scalar.assert_not_awaited()
 
 
-# ── issue: one live key per BU and PMS (decision-log #44) ──────────────────────
+# issue: one live key per BU and PMS (decision-log #44)
 
 
 @pytest.mark.asyncio
@@ -129,9 +126,6 @@ async def test_two_generates_at_once_is_a_conflict():
     )
     with pytest.raises(ConflictError):
         await api_keys.issue(db, uuid4(), "comanche hook", "comanche", actor="user:u-1")
-
-
-# ── admin: revoke ─────────────────────────────────────────────────────────────
 
 
 def _admin(tenant_scope=""):
@@ -222,6 +216,6 @@ def test_a_row_names_its_business_unit_by_code_and_host():
         "gh.carmen4.com",
         "Grand Hotel (gh01)",
     )
-    # A key with no live tenant (the old POC keys) still renders, with nothing to name.
+    # A key with no live tenant still renders, with nothing to name.
     orphan = api_keys.key_row(SimpleNamespace(**{**vars(key), "tenant_id": None}), info)
     assert (orphan["bu_code"], orphan["tenant_host"], orphan["tenant_name"]) == (None, None, None)

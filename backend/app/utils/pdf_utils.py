@@ -1,11 +1,10 @@
 """
 PDF utilities: page counting, page selection, and thumbnail generation.
-Uses PyMuPDF (fitz) — must be installed via: pip install pymupdf
+Uses PyMuPDF (fitz).
 
-Hardened against malicious PDFs: output pixmap dimensions are clamped and the
-number of pages handled per call is capped, so a crafted PDF (huge mediabox /
-thousands of pages) cannot exhaust worker memory/CPU. Callers should
-additionally wrap the (blocking) render in an asyncio timeout.
+Hardened against malicious PDFs: pixmap dimensions are clamped and pages per call are
+capped, so a huge mediabox or thousands of pages cannot exhaust the worker. Callers
+should also wrap the blocking render in an asyncio timeout.
 """
 
 import asyncio
@@ -16,11 +15,10 @@ import fitz  # PyMuPDF
 from app.exceptions import ExtractionError, PdfPasswordRequired
 
 MAX_PAGES_PER_CALL = 5
-# Upper bound for rasterisation. A malicious PDF can declare an enormous page
-# size; without clamping, get_pixmap() would allocate width*height*3 bytes and
-# OOM the worker.
+# Upper bound for rasterisation: an enormous declared page size would make get_pixmap()
+# allocate width*height*3 bytes.
 MAX_PIXMAP_DIM = 5000  # px per side
-# Thumbnails render every page; cap so a many-thousand-page PDF can't stall a worker.
+# Thumbnails render every page; cap so a huge PDF cannot stall a worker.
 MAX_THUMBNAIL_PAGES = 30
 # Suggested ceiling for callers wrapping the blocking render in asyncio.wait_for.
 PDF_RENDER_TIMEOUT_SECONDS = 30.0
@@ -29,21 +27,18 @@ PDF_RENDER_TIMEOUT_SECONDS = 30.0
 def open_pdf(pdf_bytes: bytes, password: str | None = None) -> "fitz.Document":
     """Open a PDF, raising typed exceptions instead of leaking PyMuPDF errors.
 
-    - Corrupted / unreadable bytes → ExtractionError (→ 422).
-    - Encrypted PDF without the correct password → PdfPasswordRequired (→ 400).
-      PyMuPDF auto-authenticates an empty password on open, so PDFs carrying only
-      an owner password (restrict editing/printing, but open freely) are read
-      transparently; only a real user password triggers the prompt.
+    - Corrupted / unreadable bytes: ExtractionError (422).
+    - Encrypted PDF without the correct password: PdfPasswordRequired (400). PyMuPDF
+      authenticates an empty password on open, so owner-password-only PDFs read
+      transparently; only a real user password prompts.
 
     The caller owns the returned document and must close() it.
     """
-    # PyMuPDF does not validate the header when `filetype` is forced: measured
-    # 2026-08-07, `fitz.open(stream=b"GIF89a…", filetype="pdf")` returns a document
-    # reporting **one page**, and only the later render says "is no PDF". That defeats
-    # the whole point of this function — `ensure_pdf_openable` is what stands between a
-    # disguised attachment and `consume_document()`, and it was waving them through to
-    # be charged, extracted and then failed. The header check has to be ours.
-    # `%PDF` may legally sit behind a few bytes of preamble, hence the window.
+    # PyMuPDF does not validate the header when `filetype` is forced:
+    # `fitz.open(stream=b"GIF89a...", filetype="pdf")` returns a one-page document and only
+    # the later render says "is no PDF". `ensure_pdf_openable` stands between a disguised
+    # attachment and `consume_document()`, so the header check has to be ours. `%PDF` may
+    # legally sit behind a few bytes of preamble, hence the window.
     if b"%PDF" not in pdf_bytes[:1024]:
         raise ExtractionError("Unable to read PDF — the file may be corrupted.")
     try:
@@ -75,11 +70,9 @@ def extract_pages_as_pdf(
     Build a new PDF containing only the given 0-based pages, preserving the
     source's native vector/text fidelity (NO rasterisation).
 
-    This is the high-quality path for page selection: the vision LLM receives a
-    real PDF (application/pdf) — identical in fidelity to sending the original
-    document — instead of a rasterised PNG that degrades dense tables. Pages are
-    kept in the requested order, de-duplicated, bounds-checked, and capped at
-    MAX_PAGES_PER_CALL. Encrypted PDFs are unlocked then saved decrypted.
+    The vision LLM gets a real PDF, as faithful as the original, instead of a rasterised
+    PNG that degrades dense tables. Pages keep the requested order, de-duplicated,
+    bounds-checked, capped at MAX_PAGES_PER_CALL. Encrypted PDFs are saved decrypted.
 
     Indices count from the end when negative, as Python's do: -1 is the last page.
     The KBANK settlement report puts its totals there and the caller (email ingest)
@@ -139,7 +132,7 @@ def render_pdf_thumbnails(
         for page in doc:
             if len(thumbnails) >= MAX_THUMBNAIL_PAGES:
                 break
-            # Scale to fit max_width (guard against zero-width pages).
+            # Fit max_width; guards zero-width pages.
             scale = max_width / max(1.0, page.rect.width)
             pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
             thumbnails.append(pixmap.tobytes("png"))
@@ -155,9 +148,8 @@ async def ensure_pdf_openable(
     PdfPasswordRequired / ExtractionError *before* the caller commits side effects
     (e.g. consuming a document credit). No-op for non-PDF files.
 
-    Returns the page count (None for a non-PDF) — it is counted here anyway, and
-    callers that price a scan per page (AP invoice) would otherwise have to open
-    the document a second time to learn it."""
+    Returns the page count (None for a non-PDF), so callers pricing per page (AP invoice)
+    need not open the document twice."""
     if not filename.lower().endswith(".pdf"):
         return None
     return await asyncio.get_running_loop().run_in_executor(

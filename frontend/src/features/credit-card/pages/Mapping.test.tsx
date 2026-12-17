@@ -4,9 +4,9 @@ import { LanguageProvider } from '@/i18n/LanguageContext'
 import Mapping from './Mapping'
 
 /**
- * The page as a whole: the hooks each have their own tests, and every defect found on
- * 2026-09-30 lived between them — in what the page did with a failed save, a bank switch,
- * a retry. Only the network and the portaled picker are stood in for.
+ * The page as a whole: the hooks each have their own tests, and the defects that matter
+ * live between them: what the page does with a failed save, a bank switch, a retry. Only
+ * the network and the portaled picker are stood in for.
  */
 
 vi.mock('@/shared/api/config', () => ({

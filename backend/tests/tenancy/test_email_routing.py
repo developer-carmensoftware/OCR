@@ -30,9 +30,6 @@ def _addr(tag):
     return f"for {user}+{tag}@{domain}; Mon, 1 Sep 2026 10:00:00 +0700"
 
 
-# ── Routing: envelope → tag → tenant ─────────────────────────────────────────
-
-
 def test_the_envelope_tag_picks_the_owning_bu(tenants):
     """The whole routing decision, on real rows."""
     from app.database import async_session
@@ -97,9 +94,6 @@ def test_a_switched_off_bu_still_resolves_so_its_mail_is_held_not_lost(real_engi
         assert run(_resolve(BETA_TAG))[1] is True
     finally:
         run(_set_enabled(tenants.a, True))
-
-
-# ── Tax ID: verification, not routing ────────────────────────────────────────
 
 
 def test_a_document_carrying_the_neighbours_tax_id_is_a_conflict_for_the_receiver(tenants):
@@ -174,9 +168,6 @@ def test_registering_a_tax_id_another_bu_already_owns_is_refused(tenants):
         pass
     except Exception as exc:  # a validation error naming the clash is also a refusal
         assert "0999900000015" in str(exc) or "another" in str(exc).lower(), exc
-
-
-# ── Filename rules and per-BU secrets ────────────────────────────────────────
 
 
 def test_each_bus_filename_rule_claims_only_its_own_files(real_engine, tenants):
@@ -275,9 +266,6 @@ def test_auto_post_is_read_per_bu(tenants):
 
     assert run(_auto(ALPHA_TAG)) is True
     assert run(_auto(BETA_TAG)) is False
-
-
-# ── Dedupe and backpressure are per BU ───────────────────────────────────────
 
 
 def test_the_same_message_can_be_claimed_by_both_bus(real_engine, tenants):

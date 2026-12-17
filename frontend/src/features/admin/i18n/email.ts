@@ -1,5 +1,4 @@
 export const en = {
-  // Email Automation
   'admin.email.title': 'Email Automation',
   'admin.email.searchPlaceholder': 'Search attachment, doc no, or JV…',
   'admin.email.description':
@@ -84,7 +83,6 @@ export const en = {
 } as const
 
 export const th: Record<keyof typeof en, string> = {
-  // Email Automation
   'admin.email.title': 'อีเมลอัตโนมัติ',
   'admin.email.searchPlaceholder': 'ค้นหาไฟล์แนบ เลขเอกสาร หรือ JV…',
   'admin.email.description':

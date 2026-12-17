@@ -91,4 +91,4 @@ export function bahtToEnglishWords(amount: number | string): string {
 }
 
 // ponytail: no Thai amount-in-words — the printed proforma body is English-only
-// (CLAUDE.md). Restore from git if a Thai proforma is ever needed.
+// (CLAUDE.md).

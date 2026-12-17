@@ -1,7 +1,7 @@
 """
 Mapping router — thin HTTP layer for GL account/dept mapping.
-Business logic lives in app/services/gl_suggestion_service.py
-and app/services/mapping_history_service.py.
+Business logic lives in app/services/credit_card/gl_suggestion.py
+and app/services/credit_card/mapping_history.py.
 """
 
 import logging
@@ -57,8 +57,8 @@ async def suggest_mapping(
         if not entry:
             continue
         if not map_gl._pair_ok(entry["dept"], entry["acc"], dept_allowed):
-            # History pair no longer legal for the dept (Carmen DefaultAccount
-            # changed since it was posted) — fall through to enforced AI suggest.
+            # History pair no longer legal for the dept (Carmen DefaultAccount changed),
+            # so the field stays in `remaining` and the AI suggests it.
             continue
         if entry["confirmed_count"] >= BYPASS_THRESHOLD:
             bypass[field] = {"dept": entry["dept"], "acc": entry["acc"]}

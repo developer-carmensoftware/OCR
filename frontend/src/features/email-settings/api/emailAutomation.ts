@@ -4,7 +4,7 @@
  * Deliberately NOT `apiFetch`, for two reasons that both matter:
  *
  *   1. Auth. These endpoints take the user's **raw Carmen token** in `Authorization`
- *      with no scheme label (`email_automation.py::_caller` strips an optional
+ *      with no scheme label (`routers/email_automation/settings_api.py::_caller` strips an optional
  *      `CarmenToken ` prefix and treats anything that is not `Bearer ` as a Carmen
  *      token). `apiFetch` would send `Bearer <our session JWT>`, which takes the
  *      admin-operator branch and skips the Carmen probe entirely — i.e. it would test
@@ -47,7 +47,7 @@ export interface EmailRule {
 }
 
 /** What we PUT. `pdf_password` is write-only: omitted (null) keeps the stored one,
- *  `''` clears it, a value sets it (`email_settings_service._merge_rule`). */
+ *  `''` clears it, a value sets it (`ingest_settings._merge_rule`). */
 export interface EmailRulePayload extends Omit<EmailRule, 'has_password'> {
   pdf_password?: string | null
 }

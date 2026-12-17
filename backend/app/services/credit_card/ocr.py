@@ -1,6 +1,4 @@
-"""
-OCR Service — stateless extraction + task listing/export helpers.
-"""
+"""OCR Service — stateless extraction + task listing/export helpers."""
 
 import asyncio
 import functools
@@ -50,31 +48,22 @@ async def extract_stateless(
                   report is the one caller that overrides it, to `[-1]`.
     """
     ext = os.path.splitext(original_filename)[1].lower()
-    image_mime_type: str | None = None  # PDF branch leaves this None → falls back to
-    # get_mime_type(original_filename) inside extract_from_image, i.e. application/pdf.
+    # PDFs leave this None; extract_from_image then derives application/pdf from the filename.
+    image_mime_type: str | None = None
 
     if ext == ".pdf":
-        # Extract the wanted page(s) as a native PDF subset (full vector/text
-        # fidelity; rasterising degraded dense tables), decrypting first if
-        # encrypted so Gemini doesn't reject it as "no pages".
+        # Extract the wanted page(s) as a native PDF subset (rasterising degraded dense
+        # tables), decrypting first so Gemini doesn't reject it as "no pages".
         #
         # `page_indexes=None` (every caller except the settlement report, which asks for
-        # the last page via `[-1]`) falls back to `[]`, meaning "the first
-        # MAX_PAGES_PER_CALL pages" (extract_pages_as_pdf's own fallback, already
-        # de-duplicated and bounds-checked) rather than "no pages". It used to be `[0]` on
-        # the grounds that credit-card documents are single-page: a statement that ran
-        # onto page 2 silently lost those rows, and because the JV sums the rows it did
-        # get into both of its sides, the short version still balanced. Pages are not
-        # charged here (a scan costs one document per file, unlike AP invoice), so this
-        # trades vision tokens for not dropping half a statement.
+        # `[-1]`) falls back to `[]`: extract_pages_as_pdf's own "first MAX_PAGES_PER_CALL
+        # pages". A statement running onto page 2 must not lose rows: the JV sums the rows it
+        # got into both sides, so a short one still balances. Pages are not charged (a scan
+        # costs one document per file).
         #
-        # Past the cap it still drops pages, so say so — the same log AP invoice writes
-        # at its own cap (`ap_invoice_service`). Without it a 7-page statement loses two
-        # pages exactly as silently as the `[0]` version did, and the printed-total check
-        # downstream is then the only thing standing between that and a short JV.
-        # Only the fallback truncates, which is why the warning is gated on it: a caller
-        # that named its pages gets exactly those, so telling a 9-page settlement report
-        # it was "capped to the first 5" would describe the opposite of what was sent.
+        # Past the cap pages are still dropped, so log it (as `ap_invoice/service.py` does);
+        # the printed-total check downstream is the only other guard against a short JV. Gated
+        # on the fallback: a caller that named its pages gets exactly those.
         pages = page_indexes if page_indexes is not None else []
         try:
             page_count = await asyncio.get_running_loop().run_in_executor(
@@ -101,12 +90,9 @@ async def extract_stateless(
             None, functools.partial(resize_if_needed, file_bytes)
         )
 
-    # The one layout proven (decision #28) to carry a complete, machine-generated text
-    # layer — reading it directly costs nothing and cannot misread a digit the way a
-    # vision call occasionally does. `processed_bytes` here is already the settlement
-    # report's own last page, isolated and decrypted by `extract_pages_as_pdf` above.
-    # `None` (a scanned copy, an unexpected shape, a future report version) falls
-    # straight through to the unchanged vision path below.
+    # The one layout with a machine-generated text layer (decision-log #28; see
+    # `kbank_settlement_text`). `processed_bytes` is already the report's last page. `None`
+    # falls through to the vision path below.
     if doc_type == DocType.AR_RECONCILE and bank_code == "KBANK":
         deterministic = await asyncio.get_running_loop().run_in_executor(
             None, kbank_settlement_text.parse, processed_bytes

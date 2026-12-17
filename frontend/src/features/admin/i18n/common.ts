@@ -4,8 +4,6 @@ export const en = {
   'admin.common.chart.loadingAria': 'Loading chart…',
   'admin.common.chart.noData': 'No data for selected period',
   'admin.common.table.noData': 'No data',
-  // range/prev/next used to live here for DataTable's own pagination block. It renders
-  // the shared <Pager> now, which reads the `common.page*` keys above.
   'admin.common.table.searchPlaceholder': 'Search…',
   'admin.common.table.noMatch': 'Nothing matches “{q}”',
   'admin.common.dateRange.from': 'From',

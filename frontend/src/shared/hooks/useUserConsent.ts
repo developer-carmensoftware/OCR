@@ -35,9 +35,8 @@ export function useUserConsent(user: AuthUser | null): {
   showConsent: boolean
   giveConsent: () => void
 } {
-  // null = not known yet (server check in flight). Ask first, show second: rendering
-  // the modal before the check resolved made it flash on every load for tenants that
-  // had already consented.
+  // null = not known yet (server check in flight). Ask first, show second, so the modal
+  // does not flash for tenants that already consented.
   const [consented, setConsented] = useState<boolean | null>(() => (readCached(user) ? true : null))
 
   useEffect(() => {

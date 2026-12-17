@@ -1,8 +1,8 @@
 """
-Unit tests for services/email_settings_service.py — the store behind
+Unit tests for services/email_automation/ingest_settings.py — the store behind
 PUT/GET /api/v1/carmen/settings (CARMEN_INTEGRATION.md §2.2/§2.3).
 
-Mocks db.execute per-call via side_effect (matching the credit_service.py test
+Mocks db.execute per-call via side_effect (matching test_credit_service.py's
 style), since save_settings issues a small, fixed sequence of queries depending
 on the scenario: bank TINs (only when tax_ids are sent) → active bank codes (only
 when rules are sent) → cross-tenant conflict check → get_settings. Tag allocation
@@ -56,9 +56,6 @@ def _tenant_with_host(host="hotel.carmenwork.com", bu="hq"):
     return SimpleNamespace(id=uuid4(), host=host, bu_code=bu)
 
 
-# ── is_valid_thai_tax_id ───────────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     "value,expected",
     [
@@ -72,9 +69,6 @@ def _tenant_with_host(host="hotel.carmenwork.com", bu="hq"):
 )
 def test_is_valid_thai_tax_id(value, expected):
     assert es.is_valid_thai_tax_id(value) is expected
-
-
-# ── save_settings — validation (no DB touched) ────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -196,9 +190,6 @@ async def test_list_bank_codes_returns_active_banks_ordered():
         {"code": "BBL", "name": "Bangkok Bank"},
         {"code": "KTC", "name": "Krungthai Card"},
     ]
-
-
-# ── save_settings — DB interaction ────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -349,7 +340,7 @@ async def test_existing_row_rules_replace_wholesale_password_kept_or_cleared():
 
 
 def test_a_rule_key_this_version_does_not_know_survives_a_save():
-    """F-5 (2026-09-24 QA): the AR branch stores `doc_type` on a rule; a save from code
+    """F-5: the AR branch stores `doc_type` on a rule; a save from code
     that does not know the field rebuilt the rule without it, silently turning a
     settlement rule back into a fee-invoice rule. Known fields still take the new value."""
     previous = {"bank_code": "KTC", "doc_type": "settlement", "is_active": True}
@@ -359,9 +350,6 @@ def test_a_rule_key_this_version_does_not_know_survives_a_save():
     assert merged["doc_type"] == "settlement"
     assert merged["is_active"] is False
     assert merged["filename_patterns"] == ["ktc"]
-
-
-# ── to_response ────────────────────────────────────────────────────────────────
 
 
 def _fake_row(**overrides):
@@ -452,9 +440,6 @@ def test_to_response_never_echoes_the_password_only_a_boolean():
     assert "encrypted-blob" not in str(body)
 
 
-# ── secrets: rule_passwords / posting_target ──────────────────────────────────
-
-
 def _db_scalar(value):
     """AsyncMock db whose .scalar() answers the tenant-host lookup in posting_target."""
     db = AsyncMock()
@@ -509,9 +494,6 @@ async def test_posting_target_dev_token_only_in_debug(monkeypatch):
     monkeypatch.setattr(es.app_settings, "app_debug", False)
     token, _ = await credential.posting_target(_db_scalar(None), row)
     assert token == ""  # empty → the caller parks the document instead of guessing
-
-
-# ── the posting credential ────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -621,7 +603,7 @@ async def test_adopt_keeps_the_held_credential_when_carmen_gives_no_verdict(monk
 async def test_adopt_replaces_a_held_credential_already_refused_without_asking_again(monkeypatch):
     """`verified_at` is cleared only by a refusal (a real post's 401/403, or the daily check).
     Such a token may still read /department while Carmen refuses its posts, so the probe
-    is not asked: the fresh token replaces it (decision-log #45, 2026-10-21)."""
+    is not asked: the fresh token replaces it (decision-log #45)."""
     probe = AsyncMock(return_value=True)
     store = AsyncMock()
     monkeypatch.setattr(credential, "_probe_held", probe)
@@ -749,7 +731,7 @@ def test_token_status_never_contains_the_token_value():
 @pytest.mark.asyncio
 async def test_a_refused_old_token_does_not_mark_the_new_one_dead():
     """Carmen's menu mints a fresh token on every open (decision #35). A post that set out
-    with the old one and was refused after the new one landed must leave the new one alone."""
+    with the previous one and was refused after the new one landed must leave the new one alone."""
     from datetime import UTC, datetime
 
     verified = datetime.now(UTC)
@@ -768,12 +750,12 @@ async def test_a_refused_old_token_does_not_mark_the_new_one_dead():
     db.commit.assert_awaited_once()
 
 
-# ── Readiness gates: the two ways `ready: true` used to lie ───────────────────
+# Readiness gates: the two ways `ready: true` must not lie
 
 
 @pytest.mark.asyncio
 async def test_enabling_without_an_active_package_is_rejected(monkeypatch):
-    """The feature is sold, not free — and the gate was hardcoded open until now."""
+    """The feature is sold, not free — and the gate must not be hardcoded open."""
     monkeypatch.setattr(es, "is_entitled", AsyncMock(return_value=False))
     payload = SettingsIn(uri="h", bu="b", enabled=True, tax_ids=[_valid_tax_id()], rules=[])
     db = AsyncMock()
@@ -832,8 +814,8 @@ async def test_build_response_flags_an_unpaid_bu(monkeypatch):
 async def test_a_bu_with_no_gl_mapping_is_still_ready(monkeypatch):
     """The ingest job AI-fills what was never mapped, so it no longer blocks.
 
-    `no_gl_mapping` used to park every document of a BU that had not opened the
-    mapping page; now the first document fills the gap and saves it.
+    `no_gl_mapping` must not park every document of a BU that has not opened the
+    mapping page: the first document fills the gap and saves it.
     """
     monkeypatch.setattr(es, "is_entitled", AsyncMock(return_value=True))
     monkeypatch.setattr(es, "document_counts", AsyncMock(return_value={"documents_total": 0}))
@@ -868,7 +850,7 @@ async def test_unconfigured_bu_reports_only_not_configured(monkeypatch):
     assert "documents_total" not in body["status"]
 
 
-# ── SSRF: the origin we make a server-side request to ─────────────────────────
+# SSRF: the origin we make a server-side request to
 
 
 @pytest.mark.parametrize(
@@ -896,7 +878,7 @@ async def test_carmen_origin_is_derived_from_the_tenant_host():
     assert await _safe_carmen_uri(_tenant_with_host()) == "https://hotel.carmenwork.com"
 
 
-# ── filename_patterns: required, and the hard gate behind it ───────────────────
+# filename_patterns: required, and the hard gate behind it
 
 
 def _patterns_payload(patterns):
@@ -931,7 +913,7 @@ async def test_patterns_are_stripped_and_blanks_dropped_before_storing():
     assert row.rules[0]["filename_patterns"] == ["MDR", "Commission"]
 
 
-# ── Phase 4: a bank's own TIN is not a BU's ───────────────────────────────────
+# A bank's own TIN is not a BU's
 
 
 @pytest.mark.asyncio
@@ -951,9 +933,6 @@ async def test_registering_a_banks_own_tax_id_is_rejected():
     assert exc.value.errors[0]["field"] == "tax_ids[0]"
     assert exc.value.errors[0]["code"] == "reserved_tax_id"
     db.commit.assert_not_called()
-
-
-# ── Tag lifecycle ─────────────────────────────────────────────────────────────
 
 
 async def _save(db, tenant, *, enabled, row, tax_ids=None):
@@ -1011,16 +990,16 @@ async def test_the_allocator_skips_a_tag_another_bu_already_holds():
     assert len(tag) == 8 and db.scalar.await_count == 3
 
 
-# ── auto_post: the switch that turns review off ───────────────────────────────
+# auto_post: the switch that turns review off
 
 
 def test_a_payload_that_says_nothing_about_the_switch_decides_nothing():
     """`None`, not `False` — the one field on this full-replace payload that merges.
 
     It has to be, because this route is the only writer left (the queue's gear and
-    `PUT /api/v1/email/settings/auto-post` went on 2026-09-08). Absent used to mean False,
-    so a caller that does not know the field — our own `#/CreditCardOCR/email-settings` page, or a Carmen
-    build that predates it — turned review back on with every unrelated settings save.
+    `PUT /api/v1/email/settings/auto-post` are gone). Absent must not mean False,
+    or a caller that does not know the field — our own `#/CreditCardOCR/email-settings` page, or a Carmen
+    build that predates it — would turn review back on with every unrelated settings save.
     """
     assert SettingsIn(uri="h", bu="b").auto_post is None
 
@@ -1030,8 +1009,8 @@ async def test_omitting_the_switch_keeps_it_but_sending_it_writes_it():
     """The whole point of the `None` default, exercised both ways on one stored row.
 
     `#/CreditCardOCR/email-settings` saves a filename pattern by PUTting the complete settings back with
-    no `auto_post` in it. Before merge-on-omit that silently switched review on for a BU
-    that had turned it off — and with the queue's gear gone there is nowhere to notice, let
+    no `auto_post` in it. Without merge-on-omit that would silently switch review on for a BU
+    that had turned it off — and with no queue gear there is nowhere to notice, let
     alone put it back.
     """
     tenant = _tenant()
@@ -1072,7 +1051,6 @@ def test_an_unconfigured_bu_reports_review_mode_too():
     assert es.to_response(None, "hotel.carmenwork.com", "hq")["auto_post"] is False
 
 
-# ── doc_type on a rule ────────────────────────────────────────────────────────
 #
 # The field that decides whether an attachment is read as a commission invoice or as a
 # settlement report. It travels as ordinary rule data, which means three places have to
@@ -1094,7 +1072,7 @@ def test_a_settlement_report_rule_keeps_its_document_type_through_the_store():
     stored = es._merge_rule(rule, None)
 
     # `_run_document` reads this off the stored rule to pick the prompt, the page and the
-    # JV builder. Dropping it here is what made the whole feature do nothing.
+    # JV builder. Dropping it here would make the whole feature do nothing.
     assert stored["doc_type"] == "ar_reconcile"
 
 
@@ -1124,9 +1102,9 @@ def test_the_settings_response_hands_doc_type_back():
     assert [r["doc_type"] for r in body["rules"]] == ["ar_reconcile", "fee_invoice"]
 
 
-# ── The rule as the settlement switch (2026-09-29) ───────────────────────────────
+# The rule as the settlement switch (decision-log #31)
 #
-# An active `ar_reconcile` rule *is* "reconcile this bank" now — the Settings API is the
+# An active `ar_reconcile` rule *is* "reconcile this bank" — the Settings API is the
 # one writer, so what that switch needs (a bank with a settlement layout) is checked
 # here, where it is set.
 
@@ -1172,7 +1150,7 @@ async def test_a_settlement_rule_is_validated_where_it_is_set(rule, field, code)
     assert exc.value.errors[0]["code"] == code
 
 
-# ── KBANK: a toggle and a merchant, not patterns (2026-10-05) ─────────────────
+# KBANK: a toggle and a merchant, not patterns (decision-log #37)
 
 
 @pytest.mark.asyncio

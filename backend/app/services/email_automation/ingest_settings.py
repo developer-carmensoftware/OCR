@@ -77,9 +77,6 @@ async def _bank_tax_ids(db: AsyncSession) -> set[str]:
     return {t.strip() for t in rows if t and t.strip()}
 
 
-# ── Tax ID ────────────────────────────────────────────────────────────────────
-
-
 def is_valid_thai_tax_id(value: str) -> bool:
     """13 digits with the standard mod-11 check digit.
 
@@ -90,9 +87,6 @@ def is_valid_thai_tax_id(value: str) -> bool:
         return False
     checksum = sum(int(value[i]) * (13 - i) for i in range(12))
     return int(value[12]) == (11 - checksum % 11) % 10
-
-
-# ── Tenant / routing ──────────────────────────────────────────────────────────
 
 
 async def resolve_tenant(db: AsyncSession, host: str, bu: str) -> Tenant:
@@ -285,9 +279,6 @@ async def _fresh_tag(db: AsyncSession) -> str:
     raise ValidationError("Could not allocate an ingest address — please try again")
 
 
-# ── Read / write ──────────────────────────────────────────────────────────────
-
-
 async def get_settings(db: AsyncSession, tenant: Tenant) -> EmailIngestSettings | None:
     return (
         await db.execute(
@@ -365,9 +356,6 @@ def to_response(row: EmailIngestSettings | None, host: str, bu: str) -> dict:
     }
 
 
-# ── Readiness (contract §2.2 `status`) ────────────────────────────────────────
-
-
 async def is_entitled(db: AsyncSession, tenant: Tenant) -> bool:
     """Does this BU have a live monthly package? (§2.2 `entitled`)
 
@@ -402,8 +390,8 @@ async def build_settings_response(
     BU that ingests anyway.
 
     A missing GL mapping is deliberately *not* a blocker: the ingest job AI-fills
-    what the BU never mapped and saves the result, so a BU that has never opened the
-    mapping page still posts (CARMEN_INTEGRATION.md §4).
+    what the BU never mapped and parks the document for a human to confirm (decision-log
+    #25), so a BU that has never opened the mapping page still ingests.
 
     The identity echoed back is the **tenant's**, not the caller's. The request may
     name it as `host` or as `uri` and in any casing; one tenant reports one identity

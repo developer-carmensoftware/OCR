@@ -55,9 +55,6 @@ def _admin_caller(**kwargs):
     return Caller("admin:alice", None, _admin(**kwargs))
 
 
-# ── _caller ────────────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_caller_missing_header_is_401():
     with pytest.raises(HTTPException) as exc:
@@ -109,9 +106,6 @@ async def test_caller_rate_limits_the_carmen_token_path(_fresh_limiters):
     with pytest.raises(RequestRateLimitExceeded):
         for _ in range(mod._settings_limiter._max + 1):
             await _caller(req, authorization=f"CarmenToken {CARMEN_TOKEN}")
-
-
-# ── Keeping a junk request cheap ──────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -256,7 +250,7 @@ async def test_a_signed_admin_token_authorises_nothing_on_its_own(perms):
     assert "configs:write" in exc.value.detail
 
 
-# ── _resolve — where a Carmen token is actually proven ─────────────────────────
+# _resolve — where a Carmen token is actually proven
 
 
 @pytest.mark.asyncio
@@ -284,7 +278,7 @@ async def test_resolve_proves_the_token_against_the_host_in_the_payload():
 async def test_a_token_valid_for_the_host_may_act_on_any_bu_under_it():
     """The ownership boundary is the host, not the BU (CARMEN_INTEGRATION.md: "one host is
     always one corporate group"). Carmen's check names no BU, so a token proven for the host
-    resolves whichever BU the payload asks for. Confirmed live on dev 2026-09-25 — a carmen
+    resolves whichever BU the payload asks for. Confirmed live on dev — a carmen
     token read carmencloud's settings and got a carmencloud session. Pinned so that tightening
     or loosening this is a visible decision, not a side effect."""
     from app.routers.email_automation import settings_api as mod
@@ -352,7 +346,6 @@ async def test_resolve_skips_the_probe_for_the_admin_path():
     validate.assert_not_awaited()
 
 
-# ── The operator path's own boundary: tenant_scope ────────────────────────────
 #
 # There is no Carmen token to prove on this path, so `tenant_scope` is the whole of
 # it. Skipping the check here would let a support admin scoped to one customer read
@@ -403,7 +396,7 @@ async def test_resolve_refuses_an_admin_caller_carrying_no_principal():
     assert exc.value.status_code == 403
 
 
-# ── _tenant_host — the lookup key, and only that ───────────────────────────────
+# _tenant_host — the lookup key, and only that
 
 
 @pytest.mark.parametrize(
@@ -480,7 +473,7 @@ async def test_an_unknown_origin_never_reaches_carmen():
     validate.assert_not_awaited()
 
 
-# ── Routes — wiring + the un-overridden 401 path ──────────────────────────────
+# Routes — wiring + the un-overridden 401 path
 
 
 def test_get_settings_401_without_authorization_header():
@@ -522,7 +515,7 @@ def test_get_settings_without_a_uri_is_a_422():
     assert resp.status_code == 422
 
 
-# ── Notifications — interim poll substitute for the unbuilt webhook ───────────
+# Notifications — interim poll substitute for the unbuilt webhook
 
 
 def test_get_notifications_401_without_authorization_header():
@@ -610,7 +603,7 @@ def test_storing_a_token_targets_only_the_tenants_own_origin():
     assert set_token.await_args.args[3] == f"https://{tenant.host}"
 
 
-# ── Bank codes — reference data, not tenant-scoped ─────────────────────────────
+# Bank codes — reference data, not tenant-scoped
 
 
 def test_bank_codes_401_without_authorization_header():
@@ -635,7 +628,7 @@ def test_bank_codes_reaches_handler_and_returns_the_service_list():
 PMS_TENANT = SimpleNamespace(id=uuid4(), host="hotel.carmen4.com", bu_code="gh01")
 
 
-# ── _resolve(create=True) — a BU that never opened the app (PMS, decision-log #44) ─
+# _resolve(create=True) — a BU that never opened the app (PMS, decision-log #44)
 
 
 @pytest.mark.asyncio
@@ -763,7 +756,7 @@ async def test_the_trial_is_granted_only_with_the_tenant_row(created):
     ids=["menu-link", "set-on-purpose"],
 )
 async def test_a_link_token_is_offered_and_a_pasted_one_replaces(from_link, used, unused):
-    """Decision-log #45 (2026-10-21): the settings page offers the token Carmen's menu link
+    """Decision-log #45: the settings page offers the token Carmen's menu link
     carried, kept out if the held credential still works; a token set on purpose replaces it."""
     from app.models.schemas.email_automation import TokenIn
     from app.routers.email_automation import settings_api as mod

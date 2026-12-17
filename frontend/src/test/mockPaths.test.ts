@@ -4,9 +4,9 @@
  * Vitest does not error on a wrong mock path — if the spec a mock names does not
  * resolve, it silently falls through to the REAL module instead of the mock, so the
  * test keeps "passing" while quietly exercising un-mocked code. That is exactly the
- * failure mode a folder move (Phase 4 of the refactor) risks on every relative
- * `../../lib/api/...`-style mock: `git mv` updates the file tree, but a `vi.mock()`
- * string is just a string, invisible to `tsc` and to eslint's import rules alike.
+ * failure mode a folder move risks on every relative `../../shared/api/...`-style mock:
+ * `git mv` updates the file tree, but a `vi.mock()` string is just a string, invisible to
+ * `tsc` and to eslint's import rules alike.
  *
  * This scans every test file's raw source (without executing it, so none of its own
  * mocks or side effects run) for `vi.mock('spec', ...)` calls and checks each
@@ -23,7 +23,7 @@ const TEST_SOURCES = import.meta.glob('/src/**/*.test.{ts,tsx}', {
 }) as Record<string, string>
 
 // Every real source file a mock could plausibly point at, as the set of glob keys
-// (project-root-relative paths, e.g. '/src/lib/api/config.ts').
+// (project-root-relative paths, e.g. '/src/shared/api/client.ts').
 const REAL_PATHS = new Set(Object.keys(import.meta.glob('/src/**/*.{ts,tsx}', { eager: false })))
 
 const MOCK_CALL = /\bvi\.mock\(\s*(['"])(.+?)\1/g

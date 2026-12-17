@@ -23,10 +23,10 @@ logger = logging.getLogger(__name__)
 
 _NO_MERCHANT_ID_CODES = {"KTC", "GHL", "SIAMPAY"}  # PayPal maps Customer ID → merchant_id
 _BANK_STATEMENT_CODES = {"BAY"}  # statement layout with a TOTAL row to consume/spread
-# Plain statement layouts whose prompt now MANDATES the printed TOTAL row, so that
-# `_strip_noncard_rows` has something to check the rows against. A missing anchor is
-# worth saying out loud only for these three: every other layout either has its own
-# footer handling (BAY, the fee invoices) or was never asked for a total (generic).
+# Plain statement layouts whose prompt MANDATES the printed TOTAL row, so that
+# `_strip_noncard_rows` has something to check the rows against. A missing anchor is flagged
+# only for these three: every other layout has its own footer handling (BAY, the fee
+# invoices) or was never asked for a total (generic).
 _STATEMENT_ANCHOR_CODES = {"BBL", "KBANK", "SCB"}
 
 # Supported VAT rates (VAT_RATES env, see config.py). A complete document is
@@ -37,16 +37,10 @@ _VAT_RATE = _VAT_RATES[0]
 
 _AMT_FIELDS = ("pay_amt", "commis_amt", "tax_amt", "total")
 
-# ── What the reviewer is asked to check ───────────────────────────────────────
-#
-# Codes, not sentences: this process cannot know whether the person reading is on the
-# English or the Thai side of the toggle, and the two screens that render these are both
-# bilingual. `warningText` in `lib/reviewReasons.ts` writes the sentence; the keys live in
-# `i18n/dict.ts` under `warn.*`.
-#
-# The banner over them already says *Amounts need review*, so none of these repeats it —
-# five of the six used to end in some spelling of "please verify against the original
-# document", which is the heading said twice.
+# What the reviewer is asked to check: codes, not sentences, because this process cannot know
+# which side of the EN/TH toggle the reader is on. `warningText` in
+# `shared/lib/reviewReasons.ts` writes the sentence; the keys live in `i18n/dict/` under
+# `warn.*`. The banner already says *Amounts need review*, so none repeats it.
 
 # _solve_fee_row had to assume the primary VAT rate rather than read it off the totals.
 _ASSUMED_RATE = ExtractionWarning(code="assumedVat", params={"rate": f"{_VAT_RATE:.0%}"})
@@ -68,14 +62,10 @@ _NO_FEE_LINES = ExtractionWarning(code="noFeeLines")
 
 
 # Σ fee + VAT disagrees with the document's own printed Grand Total — a line figure was
-# likely misread.
-#
-# **Both figures travel, because only one of them is on screen.** The printed grand total
-# lives on the summary row, which `_normalize_fee_invoice` consumes and never emits as a
-# detail, and the JV built from the lines balances by construction — so the old wording
-# accused the document of an inconsistency the reviewer had no way to see, on a screen
-# otherwise reading *Balanced*. The gap is also what says whether to care: two satang is a
-# rounding artefact to wave through, two thousand baht is a misread digit.
+# likely misread. Both figures travel because only one is on screen: the printed grand total
+# lives on the summary row, which `_normalize_fee_invoice` consumes, and the JV built from the
+# lines balances by construction. The gap says whether to care: two satang is rounding, two
+# thousand baht a misread digit.
 def _recon_mismatch(lines_total: float, printed_total: float) -> ExtractionWarning:
     return ExtractionWarning(
         code="reconMismatch",
@@ -87,17 +77,13 @@ def _recon_mismatch(lines_total: float, printed_total: float) -> ExtractionWarni
     )
 
 
-# The statement's own TOTAL row was not readable, so the rows above it could not be
-# checked against anything. That check is the only thing standing between a short reading
-# and a JV that balances anyway (both of its sides are sums over the same rows — see
-# `cc_jv.build_jv_rows`), so its absence is worth saying out loud rather than trusting the
-# rows. Only raised for `_STATEMENT_ANCHOR_CODES`, whose layouts ask for the row.
+# The statement's own TOTAL row was not readable, so the rows could not be checked. That
+# check is the only guard against a short reading, since the JV balances anyway (both sides
+# sum the same rows — `jv.build_jv_rows`). Only raised for `_STATEMENT_ANCHOR_CODES`.
 _TOTAL_MISSING = ExtractionWarning(code="totalMissing")
 
-# The settlement report's own "TOTAL BY MERCHANT ID" line was not readable, so the rows
-# below it could not be checked against anything. That check is the only thing standing
-# between one merchant summary and a per-terminal block read twice, so its absence is
-# worth saying out loud rather than trusting the rows.
+# The settlement report's "TOTAL BY MERCHANT ID" line was not readable; that check is the
+# only guard against a per-terminal block read twice.
 _SETTLEMENT_TOTAL_MISSING = ExtractionWarning(code="settlementTotalMissing")
 
 
@@ -139,12 +125,11 @@ def _solve_fee_row(values: dict[str, float | None]) -> tuple[float, float, float
     the document — callers should surface a user-facing warning in that case.
     """
     grand0, fee0, vat0 = values["pay_amt"], values["commis_amt"], values["tax_amt"]
-    # Trust the document as printed first — a reconciling (grand, fee, vat) needs
-    # no rate assumption, so ANY VAT rate (7%, 10%, …) passes through untouched.
+    # A reconciling (grand, fee, vat) needs no rate assumption: any VAT rate passes through.
     if grand0 and fee0 and vat0 is not None and abs((fee0 + vat0) - grand0) <= 0.02:
         return grand0, fee0, vat0, False
-    # Zero-VAT / exempt invoice: grand equals the fee as printed. Two corroborating
-    # fields beat a missing (or stray) tax value — do NOT fabricate VAT from a rate.
+    # Zero-VAT / exempt invoice: two corroborating fields beat a missing or stray tax value;
+    # never fabricate VAT from a rate.
     if grand0 and fee0 and abs(grand0 - fee0) <= 0.02:
         return grand0, fee0, 0.0, False
 
@@ -159,9 +144,8 @@ def _solve_fee_row(values: dict[str, float | None]) -> tuple[float, float, float
         if field == "tax_amt":
             fee = round(v / _VAT_RATE, 2)
             return round(fee + v, 2), fee, v, True
-        # Any other lone figure (commis_amt, pay_amt or total — wherever the LLM
-        # put it) is the fee before VAT: never re-derive it as a VAT-inclusive
-        # grand total, that is exactly the misplacement the combined prompt causes.
+        # Any other lone figure, wherever the LLM put it, is the fee before VAT; re-deriving
+        # it as a grand total is the misplacement the combined prompt causes.
         vat = round(v * _VAT_RATE, 2)
         return round(v + vat, 2), v, vat, True
 
@@ -171,30 +155,25 @@ def _solve_fee_row(values: dict[str, float | None]) -> tuple[float, float, float
         # small value above this ratio can't be VAT — the pair must be (grand, fee).
         if small > big * 0.2:
             return big, small, round(big - small, 2), False
-        # small is the VAT; is big the fee (vat = big*rate) or the grand
-        # (vat = big*rate/(1+rate))? Score both readings across every supported
-        # rate and take the closest fit. An assumed rate drove this split, so
-        # flag it (rate_assumed=True) — the caller surfaces a verify warning.
+        # small is the VAT; is big the fee or the grand? Score both readings across every
+        # supported rate and take the closest fit. An assumed rate drove it: rate_assumed=True.
         fee_err = min(abs(small - big * r) for r in _VAT_RATES)
         grand_err = min(abs(small - big * r / (1 + r)) for r in _VAT_RATES)
         if fee_err < grand_err:
             return round(big + small, 2), big, small, True
         return big, round(big - small, 2), small, True
 
-    # 3+ distinct values (the LLM put data in a field that should be blank, e.g.
-    # a nonzero `total`). Search for a (grand, fee, vat) assignment among the
-    # candidates that actually reconciles (fee + vat == grand) instead of blindly
-    # trusting position — with 4 values, the smallest isn't necessarily the VAT.
-    # Use the multiset (not the deduped `nonzero`) so a legitimately repeated
-    # figure can still slot into the reconciliation.
+    # 3+ distinct values (the LLM filled a field that should be blank, e.g. `total`): search
+    # for a reconciling (grand, fee, vat) assignment rather than trusting position. Uses the
+    # multiset, not the deduped `nonzero`, so a legitimately repeated figure can slot in.
     candidates = sorted((round(v, 2) for v in values.values() if v), reverse=True)[:4]
     for grand in candidates:
         rest = [v for v in candidates if v != grand]
         for fee, vat in itertools.permutations(rest, 2):
             if abs((fee + vat) - grand) <= 0.02:
                 return grand, fee, vat, False
-    # Nothing reconciles — trust the largest as grand and the smallest as vat,
-    # recompute the fee (same "trust grand & vat" strategy as the 2-value branch).
+    # Nothing reconciles: trust the largest as grand and the smallest as vat (as the 2-value
+    # branch does), recompute the fee.
     grand, vat = candidates[0], candidates[-1]
     logger.warning(
         "Fee-invoice amounts do not reconcile (%s) — trusting grand=%.2f & vat=%.2f, recomputing fee",
@@ -225,24 +204,22 @@ def _is_summary_row(label: str | None) -> bool:
     return any(k in up for k in _SUMMARY_LABELS)
 
 
-# Split-footer lines a fee invoice can print below the fee items. The prompt asks
-# for ONE consolidated TOTAL row, but the model sometimes emits each footer line
-# as its own detail row (observed on GHL: Bill Discount / After Discount / VAT /
-# Grand Total). None is ever a real fee line, so all are stripped as summaries.
-# NOTE: bare "DISCOUNT" is deliberately NOT listed — it would wrongly match the
-# real "Merchant Discount Rate (MDR)" fee line.
+# Split-footer lines a fee invoice can print below the fee items. The prompt asks for ONE
+# consolidated TOTAL row, but the model sometimes emits each footer line as its own detail row
+# (GHL: Bill Discount / After Discount / VAT / Grand Total); none is a real fee line. Bare
+# "DISCOUNT" is NOT listed: it would match the real "Merchant Discount Rate (MDR)" fee line.
 # Long/specific footer phrases — safe to match anywhere in the label.
 _FEE_FOOTER_SUBSTR = ("BILL DISCOUNT", "AFTER DISCOUNT", "ภาษีมูลค่าเพิ่ม")
 # Short footer words a real fee line can also *contain* ("VAT Advisory Fee",
 # "ส่วนลดค่าบริการ") — so only a label that is ESSENTIALLY just the word ("VAT",
 # "VAT 7%", "ส่วนลด") is treated as the footer line. See _is_bare_footer_label.
 _FEE_FOOTER_BARE = ("VAT", "ส่วนลด")
-# Subtotal-line prefixes. "Subtotal" contains TOTAL, but this is anchored so a
-# real "Subscription Fee" / "Submerchant Fee" line is NOT swallowed as a footer.
+# Subtotal-line prefixes, anchored so a real "Subscription Fee" / "Submerchant Fee" line is
+# not swallowed as a footer.
 _SUBTOTAL_PREFIXES = ("SUBTOTAL", "SUB TOTAL", "SUB-TOTAL")
 _FEE_VAT_LABELS = ("ภาษีมูลค่าเพิ่ม", "VAT")
-# The fee before VAT prints as the After-Discount / Sub-Total line (equal when the
-# discount is 0). Used to recover the fee when the LLM drops it off the line row.
+# The fee before VAT prints as the After-Discount / Sub-Total line (equal when the discount
+# is 0); recovers the fee when the LLM drops it off the line row.
 _FEE_SUBTOTAL_LABELS = ("AFTER DISCOUNT", "หักส่วนลด", "SUB TOTAL", "SUBTOTAL")
 _FEE_GRAND_LABELS = ("GRAND TOTAL", "ทั้งสิ้น")
 
@@ -256,11 +233,9 @@ def _is_bare_footer_label(up: str, keyword: str) -> bool:
 
 
 def _is_fee_summary_row(label: str | None) -> bool:
-    """Fee invoices have no card-type rows (unlike _strip_noncard_rows' statement
-    banks), so a bare Subtotal line — or any split-footer line — is a footer
-    figure here, not a real transaction row. Matching is anchored (not raw
-    substring): stripping a real fee line is silent data loss, whereas a leaked
-    footer row is visible and user-deletable, so we err toward keeping rows."""
+    """A bare Subtotal line, or any split-footer line, is a footer figure on a fee invoice,
+    not a transaction row. Matching is anchored: stripping a real fee line is silent data
+    loss, whereas a leaked footer row is visible and user-deletable."""
     up = (label or "").strip().upper()
     if up.startswith(_SUBTOTAL_PREFIXES) or _is_summary_row(label):
         return True
@@ -272,10 +247,9 @@ def _is_fee_summary_row(label: str | None) -> bool:
 def _labeled_footer_value(
     summaries: list, keywords: tuple[str, ...], prefer: tuple[str, ...] = ()
 ) -> float | None:
-    """First numeric figure on a footer row whose label matches any keyword —
-    e.g. the VAT / Sub-Total / Grand-Total line of a split footer. `prefer` lists
-    amount fields to read first (e.g. tax_amt for a VAT line) so a stray figure
-    in an earlier column doesn't win over the field the label actually names."""
+    """First numeric figure on a footer row whose label matches any keyword. `prefer` lists
+    amount fields to read first so a stray figure in an earlier column doesn't win over the
+    field the label names."""
     order = prefer + tuple(f for f in _AMT_FIELDS if f not in prefer)
     for s in summaries:
         up = (s.transaction or "").strip().upper()
@@ -287,11 +261,9 @@ def _labeled_footer_value(
 
 
 def _rehome_lone_fee(row: ExtractedDetailRow) -> None:
-    """On a fee-invoice LINE row, a lone figure is the fee before VAT no matter
-    which column the LLM put it in — the combined prompt's shared pay_amt rule
-    ("gross sale amount") can misplace the line fee there instead of commis_amt.
-    Move it so both the footer-VAT spread and the per-row fallback read it
-    correctly; a row that already carries a commis_amt or tax_amt is untouched."""
+    """On a fee-invoice LINE row, a lone figure is the fee before VAT whichever column the
+    LLM put it in (the combined prompt's shared pay_amt rule can misplace it). Move it to
+    commis_amt; a row already carrying commis_amt or tax_amt is untouched."""
     if _parse_amt(row.commis_amt) or _parse_amt(row.tax_amt):
         return
     src = [f for f in ("pay_amt", "total") if _parse_amt(getattr(row, f))]
@@ -306,7 +278,6 @@ _WHT_LABELS = ("WHT", "WITHHOLDING", "ภาษีเงินได้หัก
 
 
 def _is_wht_row(label: str | None) -> bool:
-    # .upper() is a no-op on Thai, so the Thai keywords match unchanged.
     up = (label or "").strip().upper()
     return any(k in up for k in _WHT_LABELS)
 
@@ -314,18 +285,14 @@ def _is_wht_row(label: str | None) -> bool:
 def _is_total_anchor(row) -> bool:
     """The grand-total row the three statement layouts mandate, with a readable amount.
 
-    Narrower than `_is_summary_row` on both counts, and it has to be. A real SCB statement
-    prints TOTAL, then WITHHOLDING TAX, then NET AMOUNT; all three match that predicate
-    and the last two carry no gross at all, so taking the last summary-shaped row
-    anchored every correctly-read SCB statement on the wrong line and reported it as
-    unverifiable. The SCB layout tells the model the same thing in words: "Do NOT use the
-    separate NET AMOUNT or WITHHOLDING TAX lines for it."
+    Narrower than `_is_summary_row`: a real SCB statement prints TOTAL, then WITHHOLDING TAX,
+    then NET AMOUNT; all three match that predicate and the last two carry no gross, so the
+    last summary-shaped row would anchor on the wrong line. The SCB layout tells the model
+    the same: "Do NOT use the separate NET AMOUNT or WITHHOLDING TAX lines for it."
 
-    The amount has to be readable too. A mandated row whose gross came back blank or 0.00
-    is an unread total, not a document that totals nothing — treating it as a figure would
-    accuse the lines of a gap the size of the whole statement, so it falls through to
-    `_TOTAL_MISSING` instead. Same truthiness test the row filter below uses to mean
-    "this row has no amount"."""
+    The amount must be readable: a blank or 0.00 gross is an unread total, so it falls
+    through to `_TOTAL_MISSING` rather than accusing the lines of a statement-sized gap.
+    """
     label = row.transaction
     if "NET AMOUNT" in (label or "").strip().upper() or _is_wht_row(label):
         return False
@@ -333,34 +300,27 @@ def _is_total_anchor(row) -> bool:
 
 
 def _strip_noncard_rows(extracted: ExtractedCreditCardData, bank_code: str | None) -> None:
-    """Keep only real card-transaction rows for plain statement banks — and check
-    what is left against the total the document printed.
+    """Keep only real card-transaction rows for plain statement banks, and check what is
+    left against the total the document printed.
 
-    BBL/KBANK/SCB have no other normalizer, so anything the LLM leaks stays in
-    `details` and double-counts in the frontend's column sums. Mirrors the three
-    row-exclusion rules the prompt gives the model (llm/prompts/shared.py
-    ROW_RULES), as a deterministic safety net for when it ignores them:
+    BBL/KBANK/SCB have no other normalizer, so anything the LLM leaks stays in `details` and
+    double-counts in the frontend's column sums. Mirrors the prompt's row-exclusion rules
+    (llm/prompts/shared.py ROW_RULES) as a safety net:
       - summary lines (TOTAL / รวม / NET AMOUNT — rule 2),
       - withholding-tax lines (rule 4),
-      - empty rows with a 0.00 / blank gross amount (rule 3) — a real SCB
-        statement lists ~35 zero card-type rows plus TOTAL / WHT / NET AMOUNT.
-    A real card row always carries a non-zero pay_amt, and card-type labels
-    (Visa, VSA-INT-P, …) never contain the summary/WHT keywords, so this is safe.
+      - empty rows with a 0.00 / blank gross amount (rule 3) — a real SCB statement lists
+        ~35 zero card-type rows plus TOTAL / WHT / NET AMOUNT.
 
-    **The summary row is consumed, not just dropped.** A JV built from these rows
-    balances by construction — `build_jv_rows` sums the same list into both sides —
-    so a row the model never emitted is invisible to every later check, including
-    the auto-post gate. The printed TOTAL is the only figure on the page that knows
-    how many rows there should have been, which is why the three layouts now
-    mandate it (mirrors BAY and the fee invoices, which already keep their footer).
-    Nothing is repaired: every figure needed is printed, so a disagreement is a
-    question for a human, and `warnings` is what parks the document for one.
+    The summary row is consumed, not just dropped. `build_jv_rows` sums the same list into
+    both sides, so a row the model never emitted is invisible to every later check, including
+    the auto-post gate; the printed TOTAL is the only figure that knows how many rows there
+    should have been. Nothing is repaired: a disagreement is a question for a human, and
+    `warnings` parks the document for one.
 
-    Gross only. A missing row moves all four columns together, and a misread cell on
-    a row that IS present is what `_review_flags`' per-row `unbalanced` catches."""
+    Gross only: a missing row moves all four columns together, and a misread cell on a
+    present row is what `_review_flags`' per-row `unbalanced` catches."""
     rows = extracted.details
-    # Read before the filter below drops it. Scanned from the end because the layouts put
-    # it last — see `_is_total_anchor` for why "last summary-shaped row" is not enough.
+    # Read before the filter below drops it; scanned from the end (see `_is_total_anchor`).
     anchor = next((r for r in reversed(rows) if _is_total_anchor(r)), None)
 
     rows[:] = [
@@ -372,11 +332,9 @@ def _strip_noncard_rows(extracted: ExtractedCreditCardData, bank_code: str | Non
     ]
 
     if bank_code not in _STATEMENT_ANCHOR_CODES:
-        # Generic, undetected, or a layout with its own footer handling. No prompt asked
-        # this document for a total, so neither its absence nor a summary row the model
-        # happened to leak says anything about whether the rows are complete — checking
-        # either way would park documents on a reconciliation nobody requested. Both
-        # branches are gated, not just the absent one.
+        # Generic, undetected, or a layout with its own footer handling: no prompt asked for
+        # a total, so neither its absence nor a leaked summary row says anything about
+        # completeness. Both branches are gated.
         return
 
     if anchor is None:
@@ -390,9 +348,8 @@ def _strip_noncard_rows(extracted: ExtractedCreditCardData, bank_code: str | Non
 
 
 # `KB1P554V2_SUM_451005282039001_20260721.pdf` → 451005282039001. KBANK writes one
-# settlement report per merchant id and puts it in the name, which makes the filename an
-# independent second opinion on what the model read — free, deterministic, and the only
-# check that catches the model summarising the wrong block on a page that holds several.
+# settlement report per merchant id and puts it in the name: an independent check that the
+# model summarised the right block on a page that holds several.
 _SETTLEMENT_FILE_MERCHANT = re.compile(r"_SUM_(\d{6,})_", re.IGNORECASE)
 
 
@@ -401,36 +358,26 @@ def _normalize_ar_settlement(
 ) -> None:
     """Consume the settlement report's printed TOTAL row and check the rows against it.
 
-    The document is a stack of subtotals of the same money — a block per TERMINAL ID,
-    then per-terminal summaries, then a service summary, then the merchant summary. The
-    prompt asks for the merchant summary alone plus its `TOTAL BY MERCHANT ID` line, and
-    this is where that answer is verified: Σ THB AMT over the emitted rows must equal the
-    printed total, or the model summed blocks it was told to ignore and the JV would post
-    the day's takings twice. That is the whole reason the TOTAL row is requested at all,
-    so a document that arrives without one is flagged rather than trusted.
-
-    Unlike the fee-invoice normalizer this repairs nothing. Every figure it needs is
-    printed; if they disagree, a human is the right resolution, not arithmetic.
+    The document is a stack of subtotals of the same money: a block per TERMINAL ID, then
+    per-terminal summaries, a service summary, then the merchant summary. The prompt asks
+    for the merchant summary alone plus its `TOTAL BY MERCHANT ID` line; Σ THB AMT over the
+    emitted rows must equal the printed total, or the model summed blocks it was told to
+    ignore and the JV would post the day's takings twice. A document without the row is
+    flagged, not trusted. Nothing is repaired: a disagreement goes to a human.
     """
     rows = extracted.details
-    # Scanned from the end and through `_is_total_anchor`, like `_strip_noncard_rows` —
-    # see that predicate's docstring for why "first summary-shaped row" is not enough: a
-    # TERMINAL or SERVICE block prints its own total above the real merchant summary, and
-    # that total is just as "TOTAL"-shaped.
+    # Scanned from the end (like `_strip_noncard_rows`): a TERMINAL or SERVICE block prints
+    # its own "TOTAL"-shaped total above the real merchant summary.
     anchor = next((r for r in reversed(rows) if _is_total_anchor(r)), None)
-    # The prompt asks for this row's label verbatim ("TOTAL BY MERCHANT ID"), not a bare
-    # "TOTAL", for exactly this check: a terminal/service block's own total also satisfies
-    # `_is_total_anchor` above, and reconciling the rows against THAT would make the model
-    # reading the wrong block look complete — Σ rows would equal that block's own total by
-    # construction. Anything not carrying "MERCHANT" is treated as no anchor at all.
+    # The prompt asks for the label verbatim ("TOTAL BY MERCHANT ID"): reconciling against a
+    # terminal/service block's total would make a wrong-block read look complete (Σ rows
+    # equals that total by construction). Anything without "MERCHANT" is no anchor.
     if anchor is not None and "MERCHANT" not in (anchor.transaction or "").upper():
         anchor = None
 
-    # `cc_jv.build_jv_rows`'s grouping branch reads its three debit legs (commission /
-    # VAT /    # net) from this row, not from `details` — a settlement report's per-payment-type
-    # rows print those three columns as dashes, so the anchor is the only place they
-    # exist. Kept on the payload itself, not just used locally: `review_payload` is what
-    # `jv_for_document` rebuilds the JV from when a human approves later.
+    # `jv.build_jv_rows`'s grouping branch reads its three debit legs (commission / VAT /
+    # net) from this row: per-payment-type rows print those columns as dashes. Kept on the
+    # payload because `jv_for_document` rebuilds the JV from `review_payload` on approval.
     extracted.total_row = anchor
 
     rows[:] = [
@@ -449,13 +396,10 @@ def _normalize_ar_settlement(
         if abs(lines_total - printed) > _RECON_TOL:
             extracted.warnings.append(_recon_mismatch(lines_total, printed))
         else:
-            # The anchor carries COMM AMT / VAT AMT / NET AMT too, and a real KBANK
-            # settlement report prints all three in full on this one row (detail rows
-            # leave them dashed, which is why this layout has no per-line identity to
-            # check anywhere else). When all three read, THB AMT = COMM + VAT + NET is a
-            # second, independent check on the one row every other check here trusts.
-            # Only reached once the row sum already confirms `printed` itself, so this
-            # is catching a misread commis/tax/total cell, not re-flagging the same gap.
+            # A real KBANK report prints COMM AMT / VAT AMT / NET AMT in full on the anchor
+            # (detail rows dash them). When all three read, THB AMT = COMM + VAT + NET is a
+            # second check on the row every other check trusts. Reached only once the row sum
+            # confirms `printed`, so it catches a misread commis/tax/total cell.
             comm = _parse_amt(anchor.commis_amt)
             vat = _parse_amt(anchor.tax_amt)
             net = _parse_amt(anchor.total)
@@ -470,32 +414,28 @@ def _normalize_ar_settlement(
         extracted.warnings.append(_merchant_mismatch(from_file.group(1), from_doc))
 
 
-# A date printed inside a line description. Deliberately narrow — two or three
-# groups separated by - / or . — because everything else numeric on these labels
-# is identity, not time (see `_clean_transaction_labels`).
+# A date printed inside a line description. Narrow (two or three groups separated by - / or
+# .) because everything else numeric on these labels is identity (see
+# `_clean_transaction_labels`).
 _DATE_IN_LABEL = re.compile(r"\b\d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?\b")
 
 
 def _clean_transaction_labels(extracted: ExtractedCreditCardData) -> None:
     """The line description is a *key*, so it has to be the same next month.
 
-    `transaction` is not just wording: `canonical_payment_type` looks the BU's saved
-    GL mapping up by it, `unmapped_payment_types` decides from it whether the AI has
-    to be asked, and `build_jv_rows` prints it as the JV line's description. A label
-    that carries the invoice's own date can therefore never match anything twice —
-    GHL reads as three lines run together
+    `canonical_payment_type` looks the saved GL mapping up by `transaction`,
+    `unmapped_payment_types` decides from it whether the AI is asked, and `build_jv_rows`
+    prints it as the JV line description. A label carrying the invoice's own date never
+    matches twice; GHL reads as three lines run together
 
         TRANSACTION FEE 30-05-2026 / Gross Amount 1,277,748.00 Baht / DA00001562
 
-    which made every monthly invoice a brand-new payment type: suggested again,
-    parked again, and saved again as a mapping good for exactly one document.
+    which made every monthly invoice a new payment type.
 
-    Two cuts, both conservative: the first non-empty line, and any date token in it.
-    **Digits otherwise survive** — this BU really has both `04-4100-03 SiamPay …`
-    and `04-4100-04 SiamPay …`, which are different accounts one character apart,
-    the same reason `_fold` in cc_jv.py leaves digits alone. A label that cleans
-    away to nothing keeps what it had: a row with no name at all is worse than a
-    noisy one.
+    Two conservative cuts: the first non-empty line, and any date token in it. Digits
+    otherwise survive (`04-4100-03 SiamPay …` vs `04-4100-04 SiamPay …` are different
+    accounts; same reason `_fold` in `credit_card/jv.py` keeps digits). A label that cleans
+    to nothing keeps what it had.
     """
     for row in extracted.details:
         label = row.transaction or ""
@@ -515,8 +455,7 @@ def _spread_footer_vat(line_rows: list, total_vat: float) -> str | None:
     (all blank → even split; some blank → those lines end at 0), else None."""
     fee_sum = sum(_parse_amt(r.commis_amt) or 0.0 for r in line_rows)
     if fee_sum <= 0:
-        # No per-line fee to weight by — split VAT evenly instead of dumping the
-        # whole figure on the last row, and flag it for the user to verify.
+        # No per-line fee to weight by: split VAT evenly and flag it.
         n = len(line_rows)
         allocated = 0.0
         for r in line_rows[:-1]:
@@ -545,45 +484,38 @@ def _spread_footer_vat(line_rows: list, total_vat: float) -> str | None:
     last.tax_amt = _fmt_amt(vat)
     last.pay_amt = _fmt_amt(round(fee + vat, 2))
     last.total = "0"
-    # A blank line among otherwise-priced lines got vat/pay = 0 — warn so the
-    # user checks it rather than silently accepting a 0.00 fee line.
+    # A blank line among priced lines got vat/pay = 0: warn rather than accept a 0.00 fee.
     if any((_parse_amt(r.commis_amt) or 0.0) <= 0 for r in line_rows):
         return _FEE_UNALLOCATED
     return None
 
 
 def _normalize_fee_invoice(extracted: ExtractedCreditCardData, bank_code: str) -> None:
-    """All processor fee invoices share one shape: N fee line items (each a fee
-    Amount, with VAT never printed per line) plus a footer carrying Subtotal /
-    VAT / Grand Total. The prompt emits that footer as a final summary row.
+    """All processor fee invoices share one shape: N fee line items (VAT never printed per
+    line) plus a footer carrying Subtotal / VAT / Grand Total, which the prompt emits as a
+    final summary row.
 
-    Primary path: consume the summary row(s) and spread the PRINTED VAT across
-    the line items — works for 1 or N lines and for ANY VAT rate (the figure is
-    read, not assumed). Fallback (no usable summary, e.g. the combined prompt
-    dropped the footer row and misplaced the line fee): reconcile each row on
-    its own — but ANY summary-labeled row is still consumed first, never
-    emitted as a detail row (it would double-count in the frontend's column
-    sums), unless doing so would leave no rows at all.
+    Primary path: consume the summary row(s) and spread the PRINTED VAT across the line
+    items, for 1 or N lines and any VAT rate. Fallback (no usable summary): reconcile each
+    row on its own, still consuming any summary-labeled row first (it would double-count in
+    the frontend's column sums) unless that leaves no rows.
     """
     if bank_code in _NO_MERCHANT_ID_CODES:
         extracted.merchant_id = None
     rows = extracted.details
     if not rows:
-        # Safety net: the LLM found no rows at all (fee line AND footer both
-        # missed) — surface this instead of silently showing a blank table.
+        # The LLM found no rows at all: say so instead of showing a blank table.
         extracted.warnings.append(_NO_FEE_LINES)
         return
 
     if _has_negative_amount(rows):
-        # Refund / chargeback / credit note: the proportional spread and per-row
-        # solve assume positive fees, so leave the rows as extracted and warn
-        # rather than distribute a negative across lines. (Guard, not support.)
+        # Refund / chargeback / credit note: the spread and per-row solve assume positive
+        # fees, so leave the rows as extracted and warn. (Guard, not support.)
         extracted.warnings.append(_NEGATIVE_UNSUPPORTED)
         return
 
-    # A footer can print more than one summary line (e.g. KTC's รวม subtotal
-    # AND its separate จำนวนเงินรวม grand-total line) — collect all of them by
-    # identity so none can leak through as a detail row.
+    # A footer can print several summary lines (KTC: รวม subtotal and จำนวนเงินรวม grand
+    # total); collect all by identity so none leaks through as a detail row.
     summaries = [r for r in rows if _is_fee_summary_row(r.transaction)]
     line_rows = [r for r in rows if not any(r is s for s in summaries)]
 
@@ -593,10 +525,8 @@ def _normalize_fee_invoice(extracted: ExtractedCreditCardData, bank_code: str) -
     summary = None
     footer_vat = footer_fee = footer_grand = None
     if summaries:
-        # A split footer prints each figure on its own line. Read them off by
-        # label — more reliable than guessing grand−sub across several
-        # single-value footer rows. VAT drives the spread; fee/grand recover the
-        # line fee when the model dropped it (see below).
+        # A split footer prints each figure on its own line; read them by label. VAT drives
+        # the spread; fee/grand recover the line fee when the model dropped it.
         footer_vat = _labeled_footer_value(summaries, _FEE_VAT_LABELS, prefer=("tax_amt",))
         footer_fee = _labeled_footer_value(summaries, _FEE_SUBTOTAL_LABELS, prefer=("commis_amt",))
         footer_grand = _labeled_footer_value(summaries, _FEE_GRAND_LABELS, prefer=("pay_amt",))
@@ -608,15 +538,14 @@ def _normalize_fee_invoice(extracted: ExtractedCreditCardData, bank_code: str) -
             ),
         )
     elif len(rows) > 1:
-        # No summary-looking label at all — a row whose fee equals the sum of
-        # the others is the footer. Require a real (non-zero) candidate fee, or
-        # an all-blank set of commis_amt values (0 ≈ sum of 0s) would misfire.
+        # No summary-looking label: a row whose fee equals the sum of the others is the
+        # footer. Require a non-zero candidate fee, or all-blank commis_amt (0 = sum of 0s)
+        # would misfire.
         for cand in rows:
             cand_fee = _parse_amt(cand.commis_amt) or 0.0
             others = [_parse_amt(r.commis_amt) or 0.0 for r in rows if r is not cand]
-            # A real footer sums ≥2 lines, so its fee strictly exceeds any single
-            # line. Requiring that rejects the false positive where two equal-fee
-            # lines make each look like "the sum of the others".
+            # A real footer sums >=2 lines, so its fee strictly exceeds any single line; this
+            # rejects two equal-fee lines each looking like "the sum of the others".
             if (
                 cand_fee
                 and others
@@ -638,10 +567,9 @@ def _normalize_fee_invoice(extracted: ExtractedCreditCardData, bank_code: str) -
         elif vat is None and grand is not None and sub is not None:
             vat = round(grand - sub, 2)  # footer VAT = Grand − Subtotal
         if vat is not None and vat >= 0 and line_rows:
-            # If the model dropped the fee off the line row(s) (e.g. it put VAT
-            # there instead), a blank commis_amt means the spread would emit
-            # pay = tax = VAT with no commission. Recover the single line's fee
-            # from the footer: the After-Discount/Sub-Total figure, else Grand − VAT.
+            # A blank commis_amt (the model put VAT there instead) would make the spread emit
+            # pay = tax = VAT. Recover the single line's fee from the footer: After-Discount /
+            # Sub-Total, else Grand − VAT.
             if sum(_parse_amt(r.commis_amt) or 0.0 for r in line_rows) == 0 and len(line_rows) == 1:
                 fee = footer_fee
                 if fee is None and footer_grand is not None and footer_grand > vat + 0.02:
@@ -650,12 +578,10 @@ def _normalize_fee_invoice(extracted: ExtractedCreditCardData, bank_code: str) -
                     line_rows[0].commis_amt = _fmt_amt(fee)
                 else:
                     extracted.warnings.append(_MISSING_FEE)
-            # Cross-check the reconstruction against the document's own printed
-            # totals: Σ fee + VAT should equal the Grand Total (or Subtotal + VAT).
-            # A drift beyond tolerance means a line fee was misread — the spread
-            # balances VAT exactly and so can never surface that on its own. Anchor
-            # priority: a labeled Grand-Total line, else the summary row's own
-            # grand (pay_amt), else Subtotal + VAT.
+            # Cross-check Σ fee + VAT against the printed totals: drift means a line fee was
+            # misread, which the spread (it balances VAT exactly) cannot surface. Anchor
+            # priority: a labeled Grand-Total line, the summary row's own pay_amt, then
+            # Subtotal + VAT.
             fee_sum = sum(_parse_amt(r.commis_amt) or 0.0 for r in line_rows)
             anchor = footer_grand
             if anchor is None:
@@ -664,18 +590,12 @@ def _normalize_fee_invoice(extracted: ExtractedCreditCardData, bank_code: str) -
                 anchor = round(footer_fee + vat, 2)
             if anchor is None and sub is not None:
                 anchor = round(sub + vat, 2)
-            # The anchor is read by label and taken from the first non-zero column on that
-            # row (`_labeled_footer_value`), so on a layout whose Net and Commission arrive
-            # swapped — GHL, which this file's header names — the figure labelled Grand
-            # Total is the fee BEFORE VAT. Read literally it then disagrees with Σ fee + VAT
-            # by exactly the VAT, on every document that bank ever sends: 39,653.73 against
-            # a "printed" 37,059.56, off by 2,594.17 (found 2026-09-07, doc M202605-057161).
-            #
-            # So interpret the number before believing it, the way everything else in this
-            # module does rather than trusting which column a figure landed in. It
-            # corroborates the lines if it equals EITHER reading — the grand total, or the
-            # sub-total the fee sum already is. Only a figure that is neither means a line
-            # fee was genuinely misread, which is the one thing this check exists to catch.
+            # The anchor is the first non-zero column on a labeled row
+            # (`_labeled_footer_value`), so on GHL, whose Net and Commission arrive swapped,
+            # the "Grand Total" figure is the fee BEFORE VAT and disagrees with Σ fee + VAT by
+            # exactly the VAT on every document (39,653.73 vs 37,059.56). It corroborates the
+            # lines if it equals EITHER the grand total or the sub-total the fee sum already
+            # is; only a figure that is neither means a line fee was misread.
             reconciles = anchor is not None and (
                 abs(fee_sum + vat - anchor) <= _RECON_TOL or abs(fee_sum - anchor) <= _RECON_TOL
             )
@@ -697,9 +617,8 @@ def _normalize_fee_invoice(extracted: ExtractedCreditCardData, bank_code: str) -
             summary.tax_amt,
         )
 
-    # Fallback: no usable summary VAT — reconcile each remaining row on its own.
-    # Strip summary-labeled rows first (unless that empties the list — a lone
-    # TOTAL row with no line items IS the invoice).
+    # Fallback: reconcile each row on its own. Strip summary-labeled rows first, unless that
+    # empties the list (a lone TOTAL row IS the invoice).
     if summaries and line_rows:
         rows[:] = line_rows
     assumed_rate = False
@@ -717,22 +636,16 @@ def _normalize_fee_invoice(extracted: ExtractedCreditCardData, bank_code: str) -
 
 
 def _normalize_bay_statement(extracted: ExtractedCreditCardData) -> None:
-    """QA: BAY statements print VAT and NET only on the TOTAL line — per-row
-    values are blank and the LLM sometimes returns the TOTAL line as a detail
-    row (or grabs the WHT column as tax). Deterministic repair:
+    """BAY statements print VAT and NET only on the TOTAL line: per-row values are blank and
+    the LLM sometimes returns the TOTAL line as a detail row (or grabs the WHT column as
+    tax). Deterministic repair:
 
-    1. Find the summary row (by label, or gross ≈ Σ other rows' gross) and
-       remove it from details.
-    2. Check the summary's own gross against Σ gross of the rows that remain —
-       the reconciliation the fee-invoice and plain-statement layouts already
-       do, and BAY needs for the same reason: consuming the summary row for
-       the VAT spread below is not the same as verifying the rows above it,
-       and the JV built from these rows balances whatever survives (Σdebit and
-       Σcredit are both sums over the same list). A missing or unreadable
-       summary is `_TOTAL_MISSING`; a readable one that disagrees with the
-       lines is `reconMismatch` (`_recon_mismatch`) — the same two warnings
-       `_strip_noncard_rows` raises for BBL/KBANK/SCB, and BAY's own prompt
-       already mandates this row the same way theirs do.
+    1. Find the summary row (by label, or gross ≈ Σ other rows' gross) and remove it from
+       details.
+    2. Check the summary's gross against Σ gross of the remaining rows: the JV balances
+       whatever survives, so consuming the summary for the VAT spread is not verifying the
+       rows. Missing or unreadable is `_TOTAL_MISSING`; readable but disagreeing is
+       `reconMismatch` (`_recon_mismatch`), as in `_strip_noncard_rows`.
     3. Total VAT = summary gross − commission − net (immune to wrong-column
        reads); fallback to the summary row's own tax value.
     4. Spread the VAT across detail rows proportional to commission (VAT is
@@ -774,12 +687,8 @@ def _normalize_bay_statement(extracted: ExtractedCreditCardData) -> None:
             total_vat = _parse_amt(summary.tax_amt)
         rows[:] = [r for r in rows if r is not summary]  # identity, not value equality
 
-    # Gross only, mirroring `_strip_noncard_rows`: a missing row moves every column
-    # together, and a misread cell on a row that survives is a different failure
-    # (out of scope here, same as there). `not s_gross` also catches a 0.00 or blank
-    # read on the summary row itself — that is an unread total, not a document that
-    # totals nothing, so it reads as missing rather than claiming a gap the size of
-    # the whole statement.
+    # Gross only, as in `_strip_noncard_rows`. `not s_gross` also catches a 0.00 or blank
+    # summary read: an unread total, not a document that totals nothing.
     if not s_gross:
         extracted.warnings.append(_TOTAL_MISSING)
     else:
@@ -788,10 +697,8 @@ def _normalize_bay_statement(extracted: ExtractedCreditCardData) -> None:
             extracted.warnings.append(_recon_mismatch(lines_total, s_gross))
 
     blank_tax_rows = [r for r in rows if not _parse_amt(r.tax_amt)]
-    # total_vat covers ALL detail rows — subtract any tax already filled by OCR
-    # before spreading the remainder across the blank ones, or the spread + the
-    # pre-filled values together overshoot the document's true VAT. (Blank rows
-    # contribute 0 to the sum, so no filtering is needed.)
+    # total_vat covers ALL detail rows: subtract tax already filled by OCR before spreading
+    # the remainder, or the two together overshoot the true VAT.
     prefilled_vat = sum(_parse_amt(r.tax_amt) or 0.0 for r in rows)
     remaining_vat = round(total_vat - prefilled_vat, 2) if total_vat is not None else None
     if remaining_vat is not None and remaining_vat < -0.02:
@@ -811,11 +718,11 @@ def _normalize_bay_statement(extracted: ExtractedCreditCardData) -> None:
                 allocated += share
             blank_tax_rows[-1].tax_amt = _fmt_amt(round(remaining_vat - allocated, 2))
         else:
-            # VAT exists but no per-row commission to weight the spread by — leave
-            # tax blank (net-fill below treats it as 0) and flag it to the user.
+            # VAT exists but no per-row commission to weight by: leave tax blank (net-fill
+            # below treats it as 0) and flag it.
             extracted.warnings.append(_FEE_UNALLOCATED)
     else:
-        # No usable summary row — old per-row fallback: tax = gross − commis − net.
+        # No usable summary row: per-row fallback, tax = gross − commis − net.
         for r in blank_tax_rows:
             gross, commis, net = (
                 _parse_amt(r.pay_amt),

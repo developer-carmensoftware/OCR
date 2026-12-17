@@ -32,9 +32,7 @@ posting cannot recover from is money in the wrong company's ledger.
 
 A `+tag` works for both arrival modes. On an auto-forward it arrives in `Delivered-To`;
 on a manual forward the employee *types* the destination, so it is whatever Carmen's
-screen told them to send to. (The earlier tax-ID-only design was adopted on the premise
-that a manual forward "carries no trace of the original recipient" — true, and
-irrelevant, since the recipient is chosen by the person forwarding.)
+screen told them to send to.
 
 Deliberately a plain poll loop driven by an endpoint (see
 routers/email_automation/settings_api.py), not a worker process: pg_cron already calls
@@ -46,15 +44,13 @@ and attempts; add a retry sweep when real failures show it is worth it.
 ponytail: attachments within a poll are processed serially, so one poll of a full batch
 costs roughly batch_size × (one vision call + two Carmen posts). Size the cron interval
 above that or polls overlap — harmless (`_claim` is an atomic insert, so the second
-poll's copy of a document is refused, not charged) but pointless load. Parallelise per message if the daily-commission banks make the
-backlog visible in `job_runs`.
+poll's copy of a document is refused, not charged) but pointless load. Parallelise per
+message if the daily-commission banks make the backlog visible in `job_runs`.
 
 This file is the poll loop and message-level routing only (steps 1-2 above, plus the
 housekeeping around them). The per-document pipeline (steps 3-7) is `pipeline.py`'s
 `_run_document`; the `email_documents` row it all writes to is `ledger.py`; the human's
-approve/reject is `review.py`. Split per
-codebase-refactor-recursive-scroll.md Phase 2 — see that plan for why each function landed
-where it did.
+approve/reject is `review.py`.
 """
 
 from __future__ import annotations
@@ -133,26 +129,18 @@ async def run_ingest(limit: int | None = None) -> dict:
 
     async with _poll_lock:
         started = datetime.now(UTC)
-        # `retry_later` is in the initial shape rather than only appearing when it happens:
-        # it is the counter that says "mail is piling up unread because someone switched
-        # something off", and a key that vanishes on the healthy path is one the admin page
-        # cannot render honestly.
+        # Every key is present from the start: the admin page cannot render a key that
+        # vanishes on the healthy path honestly.
         summary = {
             "messages": 0,
             "posted": 0,
-            # Extracted, charged, and parked for a human: either the BU has `auto_post`
-            # off, or it is on and `_review_flags` found something to say. In the initial
-            # shape for the same reason as `retry_later`: on a BU in review mode this is
-            # the *normal* outcome, and a key that only appears when something happened is
-            # one the admin page cannot render honestly.
+            # Charged and parked for a human: `auto_post` off, or `_review_flags` had something to say.
             "pending_review": 0,
             "failed": 0,
             "skipped": 0,
             "unrouted": 0,
             "retry_later": 0,
             # Unseen mail already past `IMAP_HOLD_DAYS` — no poll will ever see it again.
-            # In the initial shape for the same reason as `retry_later`: a key that only
-            # appears when things are wrong is one the admin page cannot render honestly.
             "beyond_window": 0,
         }
         # Tags that cannot be spent against right now, and the mail to hand back for them.
@@ -265,8 +253,7 @@ async def sweep_confirmations() -> dict:
             if not tag or tag not in waiting:
                 # Someone else's confirmation, or one for a BU that went quiet. The
                 # document poll picks it up; leaving it pending is what lets that happen
-                # (true since `fetch_confirmations` PEEKs — its old `RFC822` fetch marked
-                # these read on the way in, F-4).
+                # (`fetch_confirmations` PEEKs, so it stays unseen).
                 continue
             handled.append(msg["uid"])
             async with async_session() as db:
@@ -352,7 +339,7 @@ async def _notify_pending(parked: dict[str, int]) -> None:
                     build_payload=lambda _old, p=payload: p,
                 )
             await db.commit()
-    except Exception:  # noqa: BLE001 — the documents are parked either way
+    except Exception:  # the documents are parked either way
         logger.exception("[email] Could not raise the review notification")
 
 
@@ -363,11 +350,7 @@ async def _record_run(
     job_name: str = "email-ingest",
     rows: int | None = None,
 ) -> None:
-    """Persist the poll as a `job_runs` row so `#/admin/jobs` reports this job at all.
-
-    Until now `run_ingest` returned a dict to whoever called the endpoint and wrote
-    nothing, so a job that spends money on every poll was absent from the one page that
-    answers "is the machine running?".
+    """Persist the poll as a `job_runs` row so `#/admin/jobs` reports this job.
 
     Also raises one alert when a poll is mostly mail we cannot attribute — the counter
     §2.5 of the contract promises we watch. Never raises: a failed bookkeeping write
@@ -574,10 +557,8 @@ async def _process_message(
             "Arrived while AI JV Automation was switched off — key this one by hand",
         )
 
-    # A file the customer forwarded and we cannot read. Before this it left no trace
-    # anywhere — the mail was marked `\Seen`, dropped on the attachment check, and "I
-    # forwarded it on Tuesday" had nothing to answer it with. Costs nothing: this is far
-    # ahead of `consume_document`, so there is nothing to refund either.
+    # A file the customer forwarded and we cannot read still gets a ledger row. Costs
+    # nothing: this is ahead of `consume_document`.
     outcomes = await _skip_all(
         tenant_id,
         msg["message_id"],
@@ -673,9 +654,7 @@ async def _process_attachment(
 
     The claim is first and is the only dedupe: an atomic insert against
     `uq_email_documents_message`, which is keyed `(tenant_id, message_id, attachment)`
-    and therefore usable now that the tenant is known up front. The separate
-    pre-extraction `_already_seen` scan this replaces existed only because the tenant
-    was not — it could not use that index and read the whole table instead.
+    and therefore usable because the tenant is known up front.
     """
     async with async_session() as db:
         ledger = await _claim(db, tenant_id, message_id, filename)

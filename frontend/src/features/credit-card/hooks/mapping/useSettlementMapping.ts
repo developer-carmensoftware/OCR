@@ -20,28 +20,22 @@ import type { MasterAccount, MasterDepartment } from './useMappingData'
 import type { FieldMapping } from '@/shared/types/api'
 
 /**
- * The merged mapping page's Settlement card — decision #3 folded this feature's own
- * credit-side mapping table into `bu_accounting_mapping_entries`, so this hook no
- * longer owns a save of its own or a fetch of the accounting config: `savedMappings`
- * (the page's already-loaded, full merged dict — commission/tax/net, every
- * fee-invoice payment type, and this bank's settlement rows, all in one shape) is
- * injected, and `mappingsToSave` is what the page folds back into its own dict right
- * before the one `PUT /config/accounting` call. Only the post type and the two
- * payment-type sets are this hook's own. `enabled` is read-only (2026-09-29): whether
- * the bank reconciles is its email rule, switched on `#/CreditCardOCR/email-settings`, not here.
+ * The merged mapping page's Settlement card (decision-log #29: the credit-side mapping lives in
+ * `bu_accounting_mapping_entries`). This hook owns no save and no config fetch:
+ * `savedMappings` (the page's already-loaded, full merged dict) is injected, and
+ * `mappingsToSave` is what the page folds back into its own dict right before the one
+ * `PUT /config/accounting` call. Only the post type and the two payment-type sets are this
+ * hook's own. `enabled` is read-only: whether the bank reconciles is its email rule,
+ * switched on `#/CreditCardOCR/email-settings`, not here.
  *
- * **No `template` state any more (Ticket D, 2026-09-22)** — the JV description is the
- * same field the fee-invoice path always used (`bank_descriptions[bankCode]`), owned by
- * `TopLevelConfigSection`/`useBankConfig`, not this hook. `description` is injected the
- * same way `savedMappings` is, except it is *live*, not a load-once snapshot: a
- * settlement JV's wording has no save button of its own to wait for, so the preview
- * (and, once saved, the real post) must track every keystroke the way
- * `mappingsToSave`'s own dirty-tracking already does for the payment-type rows.
+ * `description` is the fee-invoice field (`bank_descriptions[bankCode]`, owned by
+ * `TopLevelConfigSection`/`useBankConfig`), injected *live* rather than as a load-once
+ * snapshot: a settlement JV's wording has no save button of its own to wait for, so the
+ * preview must track every keystroke.
  *
- * **Both post-type sets are held at once**, same reasoning `useARReconcile` always
- * had: Detail and Summary are different vocabularies over the same document, each
- * with its own accounts, and losing Summary's rows because the toggle sat on Detail
- * when Save was pressed would be a real loss, not a display quirk.
+ * **Both post-type sets are held at once**: Detail and Summary are different vocabularies
+ * over the same document, each with its own accounts, and losing Summary's rows because the
+ * toggle sat on Detail when Save was pressed would be a real loss.
  */
 
 /** A saved entry this hook owns (either post type's) rather than the fee-invoice list. */
@@ -54,11 +48,9 @@ export interface SettlementRow {
 }
 
 /** Everything a save would send from this card, flattened — the basis for `dirty`.
- *  Spelled out rather than `JSON.stringify` over the state, for the same reason
- *  `useARReconcile`'s original `fingerprint` was: a row the server sent and a row
- *  `addCustomType` built can differ only in key order for the same values, and a
- *  stringify would call that an edit. No `description` any more — it lives on the
- *  page's own config, whose own save this card no longer gates. */
+ *  Spelled out rather than `JSON.stringify` over the state: a row the server sent and a row
+ *  `addCustomType` built can differ only in key order for the same values, and a stringify
+ *  would call that an edit. */
 function fingerprint(
   postType: PostType,
   sets: Record<PostType, Record<string, FieldMapping>>
@@ -105,11 +97,10 @@ export interface SettlementMappingHook {
   dropSnapshot: () => void
   preview: ARPreview | null
   refreshPreview: () => void
-  /** Both post-type sets, source-tagged, in the shape the page's own mapping dict
-   *  already is — merge this in (spread after the page's own entries so a settlement
-   *  key never shadows a fee-invoice one of the same literal string, and vice versa
-   *  only matters for a single-word scheme, which is the case decision #3 says is
-   *  fine to share) right before the page's one save call. */
+  /** Both post-type sets, source-tagged, in the shape the page's own mapping dict already
+   *  is — merge this in (spread after the page's own entries) right before the page's one
+   *  save call. A code shared with a fee-invoice payment type of the same literal string is
+   *  accepted (decision-log #29). */
   mappingsToSave: Record<string, FieldMapping>
   dirty: boolean
   reset: () => void
@@ -122,13 +113,11 @@ export function useSettlementMapping(
   masterDepartments: MasterDepartment[],
   /** The page's *live*, resolved fee-invoice description for this bank
    *  (`descriptionForBank(description, bankDescriptions, bankCode)`) — what a real post
-   *  would use, tracked keystroke-by-keystroke so the preview stays accurate while the
-   *  BU is still typing (Ticket D, 2026-09-22). */
+   *  would use, tracked keystroke-by-keystroke so the preview stays accurate. */
   description: string,
   /** Which bank `savedMappings` belongs to (`useBankConfig.mappingsBankCode`). Mappings
-   *  are per bank since 20260924000000, and the page re-fetches them *after* the bank
-   *  changes — so until this matches `bankCode`, `savedMappings` is still the previous
-   *  bank's. Omitted = trust `savedMappings` as given (the pre-scoping behaviour). */
+   *  are per bank and re-fetched *after* the bank changes, so until this matches `bankCode`,
+   *  `savedMappings` is still the previous bank's. Omitted = trust `savedMappings`. */
   mappingsBankCode?: string | null
 ): SettlementMappingHook {
   const { t } = useT()
@@ -156,9 +145,8 @@ export function useSettlementMapping(
   // Which load is current. A bank switch bumps it too, so a response still in flight for
   // the previous bank lands on nothing instead of painting that bank's card under this one.
   const loadSeq = useRef(0)
-  // The settings fetch for the selected bank, started the moment the bank changes — in
-  // parallel with the page's own config fetch, not after it (2026-09-30: the two ran in
-  // series, ~0.5 s each, and the card sat on the previous bank's state meanwhile).
+  // The settings fetch for the selected bank, started the moment the bank changes, in
+  // parallel with the page's own config fetch rather than after it.
   const settingsRef = useRef<{ code: string; promise: Promise<ARSettingsResponse> } | null>(null)
   const draftRef = useRef<{
     sets: Record<PostType, Record<string, FieldMapping>>
@@ -278,8 +266,8 @@ export function useSettlementMapping(
       dept: cur?.dept || '',
       acc: cur?.acc || '',
       ...patch,
-      // Tagged even when the row was saved untagged (before seeds were tagged), or the
-      // next load cannot find it and re-seeds it blank.
+      // Tagged even when the row was saved untagged, or the next load cannot find it and
+      // re-seeds it blank.
       source: cur?.source || SOURCE_BY_POST_TYPE[postType],
     }
     if (patch.dept !== undefined && patch.acc === undefined) {
@@ -482,13 +470,11 @@ export function useSettlementMapping(
   }
 }
 
-/** Unmapped starting rows for a set of printed codes — nothing here has a dept/acc yet,
- *  only a name to map. */
-/** Tagged with their post type's `source`, like `addCustomType`'s rows: `load` reads the
- *  saved dict back by `source`, so a seeded row saved untagged came back as nothing — the
- *  card re-seeded it blank, and the next save wrote those blanks over the real mapping.
- *  A code this bank already maps (untagged, saved before this fix or as a fee-invoice
- *  payment type) keeps its dept/acc for the same reason. */
+/** Unmapped starting rows for a set of printed codes, tagged with their post type's
+ *  `source` like `addCustomType`'s rows: `load` reads the saved dict back by `source`, so a
+ *  seeded row saved untagged would be re-seeded blank, and the next save would write those
+ *  blanks over the real mapping. A code this bank already maps (untagged, or as a
+ *  fee-invoice payment type) keeps its dept/acc for the same reason. */
 function blankRows(
   codes: string[],
   source: string,
@@ -501,7 +487,7 @@ function blankRows(
   return out
 }
 
-/** `VS INTER UP PREM` → `VS`. Mirrors `group_key` in cc_jv.py, and only for seeding the
+/** `VS INTER UP PREM` → `VS`. Mirrors `group_key` in services/credit_card/jv.py, and only for seeding the
  *  Summary rows — the server regroups from the document itself when posting. */
 function firstToken(code: string): string {
   const trimmed = code.trim()

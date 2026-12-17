@@ -8,8 +8,8 @@ called once per attachment, from `ingest._process_attachment`.
 Imports one-way from `ledger.py` (the ledger row this pipeline claims, parks and finishes)
 and is in turn imported by `ingest.py` (the poll loop) and `review.py` (approve is the
 second half of this same pipeline, picking up at the review fork). Never imports from
-either of those — see codebase-refactor-recursive-scroll.md's stated direction,
-`ingest → pipeline → ledger` and `review → pipeline, ledger`.
+either of those: `ingest → pipeline → ledger` and `review → pipeline, ledger`, enforced by
+`tests/unit/test_layout.py`.
 """
 
 from __future__ import annotations
@@ -117,9 +117,8 @@ class _Skip(Exception):
 def _carmen_verdict(result: Any) -> str:
     """What Carmen actually said about a document it would not file.
 
-    Nobody reviews these before they post, so the ledger row *is* the support ticket:
-    "Carmen rejected the JV" — the old text — names only the fact that there was a
-    verdict. Carmen puts its reason in `UserMessage`, sometimes in `InternalMessage`,
+    Nobody reviews these before they post, so the ledger row *is* the support ticket.
+    Carmen puts its reason in `UserMessage`, sometimes in `InternalMessage`,
     and its framework puts framework-level refusals in `Message`; the `Code` is worth
     keeping even when all three are empty, because "Code 1 with no message" is a
     different support conversation from "Code 1: Insufficient balance".
@@ -349,30 +348,18 @@ async def _run_document(
                     "ar_reconcile_disabled",
                     "The settlement-report rule does not say which bank it is for",
                 )
-            # The rule is the switch (2026-09-29): an active `ar_reconcile` rule means
-            # reconcile this bank, and there is no second toggle to consult. Switching it
-            # off is deactivating the rule, which `match_rules` already skips —
-            # `ingest_paused`, free, before the charge, same as the old toggle was.
-            # How it groups is the BU's own choice on the mapping page, not the rule's.
+            # The rule is the switch (decision-log #31): deactivating it is what `match_rules`
+            # skips as `ingest_paused`. How it groups is the mapping page's choice, not the rule's.
             ar_post_type = await _ar_post_type(tenant_id, bank_code)
-        # No fee-invoice double-book guard here (deleted 2026-09-29): `match_rules` gives
-        # KBANK's two files to the KBANK rule alone (2026-10-05, decision-log #37), so while
-        # it reconciles, no rule — an "Other" `.pdf` one included — can read the commission
-        # tax invoice beside the settlement report that already books it.
+        # No fee-invoice double-book guard: `match_rules` gives KBANK's two files to the KBANK
+        # rule alone (decision-log #37), so no other rule can read the commission invoice
+        # beside the settlement report that already books it.
 
         # Before any charge: a disguised, locked or corrupt file must not cost anything.
         password = await _open_or_fail(blob, filename, passwords)
 
-        # `module_id` still splits by document type — `daily_usage_summary` reports a
-        # settlement report's cost apart from a fee invoice's, and `ocr_tasks.module_id`
-        # is the only place that answers "how many settlement reports has this tenant
-        # processed" (CLAUDE.md: count with SUM(charged_docs), never COUNT(ocr_tasks),
-        # but the grouping column is this one). The *gate* does not split any more
-        # (decision #1, 2026-09-22): a settlement report is part of the credit-card
-        # module now, not a switchable add-on, so a BU with credit_card_ocr enabled can
-        # process one regardless of whether cc_ar_reconcile's row was ever turned on.
-        # `modules.is_active = false` for cc_ar_reconcile keeps it off
-        # #/admin/quota-modules' switch list while the id keeps meaning something.
+        # `module_id` splits cost reporting by document type; the *gate* does not
+        # (decision-log #29): a settlement report is part of the credit-card module.
         module_id = (
             Module.CC_AR_RECONCILE if doc_type == DocType.AR_RECONCILE else Module.CREDIT_CARD_OCR
         )
@@ -404,9 +391,6 @@ async def _run_document(
                 )
                 task_id = str(task.id)
 
-            # The first money of the document, and the tenant and task are already known —
-            # so `log_llm_usage` inserts a fully attributed row rather than needing the
-            # tenant-less parking buffer the tax-ID design forced on it.
             # No bank: the combined auto-detect prompt, always. A filename cannot pick a
             # layout — reading a GHL invoice with the KBANK layout mismaps its columns AND
             # makes it answer "ธนาคารกสิกรไทย", which then confirms the wrong bank to
@@ -465,9 +449,7 @@ async def _run_document(
         # where a pending row means nothing and blocking on one would stop a user scanning
         # a document they are holding in their hand.
         #
-        # Unconditional, deliberately. It read `not auto_post` while a BU with review off
-        # could not park anything; decision #51 ended that, and a clean-only `auto_post`
-        # parks routinely — so the gate that was theoretical there is now on the main path.
+        # Unconditional: a clean-only `auto_post` parks routinely, so this is on the main path.
         #
         # Checked ahead of the GL-mapping call below, deliberately: this is the one
         # post-extraction skip that does NOT park, so nobody will ever see a suggestion for
@@ -517,9 +499,11 @@ async def _run_document(
                 if csv_row.get("tax_id"):
                     tax_ids_to_check.append(csv_row["tax_id"])
                 # Fee and VAT only: an invoice's total is fee + VAT, not the CSV's net.
-                total = lambda field: str(  # noqa: E731
-                    r2(sum(num(getattr(d, field)) for d in extracted.details))
-                )
+                details = extracted.details
+
+                def total(field: str) -> str:
+                    return str(r2(sum(num(getattr(d, field)) for d in details)))
+
                 extracted.warnings.extend(
                     kbank_tax_summary.cross_check(
                         csv_row,
@@ -611,15 +595,8 @@ async def _run_document(
                 mapping_guessed = True
                 mapping_suggested = suggested
             mapping_missing = unmapped_payment_types(extracted.details, config.mappings or {})
-            # Never terminal, under either setting: the review screen maps in place, so a
-            # document the AI could not map is a question for the reviewer rather than a
-            # dead end. It falls through to the fork below, where `mapping_missing` is a
-            # flag — which both parks it and names the unmapped fields on the row.
-            #
-            # Changed 2026-08-31 for review mode; the `auto_post` half of the branch went
-            # when auto-post narrowed to clean documents, since a gap in the GL mapping is
-            # the plainest case of a document that is not one. Before that, the whole BU's
-            # odd payment types died here and someone had to find the mapping page.
+            # Never terminal: it falls through to the fork below, where `mapping_missing` is a
+            # flag that parks it and names the unmapped fields on the row.
 
         if verdict:
             raise verdict
@@ -666,18 +643,10 @@ async def _run_document(
         # someone's books, and it is the only thing this fork skips. Nothing above it has
         # touched Carmen.
         #
-        # The credit is already spent (`consume_document`, far above). Approving or
-        # rejecting later must not refund — decision-log #17: the charge follows the vision
-        # call, not the outcome.
+        # Approving or rejecting later must not refund (decision-log #17).
         #
-        # **`auto_post` posts what is ready to post, not everything that got this far.**
-        # `_review_flags` is the queue's own answer to "why might this be worth opening",
-        # and it is the gate as well as the row's reason line — deliberately one predicate,
-        # so a document the reviewer would have been shown a reason for can never post
-        # behind their back. Before this, a reading with warnings, a JV whose lines did not
-        # reconcile, or a GL rule the AI invented on the way past all reached the customer's
-        # ledger exactly like a clean one, and the flags were computed and then only looked
-        # at if review happened to be on.
+        # `_review_flags` is both the gate and the row's reason line, deliberately one
+        # predicate (decision-log #24).
         flags = _review_flags(
             extracted,
             mapping_guessed=mapping_guessed,
@@ -726,11 +695,8 @@ async def _run_document(
         # for a human to add rather than turned into a failure on a document that
         # posted successfully.
         #
-        # The settlement report files this claim itself now (decision #28): the fee
-        # invoice that used to is no longer processed once AR reconciliation covers a
-        # bank, so its VAT would otherwise disappear rather than double up. Its own
-        # per-scheme rows print no commission/VAT (dashes on the page) — only
-        # `total_row` does — so that is what `_post_input_tax` sums instead.
+        # The settlement report files this claim itself (decision #28): its per-scheme rows
+        # print no commission/VAT, only `total_row` does.
         ar_input_tax_details = [extracted.total_row] if extracted.total_row else []
         tax_details = ar_input_tax_details if doc_type == DocType.AR_RECONCILE else None
         tax_error = await _post_input_tax(
@@ -762,11 +728,8 @@ async def _run_document(
         # that reading is what the credit paid for. The refund boundary above owns the
         # only case where money goes back.
         #
-        # And because that reading was paid for, it is kept: `_park_or_finish` sends a
-        # post-extraction refusal to the review queue rather than to the ledger. What used
-        # to be six dead red rows — a foreign tax ID, a duplicate, an unmappable payment
-        # type, a document with no postable amount, a missing credential, a Carmen refusal —
-        # are now six documents a human can correct and post.
+        # The paid-for reading is kept: `_park_or_finish` sends a post-extraction refusal
+        # to the review queue (decision-log #22).
         return await _park_or_finish(skip.reason_code, str(skip), reviewable=skip.reviewable)
     except _HOLD as stop:
         # Out before the generic handler below, which would file this as
@@ -834,9 +797,6 @@ async def _run_document(
         return "failed"
 
 
-# ── Input tax (the statement's second Carmen document) ────────────────────────
-
-
 async def _post_input_tax(
     extracted: ExtractedCreditCardData,
     *,
@@ -849,10 +809,8 @@ async def _post_input_tax(
     """File the VAT the bank charged. Returns a note to keep on the ledger, or None.
 
     **One prefix, "Input tax not recorded", shared with `build_input_tax_payload`'s own skip
-    reasons.** The two halves used to disagree ("JV posted; input tax not recorded: …" here,
-    "input tax skipped: …" there) and both land in the same cell, appended to a phrase that
-    has already said the JV posted — so the old head restated the row and the reader had two
-    spellings of one outcome to learn.
+    reasons**, because both land in the same cell, appended to a phrase that has already
+    said the JV posted.
 
     Never raises. The JV it follows is already in Carmen's books, so the only useful
     answers here are "done" and "someone needs to add this by hand" — turning a
@@ -861,8 +819,7 @@ async def _post_input_tax(
 
     **`details` overrides `extracted.details`** for the settlement report: its per-scheme
     rows print no commission/VAT of their own (dashes on the page), only the report's own
-    `total_row` does — see decision #28. Every other caller leaves this `None` and gets
-    `extracted.details`, unchanged from before this parameter existed.
+    `total_row` does — see decision #28. Every other caller leaves this `None`.
     """
     async with async_session() as db:
         bank = await db.get(Bank, bank_code) if bank_code else None
@@ -873,10 +830,7 @@ async def _post_input_tax(
             doc_no=extracted.doc_no,
             doc_date=extracted.doc_date,
             bank=bank,
-            # The branch printed on the statement, which is the field the review screen
-            # shows and lets a reviewer correct. Falling straight through to the BU config
-            # made that input theatre: whatever was typed went into `extracted` and was
-            # then dropped here. Config stays the fallback for a document with none.
+            # The statement's printed branch is what the reviewer can correct; config is the fallback.
             branch=extracted.branch_no or getattr(config, "branch", None),
             description=description_for(config, bank_code),
             tax_profiles_raw=await get_tax_profiles(carmen_token),
@@ -908,16 +862,11 @@ async def _post_input_tax(
     return None
 
 
-# ── AR reconciliation grouping ────────────────────────────────────────────────
-
-
 async def _ar_post_type(tenant_id: str, bank_code: str) -> str:
     """Detail or Summary for this bank, as the mapping page saved it (Detail if never)."""
     async with async_session() as db:
         return await ar_svc.post_type_for(db, tenant_id, bank_code)
 
-
-# ── GL mapping the BU never set ───────────────────────────────────────────────
 
 # `unmapped_payment_types` speaks the config's keys; the suggester speaks the
 # wizard's labels. Same three fields (useMappingSuggestions.ts `suggestKeyMap`).
@@ -953,14 +902,9 @@ async def _suggest_missing_mappings(
             get_account_codes(carmen_token), get_departments(carmen_token)
         )
     except CarmenAPIError as exc:
-        # 401/403 is not "the master is unavailable", it is "this BU's stored posting
-        # credential is dead" — and every document of theirs will fail the same way until
-        # someone re-pastes it. Swallowed, it surfaced as one row reading *mapping missing*,
-        # which sends the reader to the mapping page instead of to the credential, while
-        # `mark_token_unverified` never ran and the bell said nothing (seen on carmencloud,
-        # 2026-09-04). Re-raised, `_run_document` flags the token and parks the document
-        # with the honest reason — the credential, unless the document already has a verdict
-        # of its own (foreign tax ID, already posted), which outranks it.
+        # 401/403 is a dead credential, not an unavailable master (decision-log #26):
+        # `_run_document` flags the token and parks on it, unless the document already has a
+        # verdict of its own, which outranks it.
         if exc.status_code in (401, 403):
             raise
         logger.warning("[email] Could not read Carmen GL master for suggestions: %s", exc)
@@ -1000,9 +944,6 @@ async def _suggest_missing_mappings(
     filled = {k: v for k, v in out.items() if v.get("dept") and v.get("acc")}
     logger.info("[email] AI filled %d/%d missing GL mapping(s)", len(filled), len(missing))
     return filled
-
-
-# ── Opening the file ──────────────────────────────────────────────────────────
 
 
 async def _open_or_fail(blob: bytes, filename: str, passwords: list[str]) -> str | None:

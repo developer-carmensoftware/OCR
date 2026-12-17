@@ -1,26 +1,20 @@
 """Deterministic reader for the KBANK settlement report (REPORT NO. KB1P554V2).
 
-Ticket 08 (`.scratch/kbank-settlement-jv/issues/08`): this is the one layout proven
-(2026-09-18, decision #28) to carry a complete, machine-generated text layer — so
-reading it directly costs nothing and cannot misread a digit the way a vision call
-occasionally does. `ocr_service.extract_stateless` tries this ahead of the vision
-call for `doc_type == AR_RECONCILE and bank_code == "KBANK"`; a `None` here falls
-straight through to the unchanged vision path, so a scanned copy or a future
-report-generator version still gets read.
+This is the one layout proven (decision-log #28) to carry a complete, machine-generated
+text layer, so reading it directly costs nothing and cannot misread a digit. `extract_stateless`
+(`credit_card/ocr.py`) tries this ahead of the vision call for
+`doc_type == AR_RECONCILE and bank_code == "KBANK"`; `None` falls through to the vision path,
+so a scanned copy or a new report-generator version still gets read.
 
-Produces exactly the shape `llm/prompts/kbank_settlement.py` asks the model for —
-including the unfiltered "TOTAL BY MERCHANT ID" row appended to `details` — so
-`credit_card_service._normalize_ar_settlement` (which finds that row, verifies it,
-and moves it to `extracted.total_row`) needs no change to accept either source.
+Produces the shape `llm/prompts/kbank_settlement.py` asks the model for, including the
+unfiltered "TOTAL BY MERCHANT ID" row appended to `details`, so
+`postprocess._normalize_ar_settlement` accepts either source.
 
-**Why bucket by y instead of trusting PyMuPDF's own block/line grouping**: `words()`
-returns content-stream order, not layout order. On this report the column-header row
-sits in a content block that comes after the block holding its own data rows, and the
-NET AMT figure on the "TOTAL BY MERCHANT ID" line is its own content block entirely —
-printed on the same visual row, one block later in the stream, straight after a
-page-width `---` separator. Sorting every word on the page by vertical position first,
-then grouping words within a couple of points of each other, reconstructs the row a
-human actually sees; reading blocks in their given order does not.
+Words are bucketed by y, not by PyMuPDF's block/line grouping: `words()` returns
+content-stream order, not layout order. On this report the column-header row comes after the
+block holding its own data rows, and the NET AMT figure on the "TOTAL BY MERCHANT ID" line is
+its own content block, one block later in the stream, right after a page-width `---`
+separator.
 """
 
 from __future__ import annotations
@@ -37,9 +31,8 @@ logger = logging.getLogger(__name__)
 
 _REPORT_NO = "KB1P554V2"
 
-# Points. Two words on the same printed line differ by a fraction of a point on this
-# report; two different lines are 10+ points apart. Wide enough to absorb jitter,
-# narrow enough to never merge adjacent lines.
+# Points. Words on one printed line differ by a fraction of a point on this report; different
+# lines are 10+ points apart.
 _Y_TOL = 2.0
 
 _AMOUNT = re.compile(r"^-?[\d,]+\.\d{2}$")
@@ -78,9 +71,9 @@ def _label_value_index(row: list[_Word], *label: str) -> int | None:
 
 
 def _after(row: list[_Word], *label: str, max_gap: float = 60.0) -> str | None:
-    """The value right after a label on a row that may carry several label:value
-    pairs side by side in columns (the header block does this) — `max_gap` keeps a
-    search from wandering into the next column's value when this one is unlabelled."""
+    """The value right after a label on a row that may carry several label:value pairs side
+    by side (the header block does); `max_gap` stops it wandering into the next column's
+    value when this one is unlabelled."""
     idx = _label_value_index(row, *label)
     if idx is None:
         return None
@@ -98,9 +91,8 @@ def _first_match(rows: list[list[_Word]], *label: str) -> str | None:
 
 
 def parse(pdf_bytes: bytes) -> ExtractedCreditCardData | None:
-    """`pdf_bytes` is the settlement report's own last page, already isolated and
-    decrypted by `extract_pages_as_pdf` before this runs. Returns `None` on anything
-    that doesn't match this exact layout rather than guessing at a partial reading.
+    """`pdf_bytes` is the report's own last page, already isolated and decrypted by
+    `extract_pages_as_pdf`. Returns `None` on anything that isn't this exact layout.
     """
     try:
         return _parse(pdf_bytes)
@@ -124,9 +116,8 @@ def _parse(pdf_bytes: bytes) -> ExtractedCreditCardData | None:
         if not doc_date or not doc_no:
             return None
 
-        # The FIRST "SUMMARY MERCHANT ID" block only — a page can carry a TERMINAL ID
-        # or SUMMARY TERMINAL ID block above it, subtotals of the same money that must
-        # never be read as the merchant's own row.
+        # The FIRST "SUMMARY MERCHANT ID" block only: a TERMINAL ID or SUMMARY TERMINAL ID
+        # block above it holds subtotals of the same money.
         summary_idx = merchant_id = None
         for i, row in enumerate(rows):
             if _row_text(row).upper().startswith("SUMMARY MERCHANT ID"):
@@ -146,9 +137,8 @@ def _parse(pdf_bytes: bytes) -> ExtractedCreditCardData | None:
             text = _row_text(row).upper()
             if text.startswith("TOTAL BY MERCHANT ID"):
                 amounts = [w for _, w in row if _AMOUNT.match(w) or w == "-"]
-                # THB AMT, COMM AMT, VAT AMT, NET AMT, in that printed order. Fewer than
-                # four means NET AMT never merged into this row — an unread total, not
-                # one this parser recovers by guessing.
+                # THB AMT, COMM AMT, VAT AMT, NET AMT, in printed order. Fewer than four
+                # means NET AMT never merged into this row.
                 if len(amounts) < 4:
                     return None
                 pay_amt, commis_amt, tax_amt, total = amounts[:4]

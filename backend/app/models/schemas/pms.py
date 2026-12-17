@@ -74,7 +74,7 @@ class PmsEventOut(BaseModel):
     duplicate: bool
 
 
-# ── Carmen's PMS setting screen (decision-log #44) ────────────────────────────────
+# Carmen's PMS setting screen (decision-log #44)
 
 
 class PmsCarmenRef(BaseModel):
@@ -124,7 +124,7 @@ class PmsCarmenKeyOut(PmsCarmenSettingsOut):
     api_key: str
 
 
-# ── Processing and review (CA-119) ─────────────────────────────────────────────────
+# Processing and review (CA-119)
 
 
 class PmsPick(BaseModel):

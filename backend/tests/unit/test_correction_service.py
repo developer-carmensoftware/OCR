@@ -34,9 +34,6 @@ def _db(total_cards: int, per_field: list[tuple[str, int]]):
     return db
 
 
-# ── The tenant guard ──────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_no_tenant_context_returns_no_hints_and_never_queries():
     """Fail closed: no tenant means no aggregate, not a cross-tenant one."""
@@ -71,9 +68,6 @@ async def test_another_tenant_does_not_read_the_first_tenants_cache():
     current_tenant_id.set("t-002")
     db = _db(20, [("amount", 9)])
     assert await cs.get_correction_hints("BBL", db) == {"amount": "9/20 (45%)"}
-
-
-# ── Thresholds ────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -131,9 +125,6 @@ async def test_expired_cache_entry_is_refetched(monkeypatch):
     assert await cs.get_correction_hints("BBL", db) == {"amount": "8/20 (40%)"}
 
 
-# ── Cache invalidation ────────────────────────────────────────────────────────
-
-
 def test_invalidate_without_a_tenant_clears_everything():
     cs._HINTS_CACHE[("t-001", "BBL")] = ({}, 0.0)
     cs._HINTS_CACHE[("t-002", "BBL")] = ({}, 0.0)
@@ -151,9 +142,6 @@ def test_invalidate_with_a_tenant_leaves_other_tenants_alone():
     cs.invalidate_hints_cache("t-001")
 
     assert set(cs._HINTS_CACHE) == {("t-002", "BBL")}
-
-
-# ── Upsert statement ──────────────────────────────────────────────────────────
 
 
 def test_upsert_targets_the_partial_unique_index():

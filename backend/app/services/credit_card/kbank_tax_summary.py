@@ -1,13 +1,11 @@
 """KBank's per-merchant tax summary CSV — the settlement report's second factor.
 
 `TAX_SUMMARY_BY_TAX_ID_CSV_<tax id>_<date>.csv` rides in the same zip as the settlement
-report (`services/email_imap.py`'s sidecar bucket — never a document, never charged,
-never ledgered). One row per merchant ID registered under that tax ID, since a BU with
-several properties on one KBank account gets several rows in one file, plus a `TOTAL` row
-this module skips. `email_ingest_service.py` looks up the settlement report's own
-merchant ID in the result to feed the existing `foreign_tax_id` check — see decision #28
-(`docs/email-automation/06-decision-log.md`) for why the settlement report's own page has
-no tax ID to check in the first place.
+report (`services/email_automation/imap.py`'s sidecar bucket: never a document, never
+charged, never ledgered). One row per merchant ID registered under that tax ID, plus a
+`TOTAL` row this module skips. `email_automation/pipeline.py` looks up the report's own
+merchant ID in the result to feed the `foreign_tax_id` check; the report's page has no tax
+ID of its own (decision-log #28).
 """
 
 from __future__ import annotations
@@ -22,8 +20,7 @@ from app.models.schemas.ocr import ExtractedDetailRow, ExtractionWarning
 # force-as-text marker) and pads several columns with trailing spaces.
 _DIGITS = re.compile(r"\D")
 
-# Tolerance (baht) for comparing the CSV's own figures against the report's — same value
-# credit_card_service.py uses for the report's checks against itself.
+# Tolerance (baht), same as `credit_card/postprocess.py`'s checks of the report against itself.
 _TOL = 0.02
 
 
@@ -32,7 +29,7 @@ def _clean(value: str | None) -> str:
 
 
 def digits_only(value: str | None) -> str:
-    """`"'451005282039001  "` → `"451005282039001"`. Public: `email_ingest_service.py`
+    """`"'451005282039001  "` → `"451005282039001"`. Public: `email_automation/pipeline.py`
     uses this to normalise `extracted.merchant_id` the same way before looking it up in
     `parse()`'s result, so the two sides of the lookup are cleaned identically."""
     return _DIGITS.sub("", value or "")
@@ -41,11 +38,9 @@ def digits_only(value: str | None) -> str:
 def parse(blob: bytes) -> dict[str, dict[str, str]]:
     """`{merchant_id: {tax_id, tax_invoice_no, fee, vat, net, wht}}`, digits-only keys.
 
-    Skips the `TOTAL` row — its `MERCHANT ID` cell reads `"TOTAL"`, which has no digits,
-    so it never produces a key. Malformed bytes return an empty map rather than raising:
-    a sidecar that failed to parse costs nothing on its own — the settlement report it
-    rode beside still posts, only without this second factor, which
-    `email_ingest_service.py` treats as `tin_unverified` rather than a hard failure.
+    Skips the `TOTAL` row (its `MERCHANT ID` cell has no digits, so no key). Malformed bytes
+    return an empty map: the report still posts without this second factor, which
+    `_review_flags` (`email_automation/ledger.py`) reports as `tin_unverified`.
     """
     text = None
     for encoding in ("utf-8-sig", "cp874"):
@@ -94,14 +89,10 @@ def cross_check(
 ) -> list[ExtractionWarning]:
     """Compare the CSV sidecar's own figures against what the settlement report printed.
 
-    The two describe the same settlement independently — this file from KBank's tax
-    system, `total_row` from the report's own `TOTAL BY MERCHANT ID` line — so a
-    disagreement here is new information, not a repeat of
-    `credit_card_service._normalize_ar_settlement`'s checks, which only ever compare the
-    report against itself. Every mismatch is a warning, never a skip or a repair: a human
-    resolves it, the same rule that function already follows for this document type. Only
-    compares a field when both sides parse — a blank or unreadable cell stays silent
-    rather than raising a false alarm.
+    The two describe one settlement independently (KBank's tax system vs the report's
+    `TOTAL BY MERCHANT ID` line), unlike `postprocess._normalize_ar_settlement`'s checks of
+    the report against itself. A mismatch is a warning, never a skip or repair: a human
+    resolves it. A field is compared only when both sides parse.
     """
     warnings: list[ExtractionWarning] = []
 

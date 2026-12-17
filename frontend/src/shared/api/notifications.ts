@@ -6,7 +6,7 @@ export interface Notification {
   id: string
   order_id: string | null
   // Order lifecycle first, then the email-automation outcomes (emitted by `_finish` in
-  // email_ingest_service.py — most of "skipped" deliberately does not notify; the
+  // email_automation/ledger.py — most of "skipped" deliberately does not notify; the
   // exceptions are `NOTIFIABLE_SKIPS`, which arrive as `document_blocked`).
   type:
     | 'approved'

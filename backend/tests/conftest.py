@@ -10,7 +10,6 @@ causing "I/O operation on closed file" between tests.
 
 import os
 
-# ── Real-DB guard ────────────────────────────────────────────────────────────
 #
 # Every test outside tests/tenancy/ runs against make_mock_db() or a patched
 # async_session — never the real database. But backend/.env points DATABASE_URL
@@ -42,11 +41,11 @@ if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
-# ── Fail loud on a real connection attempt ───────────────────────────────────
+# Fail loud on a real connection attempt
 #
 # The guard above makes a leaked real connection fail on its own — but several
 # call sites in app/ catch Exception broadly and fail open by design (e.g.
-# `_already_pending` in email_ingest_service), so that failure can vanish into a
+# `_already_pending` in email_automation/ledger.py), so that failure can vanish into a
 # log line and the test still passes. This listener records every DBAPI connect
 # attempt on ANY SQLAlchemy engine built during the test, attached at the Engine
 # class rather than an instance so it also catches the engine app.database
@@ -110,9 +109,6 @@ def _maintenance_inactive():
     yield
 
 
-# ── Mock DB session ───────────────────────────────────────────────────────────
-
-
 def make_mock_db(execute_rows=None, execute_lastrowid=None):
     """Return an AsyncMock AsyncSession backed by a MagicMock execute result.
 
@@ -135,9 +131,6 @@ def make_mock_db(execute_rows=None, execute_lastrowid=None):
     db.commit = AsyncMock()
     db.add = MagicMock()
     return db
-
-
-# ── Session / context helpers ─────────────────────────────────────────────────
 
 
 def set_context(tenant_id="t-001", carmen_user_id="u-001"):

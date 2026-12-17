@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-For coding principles and standards, please refer to [skill.md](skill.md).
+This file guides Claude Code (claude.ai/code) in this repository.
+Coding principles and standards: [skill.md](skill.md).
 
 Full database design documentation: [docs/Database_Design.md](docs/Database_Design.md)
 
@@ -24,25 +24,23 @@ supabase db push
 
 **Bruno API collections live outside this repo**, at `C:\Users\User\Desktop\` and
 `C:\Users\User\Documents\bruno\` (e.g. `Desktop\Email Automation` for the Carmen Settings
-API, `Documents\bruno\Carmen-AI` for the rest of Carmen's endpoints) — deliberately not
-under `docs/` or anywhere git-tracked, since these collections carry live tokens
-(`.env`, gitignored within each collection, but the point is to keep secrets off the
-repo's disk entirely, not just off the commit). When asked to add or update a Bruno
-collection, put or find it there, not inside the project directory.
+API, `Documents\bruno\Carmen-AI` for the rest of Carmen's endpoints). They carry live tokens
+(`.env`, gitignored within each collection), so they stay off the repo's disk entirely, not
+under `docs/` or anywhere git-tracked. To add or update a collection, put or find it there.
 
 ---
 
 ## Changelog
 
-Every meaningful change is logged in [`changelog/`](changelog/), **one file per day** (`changelog/YYYY-MM-DD.md`). This is the source of truth for status reports — write there instead of relying on `git log`.
+Log every meaningful change in [`changelog/`](changelog/), **one file per day** (`changelog/YYYY-MM-DD.md`). It is the source of truth for status reports, so write there and do not rely on `git log`.
 
-- After making a meaningful change, add or update that day's file (create `changelog/<today>.md` if absent).
+- After a meaningful change, add or update that day's file (create `changelog/<today>.md` if absent).
 - **Prefix every entry with its time** as `` `HH:MM` `` (24h, ICT +0700). A grouped block of related work may carry one timestamp on its heading.
-- Group by area (Backend / Frontend / DB / Infra) when useful; one terse bullet per change, link the commit hash once it exists.
-- Put **uncommitted / in-progress** work in its own section so it's clear what hasn't shipped.
-- See [changelog/README.md](changelog/README.md) for the full convention.
-- **User-visible changes feed the monthly release note** in [`frontend/src/shared/content/releaseNotes.ts`](frontend/src/shared/content/releaseNotes.ts) — what users read in the bell's Changelog dialog. One entry per month (a month with nothing user-visible gets none), sections New Features / Enhancements (a baseline release that sums up the product, like 0.1.0, uses Key Features instead of New Features), every bullet `Name (Module): description`, EN + TH. A PR between monthly cuts parks its user-visible bullets in that day's changelog for the cut; internal work gets a changelog entry only.
-- **CI enforces this**: the `changelog-check` job fails any PR that touches no `changelog/` file (escape hatch: `skip-changelog` label). Add/update today's entry **in the same commit/branch as the change, before opening the PR** — don't wait for CI to fail first.
+- Group by area (Backend / Frontend / DB / Infra) when useful. One terse bullet per change. Link the commit hash once it exists.
+- Put **uncommitted / in-progress** work in its own section.
+- Full convention: [changelog/README.md](changelog/README.md).
+- **User-visible changes feed the monthly release note** in [`frontend/src/shared/content/releaseNotes.ts`](frontend/src/shared/content/releaseNotes.ts), which users read in the bell's Changelog dialog. One entry per month (a month with nothing user-visible gets none). Sections: New Features and Enhancements. A baseline release that sums up the product, like 0.1.0, uses Key Features instead of New Features. Every bullet is `Name (Module): description`, in EN + TH. A PR between monthly cuts parks its user-visible bullets in that day's changelog for the cut. Internal work gets a changelog entry only.
+- The `changelog-check` CI job fails any PR that touches no `changelog/` file (escape hatch: `skip-changelog` label). Add or update today's entry **in the same commit/branch as the change, before opening the PR**.
 
 ---
 
@@ -50,30 +48,28 @@ Every meaningful change is logged in [`changelog/`](changelog/), **one file per 
 
 **SemVer, stored once in the repo-root [`VERSION`](VERSION) file** (full guide: [docs/VERSIONING.md](docs/VERSIONING.md)). Everything derives from it:
 `backend/app/config.py` (`_read_version()` → `app_version` → `/api/version`, and `/docs` where
-`EXPOSE_API_DOCS=true` — dev/QA only, off on prod since 2026-10-30, decision-log #50),
+`EXPOSE_API_DOCS=true`, dev/QA only, off on prod since 2026-10-30, decision-log #50),
 `frontend/vite.config.ts` (+ `vitest.config.js`) bake it in as `__APP_VERSION__` (shown on Home),
-and `deploy.yml` tags the GitHub Release `v$(cat VERSION)`. `APP_VERSION` in the env still
-overrides the backend value, but it is an override, not the source.
+and `deploy.yml` tags the GitHub Release `v$(cat VERSION)`. `APP_VERSION` in the env overrides the
+backend value, but it is an override, not the source.
 
 **Phase: `0.x.z` until the PMS interface is complete** (baseline `0.1.0`, 2026-11-05; the product is
-"complete" only when PMS is). At `0.x`, MINOR covers both new capability and a breaking change, and there is no
-MAJOR; `1.0.0` is cut once, at PMS done. The table below applies in full from `1.0.0`. See VERSIONING.md.
+complete only when PMS is). At `0.x`, MINOR covers both new capability and a breaking change, and there is no
+MAJOR. `1.0.0` is cut once, when PMS is done. The table below applies in full from `1.0.0`. See VERSIONING.md.
 
 | Bump | When |
 |---|---|
-| **PATCH** | bug fix, prompt tweak, perf, copy fix — nothing new to learn |
+| **PATCH** | bug fix, prompt tweak, perf, copy fix: nothing new to learn |
 | **MINOR** | new user-visible capability: a module, a bank, an admin page, a wizard step |
-| **MAJOR** | breaks someone outside this repo — Carmen posting contract, `/api/v1` shape, forced re-onboard (a `CONSENT_VERSION` re-consent is only MINOR) |
+| **MAJOR** | breaks someone outside this repo: Carmen posting contract, `/api/v1` shape, forced re-onboard (a `CONSENT_VERSION` re-consent is only MINOR) |
 
-Refactors, CI, and dependency bumps bump **nothing** — same rule `releaseNotes.ts` uses. A deploy
-with no version bump hits the existing tag and simply skips the release; that is the intended path,
-not a failure.
+Refactors, CI, and dependency bumps bump **nothing**, the same rule `releaseNotes.ts` uses. A deploy
+with no version bump hits the existing tag and skips the release. That is the intended path, not a failure.
 
-Releasing = edit `VERSION` **and** add that month's `releaseNotes.ts` entry with the matching
-`version:`, in the same commit — at most one release a month (`releaseNotes.test.ts` enforces one
-entry per calendar month). `releaseNotes.test.ts` fails if they disagree. Dates keep their own
-jobs: `changelog/YYYY-MM-DD.md` filenames and the release-note identity/seen-key — a date is never
-a version.
+To release, edit `VERSION` **and** add that month's `releaseNotes.ts` entry with the matching
+`version:`, in the same commit. At most one release a month. `releaseNotes.test.ts` fails if the
+two disagree or a month has two entries. Dates keep their own jobs: `changelog/YYYY-MM-DD.md` filenames
+and the release-note identity/seen-key. A date is never a version.
 
 ---
 
@@ -107,11 +103,11 @@ useAPInvoice hook
   → POST /api/v1/carmen/invoice  submit to Carmen ERP
 ```
 
-### Email ingestion (a queue, not a wizard — a human approves before it posts)
+### Email ingestion (a queue, not a wizard: a human approves before it posts)
 
 Built, merged, live-tested end to end. **Full docs: [`docs/email-automation/`](docs/email-automation/)**
 (requirements → architecture → API → data model → operations → decision log). Read those
-before changing anything here; the block below is only the shape.
+before changing anything here. The block below is only the shape.
 
 ```text
 pg_cron → POST /api/v1/email/ingest  (internal job token)
@@ -139,59 +135,58 @@ routers/email_automation/review.py  ← the queue's own API (session JWT, not th
   #/CreditCardOCR/manual  the wizard, moved down one level, unchanged
 ```
 
-Two properties that make it unlike the wizards: the tag is read **before any LLM call**, so
-an unowned message costs nothing; and a document is charged the moment the vision call
-returns, so approve, reject and "still sitting there" all cost the same — reject does not
-refund (see the charge-before-the-LLM decision below).
+Two properties set it apart from the wizards. The tag is read **before any LLM call**, so
+an unowned message costs nothing. A document is charged the moment the vision call
+returns, so approve, reject and "still sitting there" all cost the same, and reject does not
+refund (see "Charge before the LLM" below).
 
-**Charged means reviewable** (2026-09-03, decision-log #22). A refusal that happens *after*
-extraction — `tax_id_mismatch`, `duplicate_document`, `mapping_incomplete`,
-`carmen_unauthorized`, `carmen_rejected`, no postable amount — **parks at `pending_review`
-with its reason recorded** instead of finishing as `failed`. The customer paid for that
-reading; throwing it away left re-scanning by hand as the only recovery. Only three
-post-extraction cases stay terminal: the generic `except` (it can fire after the JV posted),
-the refund boundary (the money went back), and a second copy of something already queued.
-`_park_or_finish` in `_run_document` (`email_automation/pipeline.py`) is the whole rule.
+**Charged means reviewable** (decision-log #22). The customer paid for the reading, so a refusal
+*after* extraction (`tax_id_mismatch`, `duplicate_document`, `mapping_incomplete`,
+`carmen_unauthorized`, `carmen_rejected`, no postable amount) **parks at `pending_review`
+with its reason recorded** instead of finishing as `failed`. Only three post-extraction cases stay
+terminal: the generic `except` (it can fire after the JV posted), the refund boundary (the money
+went back), and a second copy of something already queued. `_park_or_finish` in `_run_document`
+(`email_automation/pipeline.py`) is the whole rule.
 
 **`auto_post` is per BU and defaults to `false`** (`email_ingest_settings.auto_post`). Since
 2026-09-08 it has exactly **one writer, `PUT /api/v1/carmen/settings`**, and it is the one
 field on that full-replace payload that **merges on omit** (`SettingsIn.auto_post: bool |
-None`). The queue's gear and `PUT /api/v1/email/settings/auto-post` are deleted: two writers
-meant an unrelated settings save reset the switch. Its one screen is ours: the switch on
+None`). The queue's gear and `PUT /api/v1/email/settings/auto-post` are deleted, because with two
+writers an unrelated settings save reset the switch. Its one screen is ours: the switch on
 `#/CreditCardOCR/email-settings`, which sends the field only when it moved.
 
-**The settings screen is `#/CreditCardOCR/email-settings`, in this app** (2026-10-01, decision-log #34;
+**The settings screen is `#/CreditCardOCR/email-settings`, in this app** (decision-log #34;
 the first path, `#/email-settings`, redirects with its query).
 Carmen builds no settings form. Its menu opens the same SSO link as the queue, and that link's
 one `token` is also the BU's posting credential: the page offers it before reading anything, and the
-server keeps a stored credential that still works instead (`from_link`, decision-log #45)
-(decision-log #35, one token since #38). The queue's settings fix buttons (Open settings,
-Reconnect) open **Carmen's** `/setting` in a new tab, not this page: going through Carmen's
+server keeps a stored credential that still works instead (`from_link`, decision-log #45;
+decision-log #35, one token since #38). The queue's settings fix buttons (Open settings,
+Reconnect) open **Carmen's** `/setting` in a new tab, not this page, because going through Carmen's
 menu is what hands the page a fresh token (`SETTINGS` / `fixLinkProps` in
-`shared/lib/reviewReasons.ts`); only Fix mapping stays in this tab. **Carmen decides who sees the menu item, and we check nothing twice**: no role gate
+`shared/lib/reviewReasons.ts`). Only Fix mapping stays in this tab. **Carmen decides who sees the menu item, and we check nothing twice**: no role gate
 and no permission endpoint, so any token the host's Carmen accepts may edit (QA S-07). Don't
 add a Home tile or a queue-header link either; the menu is the front door. English-only. A BU switching
-the feature on gets review; they turn it off once the queue
+the feature on gets review, and turns it off once the queue
 has earned it. Backpressure, not refunds, protects a BU that stops reading its queue: past
 50 pending, mail is handed back unread and costs nothing.
 
-**Auto-post posts what is ready to post** (2026-09-04, decision-log #24). `auto_post` decides
-whether a *clean* document waits; it cannot decide that a doubtful one does. The gate is
-`_review_flags()` being empty — the same predicate that paints the queue's Message column,
-whose empty case reads *Ready to post* — so a document the reviewer would have been given a
+**Auto-post posts what is ready to post** (decision-log #24). `auto_post` decides
+whether a *clean* document waits. It cannot decide that a doubtful one does. The gate is
+`_review_flags()` being empty, the same predicate that paints the queue's Message column,
+whose empty case reads *Ready to post*. So a document the reviewer would have been given a
 reason for never posts behind their back. Six flags (`_review_flags()` in
 `email_automation/ledger.py`): `mapping_missing`, `unbalanced`, `mapping_guessed`,
 `tin_unverified` (KBANK settlement report only: its page prints no tax ID, so nothing has
 verified the BU unless the CSV sidecar supplied one), `doc_no_missing` (both duplicate guards
-key on `doc_no`, so without one nothing can catch a second copy), `warnings`. Adding a flag therefore tightens auto-post as
-well as the row — that is intended, and is the reason there is one function and not two.
+key on `doc_no`, so without one nothing can catch a second copy), `warnings`. Adding a flag tightens auto-post as
+well as the row. That is intended, and it is why there is one function and not two.
 `REVIEW_BACKLOG_CAP` and `_already_pending` are unconditional for the same reason: an
-auto-post BU now parks routinely.
+auto-post BU parks routinely.
 
 All four cron jobs (`email-ingest`, `email-confirm`, `email-token-health`, `email-mailbox-purge`) are scheduled by
-migration — see [`05-operations.md`](docs/email-automation/05-operations.md#scheduling). **The mailbox keeps
+migration, see [`05-operations.md`](docs/email-automation/05-operations.md#scheduling). **The mailbox keeps
 mail for `IMAP_HOLD_DAYS` (14) and no longer** (decision-log #50): `email-mailbox-purge` moves everything that arrived
-`BEFORE since_arg()` — the exact complement of what a poll searches — to the Trash daily.
+`BEFORE since_arg()`, the exact complement of what a poll searches, to the Trash daily.
 
 Design: [`07-human-in-the-loop.md`](docs/email-automation/07-human-in-the-loop.md).
 
@@ -268,7 +263,7 @@ Carmen's PMS setting screen (one per BU × PMS) → /api/v1/carmen/pms   (decisi
       signup credits; GET (_resolve_for_read) proves the token, answers defaults, creates nothing
 ```
 
-The first endpoint Carmen calls *into* (decision-log #39; the body is Carmen's 4-field hook
+This is the first endpoint Carmen calls *into* (decision-log #39; the body is Carmen's 4-field hook
 since #41). The key **is** the tenant: no
 host/bu in the body, so a key cannot write into another BU, and it names its PMS, so it cannot
 write another PMS's days. **Carmen's PMS setting screen owns the settings** (decision-log #44,
@@ -279,23 +274,22 @@ PMS settings page of ours, and the queue's `no_credential` has no fix button: th
 saving the PMS setting in Carmen. `#/admin/api-keys` stays as a support tool: list and
 revoke, **no issuing**. Revoking is how a PMS is switched off (no `modules` row yet), from either
 place, and it stops the PMS for good (decision #56): `pms_review.switch_off` closes its open days
-(`rejected`/`pms_switched_off`, under Not posted) and turns its auto-post off, and processing
+(`rejected`/`pms_switched_off`, under Not posted) and turns its auto-post off. Processing
 closes any day it meets without a live key, reads the key again just before a post, and never writes a
 worker's result over a day closed meanwhile (#59). Replacing a key (`api_keys.issue`) is not a switch-off.
 **The sweep opens yesterday's day for every PMS with a live key, from 06:00 ICT** (decision #55),
 so the loop does not wait on Carmen's hook: the hook only brings a day sooner, and a day Carmen
 never gets fails after 24 hours under Not posted. PMSs that Carmen's own post API fetches
-(`From: PartnerApi`: no Data Bank, no hook) are posted by date alone; the engine's `-500` parks
+(`From: PartnerApi`: no Data Bank, no hook) are posted by date alone. The engine's `-500` parks
 `pms_mapping_incomplete` with the keys Carmen named, which are mapped in our review (decision #53).
 Every PMS is reviewable.
 Contract for Carmen: [`docs/PMS_INTEGRATION.md`](docs/PMS_INTEGRATION.md). **Full docs: [`docs/pms-interface/`](docs/pms-interface/)**
 (requirements → architecture → API → data model → operations → decisions → status/Jira).
 
-### Admin dashboard (`#/admin/*`) — check here before writing SQL
+### Admin dashboard (`#/admin/*`): check here before writing SQL
 
-19 pages already exist. **Read this table before hand-querying the DB** — on 2026-07-16
-a full day went into ad-hoc SQL to answer questions that four of these pages already
-answered, purely because nobody knew they were there.
+19 pages already exist. **Read this table before hand-querying the DB.** Ad-hoc SQL has
+cost a full day on questions that four of these pages already answered.
 
 | Question | Page | Reads |
 |---|---|---|
@@ -316,116 +310,113 @@ answered, purely because nobody knew they were there.
 | Who can touch it? | `#/admin/admin-users` | RBAC |
 | | `#/admin/api-keys` | keys Carmen's PMS setting generates (one per BU × PMS) — list, revoke, **last used** |
 
-Gotchas worth knowing before trusting a number:
+Gotchas before trusting a number:
 
-- **`/error-breakdown` switches data source by `group_by`** — `module` reads `ocr_tasks`
-  (real extraction failures); `tenant`/`endpoint` read `performance_logs` 5xx. "Which BU
+- **`/error-breakdown` switches data source by `group_by`.** `module` reads `ocr_tasks`
+  (real extraction failures). `tenant`/`endpoint` read `performance_logs` 5xx. "Which BU
   has failing extractions" is **not** answerable there; use Extractions.
 - **Extractions covers post-charge failures only.** A PDF rejected by `ensure_pdf_openable`
   (password-protected, corrupt) 400s before `create_task` runs, so it never gets an
-  `ocr_tasks` row. Zero on that page ≠ zero in reality.
-- **`tenants.last_used_at` is `max(llm_usage_logs.created_at)`** — blind to attempts that
+  `ocr_tasks` row. Zero on that page does not mean zero in reality.
+- **`tenants.last_used_at` is `max(llm_usage_logs.created_at)`**, so it is blind to attempts that
   never reached the model. The Tenants page renders task-derived `last_use` instead.
 - **`GET /admin/tenants` needs `include_engagement=true`** for the engagement fields. It is
   off by default because `TenantSelector` calls the same endpoint on five other pages.
-- Adding a page = **2 edits**: an entry in `NAV_SECTIONS` (`features/admin/pages/routes.tsx`) with
+- Adding a page takes **2 edits**: an entry in `NAV_SECTIONS` (`features/admin/pages/routes.tsx`) with
   its `hash`, `icon`, `labelKey` and `component: lazy(() => import(...))`, and that
   `admin.nav.item.*` key in **both** `en` and `th` of `features/admin/i18n/nav.ts` (TS fails the
   build if TH is missing). `routes.tsx` is the single list: the sidebar reads it and `ADMIN_ROUTES`
-  (hash → page, used by `features/admin/pages/AdminRouter.tsx`) is derived from it, so a page cannot
-  have a nav entry without a route or the reverse. `main.tsx` knows only that `#/admin*`
+  (hash → page, used by `features/admin/pages/AdminRouter.tsx`) is derived from it. `main.tsx` knows only that `#/admin*`
   belongs to `AdminRouter`, which keeps the whole dashboard out of the main bundle.
-  For the table itself, follow the pattern below rather than inventing per-page state.
+  For the table itself, follow the pattern below.
 
-**The admin table pattern** (`features/admin/hooks/useTableQuery.ts` + `features/admin/hooks/useTableData.ts`
-+ `features/admin/components/DataTable.tsx`):
+**The admin table pattern** (`features/admin/hooks/useTableQuery.ts`, `features/admin/hooks/useTableData.ts`
+and `features/admin/components/DataTable.tsx`):
 
 - `useTableData(fetcher, deps, errorKey)` owns the fetch: `{ rows, total, loading, reload }`,
   the failure toast, and a monotonic request guard so a slow early response cannot repaint
   the table after a newer one (typing in the search box fires one request per keystroke).
-  Don't hand-roll the `useState`×3 + `useEffect` block again — eight pages had it, each with
+  Don't hand-roll the `useState`×3 + `useEffect` block again; eight pages had it, each with
   its own `eslint-disable exhaustive-deps`.
-
 - `useTableQuery` owns filters, sort, and page, and keeps them **in the URL** (after the
   route hash, `replaceState`, defaults omitted) so a view survives navigation and can be
   pasted to a colleague. `.server(total)` hands straight to `<DataTable server={…} />`.
-- `DataTable` has a **server mode** (`server` prop set — API sorts, filters, and pages) and a
+- `DataTable` has a **server mode** (`server` prop set: the API sorts, filters, and pages) and a
   **client mode** (rows already in hand). Four endpoints are deliberately client-side:
   `/usage-summary`, `/quotas/overview`, `/tenant-ranking`, `/error-breakdown` return small
   *complete* sets, so browser sorting is truthful there. Extractions stays unpaged (it groups
-  failures by cause; grouping one page reports wrong counts) and Credit Orders loads the
+  failures by cause, and grouping one page reports wrong counts). Credit Orders loads the
   endpoint's cap in one go (its search must reach past the visible page). Don't "fix" these
-  into server mode — each shows a real `total` so a bitten cap is visible.
-- **Page size is the reader's, and shared** — `shared/hooks/useRowsPerPage.ts` holds it in one
+  into server mode. Each shows a real `total` so a bitten cap is visible.
+- **Page size is the reader's, and shared**: `shared/hooks/useRowsPerPage.ts` holds it in one
   global `localStorage['rowsPerPage']` (**not** `appKey()`: a UI preference like `theme`,
   so it survives logout). `useTableQuery` seeds its `limit` default from it *synchronously*,
-  which is what stops a table fetching 25 rows and then immediately fetching 50. `pageSize`
+  which stops a table fetching 25 rows and then immediately fetching 50. `pageSize`
   survives as an override that also hides the control, for a table whose size is not the
   reader's to pick (only `ExtractionsPage`'s nested table today).
 - **One pagination component**: `shared/components/common/Pager.tsx`, used by DataTable and the
   five customer-facing lists. Pass `onLimitChange` to get the rows-per-page select; omit it
   for a fixed-size list (the notification bell). Options top out at 100 because that is the
-  lowest backend cap among its callers — check `le=` before adding a bigger one.
+  lowest backend cap among its callers, so check `le=` before adding a bigger one.
   ⚠️ It **replaced** a measured page size (`useFitRows`, deleted 2026-09-01). Don't bring
-  measurement back: in server mode it fed the fetch and the rows it asked for changed the
-  measurement, so the tab fetched forever until a monotonic guard was bolted on
-  (bug of 2026-08-24). A chosen number cannot oscillate — that is the whole point.
+  measurement back: in server mode the measurement fed the fetch, and the rows the fetch returned changed the
+  measurement, so the tab fetched forever (bug of 2026-08-24). A chosen number cannot oscillate.
 - **A page turn keeps its rows.** Skeletons render only when there is nothing to keep
-  (`loading && rows.length === 0`); otherwise the table carries `aria-busy` and dims via CSS.
+  (`loading && rows.length === 0`). Otherwise the table carries `aria-busy` and dims via CSS.
 
 The SQL behind the adoption views lives in [`backend/db/queries.sql`](backend/db/queries.sql)
-items 11–14 — useful for cross-checking a page against the raw numbers.
+items 11–14. Use it to cross-check a page against the raw numbers.
 
 **Before claiming anything is slow, read [`docs/SQL_PERFORMANCE_AUDIT.md`](docs/SQL_PERFORMANCE_AUDIT.md).**
 Measured 2026-08-19: the whole database executes **18.5 minutes of SQL per 68 days** (0.019%
 duty cycle), the largest business table holds 342 rows, and no application query appears in
 the top 20 CPU consumers. Endpoint p50 *has* tripled since June, but SQL is ≤3% of that wall
-time and the instance still answers a request in 1 ms — so latency work belongs in the app
+time and the instance still answers a request in 1 ms. So latency work belongs in the app
 layer, not in query tuning (§3.1e lists the leads, strongest being **3.2 pooler
-authentications per HTTP request**). `queries.sql` items **15–24** are the measurement pack;
-re-run them and diff rather than re-deriving. Run them **only from the Supabase SQL Editor** —
-an ad-hoc script while `uvicorn` is up hits the 15-connection Supavisor cap.
+authentications per HTTP request**). `queries.sql` items **15–24** are the measurement pack:
+re-run them and diff rather than re-deriving. Run them **only from the Supabase SQL Editor**,
+because an ad-hoc script while `uvicorn` is up hits the 15-connection Supavisor cap.
 
 ---
 
 ## Key Design Decisions
 
-- **English is the default UI language** — All UI text, labels, buttons, copy, and user-facing error messages default to **English**. Write new surfaces in English first. Thai is reserved for user-supplied content that is inherently Thai (vendor names, GL labels, extracted invoice text) and for explicit per-locale translation; never default a new label/component to Thai. This applies to the internal OCR wizards and mapping UI.
-  - **Bilingual (EN/TH) surfaces: the customer-facing purchase flow and the admin dashboard.** `#/pricing` + `#/pricing/orders` (catalog → checkout → QR → slip → order history) and `#/admin/*` (nav, KPIs, tables, forms, toasts) run through a lightweight i18n helper: `frontend/src/i18n/dict/` (**one file per key namespace** — `checkout.*` lives in `dict/checkout.ts`; each file's `en` is the source of truth and its `th` is typed against it) and `frontend/src/i18n/LanguageContext.tsx` (`useT()` → `{ lang, setLang, t }`, persisted to `localStorage['lang']`, **defaults to Thai**). Add a string by adding its key to both `en` and `th` of its namespace's file (TS errors if TH is missing; a new namespace is a new file plus two spread lines in `dict/index.ts`), then `t('key', { vars })` at the call site. **Admin copy is lazy-loaded:** `admin.<page>.*` lives in `features/admin/i18n/<page>.ts`, outside the customer DICT, and joins it via `registerDict()` when the admin chunk loads (`AdminRouter.tsx`, `OrderReviewShell.tsx`; `src/test/setup.ts` for tests) — so an `admin.*` key used anywhere outside `features/admin` renders raw, and `dict.test.ts` fails on one. The `EN | ไทย` toggle is `shared/components/common/LanguageToggle.tsx` (rendered in the purchase flow and in `AdminLayout.tsx`'s sidebar). Admin uses the `admin.*` key namespace (one section per page, e.g. `admin.overview.*`, `admin.quotas.*`, plus `admin.common.*` for strings shared across pages via `TenantSelector`/`MetricChartImpl`); the purchase flow uses `pricing.*`/`checkout.*`/`orev.*`/etc. Tier brand names (Free/Starter/Growth/…) and the Carmen eyebrow stay as-is. The **printed proforma body is English-only** (titles, terms, amount-in-words); the catalog/checkout UI around it follows the bilingual toggle. Admin technical nouns (Quota, Session, LLM, MTD) may stay in English within Thai sentences where that reads naturally to a technical audience — don't force purist translation of internal admin jargon.
-- **Stateless extraction** — `/extract` returns the extracted JSON immediately rather than staging a server-side draft. It does write bookkeeping rows (`ocr_tasks`, plus the `credit_cards`/`ap_invoices` header via `finalize_extraction`); what waits for `/submit` is the Carmen posting and the `submitted_at` stamp. Line items are never persisted.
-- **No file storage** — uploaded images are read into memory, sent to LLM, then discarded. Nothing is written to disk. No `uploads/` or `exports/` directory. **One exception:** payment slips are persisted to the internal OneApp FileService (`services/billing/slip_storage.py` — `POST /Upload` → `fileId`, `GET /Files/{fileId}` → presigned URL, `X-Api-Key` auth). Postgres stores only the `fileId` in `credit_orders.slip_object_key`.
-- **Single LLM call** — Vision LLM extracts structured JSON from image in one call; no separate OCR engine.
-- **Tenant resolution at login** — `routers/auth.py` upserts a single `tenants` row keyed by the (host, bu) pair from Carmen JWT claims on every `/exchange` call. `tenant_id` is embedded in the JWT so subsequent requests read identity without a DB lookup. There is no separate `business_units` table — each (host, bu) pair is its own tenant.
-- **FK-based tenancy** — Data-plane tables carry a single `tenant_id` NOT NULL FK (native `PGUUID(as_uuid=True)`). Observability log tables use `VARCHAR(36)` + index (no FK — high-volume append-only tables).
-- **Bank code not enum** — `credit_cards.bank_code` FK → `banks.code` VARCHAR. No hardcoded `BankType` enum in the DB; adding a bank is an INSERT (pending Admin Dashboard for zero-redeploy).
-- **Credit card line items are NOT persisted** — like AP invoices, credit-card transactions follow the extract-display-only pattern (Carmen ERP is source of truth). Only `credit_cards` header data is stored; line items live transiently in the API response (`CreditCardTransactionSchema`). **One bounded exception:** an email document waiting for a human holds its whole extraction — line items included — in `email_documents.review_payload`, because there is nothing else to show the reviewer and no second extraction to fall back on. `_finish()` clears it on every terminal transition, so the steady state is unchanged. **Encrypted at rest** since 2026-10-29 (decision-log #49): `models/encrypted_json.py` stores `{"enc": <Fernet>}` with `SESSION_ENCRYPTION_KEY`, keeping only `doc_type` readable for SQL; `pms_events.review_payload` the same, nothing readable. So are `email_documents.error_message` (it names the addresses a refused mail carried), `correction_feedback.original_value`/`corrected_value`, `bug_reports.screenshot_b64`, and a contact *person's* details — `billing_documents.buyer_contact_name`/`buyer_tel`/`buyer_email`, `tenants.contact_email` (`EncryptedText`, a bare token, in `text` columns since migration `20261029010000`) and `email_ingest_settings.owner_emails` (`EncryptedJSON`). That migration must be pushed **before** the code that writes tokens serves (a token overflows the old `varchar(50)`), and rolling back past it prints tokens on proformas — roll forward. Never compare one of these columns to a literal in SQL: the literal is encrypted too. A row from before reads as it stands; `POST /api/v1/admin/encryption/backfill` (once per environment, **after** the deploy, `?dry_run=true` first) encrypts those, every column in `payload_encryption.COLUMNS`. It and every other maintenance endpoint (rotate, mailbox purge, summary rebuilds — `require_maintenance_auth`) take the job token or a **global** admin with `configs:write`; a BU-scoped admin gets 403. Backfill and rotation write `updated_at = updated_at`: `fn_purge_email_documents` keys its 90-day clock on it, and re-encrypting is not an edit. Scripts reading the columns with raw SQL use `read_stored()` / `read_text()`. **One key path** for all of it and for the session/BU credentials and PDF passwords: `app/utils/crypto.py` (`MultiFernet` = `SESSION_ENCRYPTION_KEY` + `SESSION_ENCRYPTION_KEYS_OLD`); never build a `Fernet` from the setting elsewhere. **Rotating the key is a runbook, not an env edit** — [`docs/KEY_ROTATION.md`](docs/KEY_ROTATION.md): deploy new + old, `POST /api/v1/admin/encryption/rotate` until 0 stale, drop the old (swapping it in one step blanks every encrypted value and 500s every session).
-- **Soft delete everywhere** — Business tables never hard-delete. Always filter `WHERE deleted_at IS NULL`. Retention scrubs values, not rows: `fn_scrub_old_filenames()` (daily `scrub-old-filenames` cron) blanks filenames and error text older than 12 months in `ocr_tasks` (`'scrubbed'`), `ap_invoices` and the `consumption`/`refund` rows of `credit_ledger.ref` — counts and amounts stay (decision-log #50). `fn_scrub_old_pms_events()` (daily `pms-events-scrub`) blanks a PMS day's reviewer and error text 90 days after its row last changed, never on a `pending_review` day, and keeps the row (decision-log #63).
-- **Two document pools, not three** — a scan is charged by `consume_document()` (`services/shared/credits.py`): the active subscription's monthly allowance first (use-it-or-lose-it), then `tenant_credits.balance` (never expires). The free trial is not a third pool — a new tenant is granted 30 credits (`signup_grant` ledger reason) in the same transaction that creates their tenant row, which is what makes it a one-time grant. The old `quotas`/`quota_usage` counter engine was retired by migration `20260813000100` and the tables were dropped by `20260825000000`. What survived that retirement is only `assert_module_enabled()`, which now lives in `services/shared/module_gate.py` (renamed from `quota_service.py` 2026-08-18 — the old name described an engine that no longer exists).
-- **Order status: customer sees one status, admin sees two** — `CreditOrderStatus.PAID` and `.COMPLETE` are both real to the admin (`CreditOrdersPage.tsx`'s `to_post`/`posted` tabs), because `.COMPLETE` marks the order posted to Carmen as an AR entry via `post_ar_batch()` — an admin-triggered batch step with **no customer-visible effect** (no notification, no document, no endpoint behaves differently). The customer's order is fully done at `.PAID`: credits/subscription already granted, and this app never issues a tax invoice regardless of status (Carmen ERP is that system of record — see `approve()`'s docstring in `billing/orders.py`). `OrderStatusBadge.tsx` therefore renders `paid` and `complete` with the **same label** on purpose; don't split them apart because they look like distinct values in the type. Relatedly, no customer-facing string may say a `subscription` order "adds credits" — only `topup` orders call `grant_credits()`; `activate_subscription()` never touches `tenant_credits.balance`.
-- **module_id on every LLM call** — `log_llm_usage(module_id="credit_card_ocr")` instead of old `usage_type` string. Enables per-module cost breakdown in `daily_usage_summary`.
-- **Shared LLM client** — `llm/client.py` is the sole `AsyncOpenAI` factory. Never construct it elsewhere.
-- **LLM privacy is enforced per-request, not via dashboard** — `_provider_prefs()` in `llm/client.py` attaches `extra_body={"provider": {"data_collection": "deny", ...}}` to EVERY OpenRouter call (vision + text). This is the technical enforcement of the consent-modal no-training promise (`UserConsentModal.tsx`); it does not rely on the OpenRouter account dashboard toggles (which can drift silently). `LLM_TEXT_PROVIDER_ALLOWLIST` additionally pins the non-Google suggestion model to US-jurisdiction providers. Prod logs CRITICAL if `LLM_DATA_COLLECTION != "deny"`. The dashboard's Google-ZDR toggle (disable AI Studio, keep Vertex) is a manual second layer — see `docs/SECURITY_PDPA_CHECKLIST.md`.
-- **Consent is recorded server-side** — `consent_logs` (append-only, no soft-delete, no retention purge — legal evidence, PDPA ม.19) is the source of truth for AI-processing consent; `POST/GET /api/v1/consent`. Org-level (keyed on `tenant_id`). `useUserConsent.ts` treats localStorage only as a fast-path cache; `CONSENT_VERSION` bumps re-prompt every tenant so a real server record exists.
-- **AP invoice post-processing is non-trivial** — `ap_invoice/postprocess.py` must run after LLM.
-- **AP review reconciliation (pin-based)** — In the Step-3 Account Summary, "From Table" (Σ line items) is reconciled against "From Document" (the immutable extracted footer totals). Every row keeps `lineTotal = lineSubTotal + taxAmt`, so the summary has only two free quantities (Σsub, Σtax) and `grand ≡ Σsub + Σtax`. Each per-field **Adjust** writes ONLY its own amount field on the plug row(s) and lets the total follow via `syncLineTotals` (`shared/lib/apTax.ts`) — never re-deriving a sibling from the rate (that caused the old "whack-a-mole"). The header "From Document" values are the trusted anchor and are **never** re-synced from line sums (`features/ap-invoice/hooks/useAPInvoice.ts`).
-- **Document self-inconsistency = misread digit** — When the printed footer itself doesn't add up (`sub + tax ≠ grand`, beyond a 1-satang tolerance), the LLM misread a figure; reconciling line items can never clear it. `repairDocFigure()` (`features/ap-invoice/hooks/useAPValidation.ts`) identifies the outlier using the line-item sums as tiebreaker and recomputes it from `grand = sub + tax`. **Hybrid apply**: high-confidence repairs (unambiguous outlier + gap ≤ `AUTO_FIX_MAX_GAP` = 1 baht) are auto-applied once on entering Step 3 (`step===3` effect, guarded by a ref so it never overrides later manual edits); ambiguous or large-gap cases surface a manual "Fix document figures" banner and suppress the per-field Adjust buttons (which would otherwise drag the corroborated table value onto the misread doc value).
-- **Frontend security headers live in `frontend/vercel.json`** — framing refused (`X-Frame-Options: DENY`; Carmen opens us by link), `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS. The CSP is **enforced** since 2026-10-30, after a Report-Only QA round (decision-log #50); rolling it back is renaming the key to `Content-Security-Policy-Report-Only`. Payment slips load from **MinIO** (`api-minio.carmenteam.com`, a presigned URL FileService hands the backend), not from the FileService host — `img-src`/`frame-src` allow exactly that, and the test fails without it. `index.html`'s inline theme script is allowed **by its sha256**: change that script and `src/test/securityHeaders.test.ts` fails until the hash in `vercel.json` is updated. A new third-party origin (script, font, image, frame, API host) has to be added to the CSP too. `scripts/qa/security_headers_ui.mjs` sweeps every screen for CSP reports.
-- **Carmen proxy** — backend proxies all Carmen ERP requests (`routers/carmen.py` + `services/shared/carmen.py`) to avoid CORS.
-- **Migrations are Supabase CLI** — schema is owned by `supabase/migrations/*.sql`. Apply with `supabase db push`. Never edit or reorder applied migration files.
-- **localStorage** — credit card: `accountingConfig`, `accountMappingAmount`. AP invoice: field mappings keyed by vendor name.
-- **Service layer contract** — services never raise `HTTPException`; they raise typed exceptions from `app/exceptions.py`. The global handler in `factory.py` maps these to HTTP status codes.
-- **App factory** — `app/factory.py` builds the FastAPI instance (middleware + exception handlers + routers). `app/lifecycle.py` owns lifespan (startup/shutdown + background tasks). `app/main.py` is the thin entrypoint.
-- **Charge before the LLM, refund only when the LLM never ran** — `consume_document()` runs at every extract endpoint AFTER `ensure_pdf_openable` and `assert_module_enabled` (so a locked PDF or a disabled module never costs a document) and returns what it charged; pass that to `refund_document()` for the files that failed. Both fail open on infra errors — only a real out-of-credits raises `InsufficientCredits` (402). **The refund test is "did the vision call happen", not "did the document post".** In the wizards every refund site is an extraction that threw, so the user got nothing back. Email ingest states the same rule explicitly: `_run_document()` has a single **refund boundary** (`email_automation/pipeline.py`) wrapping `create_task` + `extract_stateless` + `finalize_extraction`, and it is the only place in that pipeline that refunds — once extraction returns, the document is charged whatever happens next (`duplicate_document`, `tax_id_mismatch`, `mapping_incomplete`, any `carmen_rejected`). That is why `_Skip` carries no refund flag. Ingest deliberately matches the wizard here, which has always charged for a duplicate because `finalize_extraction` only sets an `is_duplicate` flag rather than raising.
-- **What one document costs differs per module** — credit card charges **per file** (`increment=len(file_data)`), AP invoice charges **per page sent to the LLM** (`billable_pages()` in `utils/pages.py`, capped at `MAX_PAGES_PER_CALL`=5): a 3-page selection costs 3, and 3 images merged client-side into one PDF cost 3. `ensure_pdf_openable()` returns the page count for exactly this. The whole N is charged to one pool — a tenant with 3 subscription docs left scanning 5 pages pays 5 credits and strands the 3. **`ocr_tasks.charged_docs` records what each task cost** — nothing else can (a subscription-funded scan writes no ledger row; `credit_ledger.ref` is the filename, since the charge precedes `create_task`). Count documents with `SUM(charged_docs)`, never `COUNT(ocr_tasks)`.
-- **Frontend layout: `features/` + `shared/`** — `frontend/src/features/<feature>/` holds one feature's `pages/`, `components/`, `hooks/`, `lib/` and `api/` (`admin`, `ap-invoice`, `billing`, `credit-card`, `email-settings`, `home`); `frontend/src/shared/` holds what two or more features — or the app shell in `main.tsx` — use: `components/common/`, `hooks/`, `lib/`, `api/`, `contexts/`, `constants/`, `types/`, `content/`. `i18n/`, `styles/`, `test/` and `assets/` stay at `src/`. **Placement rule:** used by one feature → that feature; by two or more → `shared/`, moved the day the second one needs it. Import across folders with `@/` (= `src/`; declared in `tsconfig.json`, `vite.config.ts` and `vitest.config.js`), within a folder with `./`. **Nothing outside `features/admin` imports it statically** — ESLint `no-restricted-imports` enforces it (type-only imports allowed); `main.tsx` reaches the dashboard only through `lazy(() => import(...))`, which is what keeps it out of the main bundle. That is why `AdminAuthContext`, `AdminProtectedRoute` and `shared/api/adminAuth.ts` (token storage, `adminFetch`, `adminMe`/`adminLogout`) live in `shared/`: the shell needs them to gate `#/admin*`. Every other admin endpoint is in `features/admin/api/<area>.ts`, one module per area, all sending through `adminFetch`. Each hooks folder keeps its `index.ts` barrel (`features/credit-card/hooks/` and its `mapping/` subfolder each have one); cross-cutting hooks (`useModal`, `useDarkMode`, `useCarmenSSO`, `useRowsPerPage`) live in `shared/hooks/`. All **tenant-scoped** localStorage access goes through `shared/lib/storage.ts` (`appKey()`); global UI preferences (`theme`, `lang`, `rowsPerPage`) deliberately stay outside it, because they are not business data and must survive logout — see that file's header before adding a key either way.
-- **Pydantic schemas** — All request/response schemas in `app/models/schemas/` package. Never define `class X(BaseModel)` inside a router file.
-- **Every list endpoint answers the same envelope** — `Page[T]` = `{total, limit, offset, data}` (`models/schemas/common.py`), built by `paginate()` (`utils/pagination.py`), mirrored on the frontend by `shared/api/page.ts`. `total` is counted off the **unlimited** statement with `ORDER BY` stripped, so a truncated window can always say *"showing 200 of 340"* instead of ending silently — `len(data)` as a total is the bug class this exists to kill. A query selecting several entities uses `count_rows()` + its own `.all()` instead, because `paginate()`'s `.scalars()` would flatten each row to the first entity.
+- **English is the default UI language.** All UI text, labels, buttons, copy, and user-facing error messages default to **English**. Write new surfaces in English first. Thai is reserved for user-supplied content that is inherently Thai (vendor names, GL labels, extracted invoice text) and for explicit per-locale translation. Never default a new label/component to Thai. This applies to the internal OCR wizards and mapping UI.
+  - **Bilingual (EN/TH) surfaces: the customer-facing purchase flow and the admin dashboard.** `#/pricing` + `#/pricing/orders` (catalog → checkout → QR → slip → order history) and `#/admin/*` (nav, KPIs, tables, forms, toasts) run through a lightweight i18n helper: `frontend/src/i18n/dict/` (**one file per key namespace**: `checkout.*` lives in `dict/checkout.ts`; each file's `en` is the source of truth and its `th` is typed against it) and `frontend/src/i18n/LanguageContext.tsx` (`useT()` → `{ lang, setLang, t }`, persisted to `localStorage['lang']`, **defaults to Thai**). Add a string by adding its key to both `en` and `th` of its namespace's file (TS errors if TH is missing; a new namespace is a new file plus two spread lines in `dict/index.ts`), then `t('key', { vars })` at the call site. **Admin copy is lazy-loaded:** `admin.<page>.*` lives in `features/admin/i18n/<page>.ts`, outside the customer DICT, and joins it via `registerDict()` when the admin chunk loads (`AdminRouter.tsx`, `OrderReviewShell.tsx`; `src/test/setup.ts` for tests). So an `admin.*` key used anywhere outside `features/admin` renders raw, and `dict.test.ts` fails on one. The `EN | ไทย` toggle is `shared/components/common/LanguageToggle.tsx` (rendered in the purchase flow and in `AdminLayout.tsx`'s sidebar). Admin uses the `admin.*` key namespace (one section per page, e.g. `admin.overview.*`, `admin.quotas.*`, plus `admin.common.*` for strings shared across pages via `TenantSelector`/`MetricChartImpl`). The purchase flow uses `pricing.*`/`checkout.*`/`orev.*`/etc. Tier brand names (Free/Starter/Growth/…) and the Carmen eyebrow stay as-is. The **printed proforma body is English-only** (titles, terms, amount-in-words). The catalog/checkout UI around it follows the bilingual toggle. Admin technical nouns (Quota, Session, LLM, MTD) may stay in English within Thai sentences where that reads naturally to a technical audience. Don't force purist translation of internal admin jargon.
+- **Stateless extraction.** `/extract` returns the extracted JSON immediately rather than staging a server-side draft. It does write bookkeeping rows (`ocr_tasks`, plus the `credit_cards`/`ap_invoices` header via `finalize_extraction`). What waits for `/submit` is the Carmen posting and the `submitted_at` stamp. Line items are never persisted.
+- **No file storage.** Uploaded images are read into memory, sent to the LLM, then discarded. Nothing is written to disk. No `uploads/` or `exports/` directory. **One exception:** payment slips are persisted to the internal OneApp FileService (`services/billing/slip_storage.py`: `POST /Upload` → `fileId`, `GET /Files/{fileId}` → presigned URL, `X-Api-Key` auth). Postgres stores only the `fileId` in `credit_orders.slip_object_key`.
+- **Single LLM call.** A vision LLM extracts structured JSON from the image in one call. There is no separate OCR engine.
+- **Tenant resolution at login.** `routers/auth.py` upserts a single `tenants` row keyed by the (host, bu) pair from Carmen JWT claims on every `/exchange` call. `tenant_id` is embedded in the JWT, so later requests read identity without a DB lookup. There is no separate `business_units` table: each (host, bu) pair is its own tenant.
+- **FK-based tenancy.** Data-plane tables carry a single `tenant_id` NOT NULL FK (native `PGUUID(as_uuid=True)`). Observability log tables use `VARCHAR(36)` + index (no FK, because they are high-volume append-only tables).
+- **Bank code not enum.** `credit_cards.bank_code` FK → `banks.code` VARCHAR. No hardcoded `BankType` enum in the DB. Adding a bank is an INSERT (pending Admin Dashboard for zero-redeploy).
+- **Credit card line items are NOT persisted.** Like AP invoices, credit-card transactions follow the extract-display-only pattern (Carmen ERP is source of truth). Only `credit_cards` header data is stored. Line items live transiently in the API response (`CreditCardTransactionSchema`). **One bounded exception:** an email document waiting for a human holds its whole extraction, line items included, in `email_documents.review_payload`, because there is nothing else to show the reviewer and no second extraction to fall back on. `_finish()` clears it on every terminal transition, so the steady state is unchanged. **Encrypted at rest** since 2026-10-29 (decision-log #49): `models/encrypted_json.py` stores `{"enc": <Fernet>}` with `SESSION_ENCRYPTION_KEY`, keeping only `doc_type` readable for SQL. `pms_events.review_payload` is the same, nothing readable. So are `email_documents.error_message` (it names the addresses a refused mail carried), `correction_feedback.original_value`/`corrected_value`, `bug_reports.screenshot_b64`, and a contact *person's* details: `billing_documents.buyer_contact_name`/`buyer_tel`/`buyer_email`, `tenants.contact_email` (`EncryptedText`, a bare token, in `text` columns since migration `20261029010000`) and `email_ingest_settings.owner_emails` (`EncryptedJSON`). That migration must be pushed **before** the code that writes tokens serves (a token overflows the old `varchar(50)`), and rolling back past it prints tokens on proformas, so roll forward. Never compare one of these columns to a literal in SQL: the literal is encrypted too. A row from before reads as it stands. `POST /api/v1/admin/encryption/backfill` (once per environment, **after** the deploy, `?dry_run=true` first) encrypts those, every column in `payload_encryption.COLUMNS`. It and every other maintenance endpoint (rotate, mailbox purge, summary rebuilds; `require_maintenance_auth`) take the job token or a **global** admin with `configs:write`. A BU-scoped admin gets 403. Backfill and rotation write `updated_at = updated_at`, because `fn_purge_email_documents` keys its 90-day clock on it and re-encrypting is not an edit. Scripts reading the columns with raw SQL use `read_stored()` / `read_text()`. **One key path** for all of it and for the session/BU credentials and PDF passwords: `app/utils/crypto.py` (`MultiFernet` = `SESSION_ENCRYPTION_KEY` + `SESSION_ENCRYPTION_KEYS_OLD`). Never build a `Fernet` from the setting elsewhere. **Rotating the key is a runbook, not an env edit**: [`docs/KEY_ROTATION.md`](docs/KEY_ROTATION.md). Deploy new + old, `POST /api/v1/admin/encryption/rotate` until 0 stale, then drop the old. Swapping it in one step blanks every encrypted value and 500s every session.
+- **Soft delete everywhere.** Business tables never hard-delete. Always filter `WHERE deleted_at IS NULL`. Retention scrubs values, not rows: `fn_scrub_old_filenames()` (daily `scrub-old-filenames` cron) blanks filenames and error text older than 12 months in `ocr_tasks` (`'scrubbed'`), `ap_invoices` and the `consumption`/`refund` rows of `credit_ledger.ref`. Counts and amounts stay (decision-log #50). `fn_scrub_old_pms_events()` (daily `pms-events-scrub`) blanks a PMS day's reviewer and error text 90 days after its row last changed, never on a `pending_review` day, and keeps the row (decision-log #63).
+- **Two document pools, not three.** A scan is charged by `consume_document()` (`services/shared/credits.py`): the active subscription's monthly allowance first (use-it-or-lose-it), then `tenant_credits.balance` (never expires). The free trial is not a third pool: a new tenant is granted 30 credits (`signup_grant` ledger reason) in the same transaction that creates their tenant row, which is what makes it a one-time grant. Migration `20260813000100` retired the old `quotas`/`quota_usage` counter engine and `20260825000000` dropped its tables. Only `assert_module_enabled()` survived, in `services/shared/module_gate.py`.
+- **Order status: customer sees one status, admin sees two.** `CreditOrderStatus.PAID` and `.COMPLETE` are both real to the admin (`CreditOrdersPage.tsx`'s `to_post`/`posted` tabs), because `.COMPLETE` marks the order posted to Carmen as an AR entry via `post_ar_batch()`. That is an admin-triggered batch step with **no customer-visible effect** (no notification, no document, no endpoint behaves differently). The customer's order is fully done at `.PAID`: credits/subscription already granted, and this app never issues a tax invoice regardless of status (Carmen ERP is that system of record, see `approve()`'s docstring in `billing/orders.py`). `OrderStatusBadge.tsx` therefore renders `paid` and `complete` with the **same label** on purpose. Don't split them apart because they look like distinct values in the type. Relatedly, no customer-facing string may say a `subscription` order "adds credits": only `topup` orders call `grant_credits()`, and `activate_subscription()` never touches `tenant_credits.balance`.
+- **module_id on every LLM call.** `log_llm_usage(module_id="credit_card_ocr")` replaces the old `usage_type` string. It enables a per-module cost breakdown in `daily_usage_summary`.
+- **Shared LLM client.** `llm/client.py` is the sole `AsyncOpenAI` factory. Never construct it elsewhere.
+- **LLM privacy is enforced per request, not via the dashboard.** `_provider_prefs()` in `llm/client.py` attaches `extra_body={"provider": {"data_collection": "deny", ...}}` to EVERY OpenRouter call (vision + text). This is the technical enforcement of the consent-modal no-training promise (`UserConsentModal.tsx`). It does not rely on the OpenRouter account dashboard toggles, which can drift silently. `LLM_TEXT_PROVIDER_ALLOWLIST` additionally pins the non-Google suggestion model to US-jurisdiction providers. Prod logs CRITICAL if `LLM_DATA_COLLECTION != "deny"`. The dashboard's Google-ZDR toggle (disable AI Studio, keep Vertex) is a manual second layer, see `docs/SECURITY_PDPA_CHECKLIST.md`.
+- **Consent is recorded server-side.** `consent_logs` (append-only, no soft-delete, no retention purge: legal evidence, PDPA ม.19) is the source of truth for AI-processing consent. API: `POST/GET /api/v1/consent`. It is org-level (keyed on `tenant_id`). `useUserConsent.ts` treats localStorage only as a fast-path cache. `CONSENT_VERSION` bumps re-prompt every tenant so a real server record exists.
+- **AP invoice post-processing is non-trivial.** `ap_invoice/postprocess.py` must run after the LLM.
+- **AP review reconciliation (pin-based).** In the Step-3 Account Summary, "From Table" (Σ line items) is reconciled against "From Document" (the immutable extracted footer totals). Every row keeps `lineTotal = lineSubTotal + taxAmt`, so the summary has only two free quantities (Σsub, Σtax) and `grand ≡ Σsub + Σtax`. Each per-field **Adjust** writes ONLY its own amount field on the plug row(s) and lets the total follow via `syncLineTotals` (`shared/lib/apTax.ts`). Never re-derive a sibling from the rate (that caused the old "whack-a-mole"). The header "From Document" values are the trusted anchor and are **never** re-synced from line sums (`features/ap-invoice/hooks/useAPInvoice.ts`).
+- **Document self-inconsistency = misread digit.** When the printed footer itself doesn't add up (`sub + tax ≠ grand`, beyond a 1-satang tolerance), the LLM misread a figure, and reconciling line items can never clear it. `repairDocFigure()` (`features/ap-invoice/hooks/useAPValidation.ts`) identifies the outlier using the line-item sums as tiebreaker and recomputes it from `grand = sub + tax`. **Hybrid apply**: high-confidence repairs (unambiguous outlier + gap ≤ `AUTO_FIX_MAX_GAP` = 1 baht) are auto-applied once on entering Step 3 (`step===3` effect, guarded by a ref so it never overrides later manual edits). Ambiguous or large-gap cases surface a manual "Fix document figures" banner and suppress the per-field Adjust buttons, which would otherwise drag the corroborated table value onto the misread doc value.
+- **Frontend security headers live in `frontend/vercel.json`.** Framing is refused (`X-Frame-Options: DENY`; Carmen opens us by link), plus `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS. The CSP is **enforced** since 2026-10-30 (decision-log #50). Rolling it back means renaming the key to `Content-Security-Policy-Report-Only`. `src/test/securityHeaders.test.ts` asserts the framing refusal, the enforced CSP, the MinIO slip origin in `img-src`/`frame-src` (`api-minio.carmenteam.com`, a presigned URL FileService hands the backend; payment slips load from there, not from the FileService host) and the sha256 of each inline script in `index.html`. Change that script and the test fails until the hash in `vercel.json` is updated. A new third-party origin (script, font, image, frame, API host) still has to be added to the CSP by hand. `scripts/qa/security_headers_ui.mjs` sweeps every screen for CSP reports.
+- **Carmen proxy.** The backend proxies all Carmen ERP requests (`routers/carmen.py` + `services/shared/carmen.py`) to avoid CORS.
+- **Migrations are Supabase CLI.** `supabase/migrations/*.sql` owns the schema. Apply with `supabase db push`. Never edit or reorder applied migration files.
+- **localStorage.** Credit card: `accountingConfig`, `accountMappingAmount`. AP invoice: field mappings keyed by vendor name.
+- **Service layer contract.** Services never raise `HTTPException`. They raise typed exceptions from `app/exceptions.py`, and the global handler in `factory.py` maps these to HTTP status codes.
+- **App factory.** `app/factory.py` builds the FastAPI instance (middleware + exception handlers + routers). `app/lifecycle.py` owns lifespan (startup/shutdown + background tasks). `app/main.py` is the thin entrypoint.
+- **Charge before the LLM, refund only when the LLM never ran.** `consume_document()` runs at every extract endpoint AFTER `ensure_pdf_openable` and `assert_module_enabled` (so a locked PDF or a disabled module never costs a document) and returns what it charged. Pass that to `refund_document()` for the files that failed. Both fail open on infra errors. Only a real out-of-credits raises `InsufficientCredits` (402). **The refund test is "did the vision call happen", not "did the document post".** In the wizards every refund site is an extraction that threw, so the user got nothing back. Email ingest states the same rule explicitly: `_run_document()` has a single **refund boundary** (`email_automation/pipeline.py`) wrapping `create_task` + `extract_stateless` + `finalize_extraction`, and it is the only place in that pipeline that refunds. Once extraction returns, the document is charged whatever happens next (`duplicate_document`, `tax_id_mismatch`, `mapping_incomplete`, any `carmen_rejected`). That is why `_Skip` carries no refund flag. Ingest deliberately matches the wizard here, which has always charged for a duplicate because `finalize_extraction` only sets an `is_duplicate` flag rather than raising.
+- **What one document costs differs per module.** Credit card charges **per file** (`increment=len(file_data)`). AP invoice charges **per page sent to the LLM** (`billable_pages()` in `utils/pages.py`, capped at `MAX_PAGES_PER_CALL`=5): a 3-page selection costs 3, and 3 images merged client-side into one PDF cost 3. `ensure_pdf_openable()` returns the page count for exactly this. The whole N is charged to one pool, so a tenant with 3 subscription docs left scanning 5 pages pays 5 credits and strands the 3. **`ocr_tasks.charged_docs` records what each task cost**, and nothing else can (a subscription-funded scan writes no ledger row, and `credit_ledger.ref` is the filename, since the charge precedes `create_task`). Count documents with `SUM(charged_docs)`, never `COUNT(ocr_tasks)`.
+- **Frontend layout: `features/` + `shared/`.** `frontend/src/features/<feature>/` holds one feature's `pages/`, `components/`, `hooks/`, `lib/` and `api/` (`admin`, `ap-invoice`, `billing`, `credit-card`, `email-settings`, `home`). `frontend/src/shared/` holds what two or more features, or the app shell in `main.tsx`, use: `components/common/`, `hooks/`, `lib/`, `api/`, `contexts/`, `constants/`, `types/`, `content/`. `i18n/`, `styles/`, `test/` and `assets/` stay at `src/`. **Placement rule:** used by one feature → that feature. Used by two or more → `shared/`, moved the day the second one needs it. Import across folders with `@/` (= `src/`; declared in `tsconfig.json`, `vite.config.ts` and `vitest.config.js`), within a folder with `./`. **Nothing outside `features/admin` imports it statically** (ESLint `no-restricted-imports` in `frontend/eslint.config.*` enforces it, type-only imports allowed). `main.tsx` reaches the dashboard only through `lazy(() => import(...))`, which keeps it out of the main bundle. That is why `AdminAuthContext`, `AdminProtectedRoute` and `shared/api/adminAuth.ts` (token storage, `adminFetch`, `adminMe`/`adminLogout`) live in `shared/`: the shell needs them to gate `#/admin*`. Every other admin endpoint is in `features/admin/api/<area>.ts`, one module per area, all sending through `adminFetch`. Each hooks folder keeps its `index.ts` barrel (`features/credit-card/hooks/` and its `mapping/` subfolder each have one). Cross-cutting hooks (`useModal`, `useDarkMode`, `useCarmenSSO`, `useRowsPerPage`) live in `shared/hooks/`. All **tenant-scoped** localStorage access goes through `shared/lib/storage.ts` (`appKey()`). Global UI preferences (`theme`, `lang`, `rowsPerPage`) deliberately stay outside it, because they are not business data and must survive logout. See that file's header before adding a key either way.
+- **Pydantic schemas.** All request/response schemas live in the `app/models/schemas/` package. Never define `class X(BaseModel)` inside a router file.
+- **Every list endpoint answers the same envelope.** `Page[T]` = `{total, limit, offset, data}` (`models/schemas/common.py`), built by `paginate()` (`utils/pagination.py`), mirrored on the frontend by `shared/api/page.ts`. `total` is counted off the **unlimited** statement with `ORDER BY` stripped, so a truncated window can always say *"showing 200 of 340"* instead of ending silently. Using `len(data)` as a total is the bug class this kills. A query selecting several entities uses `count_rows()` + its own `.all()` instead, because `paginate()`'s `.scalars()` would flatten each row to the first entity.
 
 ---
 
-## Adding a New Bank (current flow — code-based)
+## Adding a New Bank (current flow, code-based)
 
-1. Create `backend/app/llm/prompts/<bank>.py` — export `LAYOUT`
+1. Create `backend/app/llm/prompts/<bank>.py` and export `LAYOUT`
 2. Register in `backend/app/llm/prompts/__init__.py` → `_REGISTRY`
 3. `INSERT INTO banks (code, name, ...) VALUES ('KTB', 'Krungthai Bank', ...)`
 4. Add to `BANKS` in `frontend/src/shared/constants/banks.ts`
@@ -467,12 +458,13 @@ Subsequent requests:
 ## Environment Variables (`backend/.env`)
 
 **[`backend/.env.example`](backend/.env.example) is the complete list (42 vars) and the source
-of truth.** Below is only the annotated subset whose *values* carry a decision worth explaining —
-if a var isn't here, read `.env.example`, don't assume it doesn't exist.
+of truth.** Below is only the annotated subset whose *values* carry a decision worth explaining.
+If a var isn't here, read `.env.example`; don't assume it doesn't exist.
 
-**These hard-fail prod boot if unset or left at a dev default** (see `app/config.py` validators):
-`ADMIN_JWT_SECRET`, `OCR_JWT_SECRET`, `SESSION_ENCRYPTION_KEY`, `ALLOWED_ORIGINS` (no wildcard),
-`ALLOWED_CARMEN_HOSTS`. `TRUST_PROXY` + `TRUSTED_PROXY_HOPS` must match the actual proxy depth or
+**These hard-fail prod boot** (see `app/config.py`): `ADMIN_JWT_SECRET` empty or equal to
+`OCR_JWT_SECRET`, `OCR_JWT_SECRET` or `SESSION_ENCRYPTION_KEY` left at a dev default, and a wildcard
+`ALLOWED_ORIGIN_REGEX`. `ALLOWED_ORIGINS` left at localhost or containing `*`, and an empty
+`ALLOWED_CARMEN_HOSTS`, only log. `TRUST_PROXY` + `TRUSTED_PROXY_HOPS` must match the actual proxy depth, or
 client-IP logging and rate limiting read a spoofable header.
 
 ```env
@@ -512,7 +504,7 @@ EMAIL_INGEST_ADDRESS=ocr@carmensoftware.com   # dev default; per-BU routing uses
 
 ## Database
 
-**DB:** PostgreSQL (Supabase) — connected via Supavisor pooler (`...pooler.supabase.com`), database `postgres`. Supabase is used purely as a managed Postgres host: no Data API/Auth/Storage/Realtime client. Tenant isolation is application-layer (`tenant_id` FK), and the app connects with a privileged role (`postgres`, BYPASSRLS) — so the Supabase **Data API (PostgREST) must stay disabled**, and two layers back that up (migration `20261030000000`): RLS enabled + forced on every public table (no policies = deny), and **no privileges for `anon`/`authenticated`** in `public`. `supabase/tests/database/security.test.sql` (pgTAP, `supabase test db` in CI's Migrations job) fails a PR that adds a table without RLS or grants the Data API roles anything — a new table needs `enable` + `force row level security` in its migration. Pool is sized small (5+5=10) because session-mode pooling maps 1:1 to server connections, capped by Supavisor's 15-connection-per-project limit — this exact value is the fix for a documented `EMAXCONNSESSION` incident (`docs/LOAD_TEST_REPORT_V2.md` §6.1), not a value to casually increase. A `PoolEvents.checkout` listener sets `statement_timeout=30s` on every checkout (`app/database.py`) — verified empirically that Supavisor drops `server_settings` startup parameters and resets session GUCs between checkouts even on a reused physical connection, so `SET` must be re-applied per checkout, not per connect.
+**DB:** PostgreSQL (Supabase), connected via the Supavisor pooler (`...pooler.supabase.com`), database `postgres`. Supabase is used purely as a managed Postgres host: no Data API/Auth/Storage/Realtime client. Tenant isolation is application-layer (`tenant_id` FK), and the app connects with a privileged role (`postgres`, BYPASSRLS), so the Supabase **Data API (PostgREST) must stay disabled**. Two layers back that up (migration `20261030000000`): RLS enabled + forced on every public table (no policies = deny), and **no privileges for `anon`/`authenticated`** in `public`. `supabase/tests/database/security.test.sql` (pgTAP, `supabase test db` in CI's Migrations job) asserts both, so a PR that adds a table without RLS or grants the Data API roles anything fails. A new table's migration still needs `enable` + `force row level security`. The pool is sized small (5+5=10) because session-mode pooling maps 1:1 to server connections, capped by Supavisor's 15-connection-per-project limit. This exact value is the fix for a documented `EMAXCONNSESSION` incident (`docs/LOAD_TEST_REPORT_V2.md` §6.1), so don't casually increase it. A `PoolEvents.checkout` listener sets `statement_timeout=30s` on every checkout (`app/database.py`). Supavisor drops `server_settings` startup parameters and resets session GUCs between checkouts even on a reused physical connection, so `SET` must be re-applied per checkout, not per connect.
 
 **Layer summary:**
 
@@ -528,16 +520,16 @@ EMAIL_INGEST_ADDRESS=ocr@carmensoftware.com   # dev default; per-BU routing uses
 | Billing | `credit_packs`, `tenant_credits`, `credit_ledger`, `credit_orders`, `billing_documents`, `tenant_subscriptions`, `ar_customer_profiles`, `document_sequences` |
 | Reference | `model_pricing` |
 | Business data | `ocr_sessions`, `ocr_tasks`, `credit_cards`, `ap_invoices`, `correction_feedback`, `bug_reports`, `consent_logs`, `user_notifications` |
-| Email ingestion | `email_ingest_settings` (per-BU tag, rules, PDF passwords, posting credential), `email_documents` (one row per message×attachment — dedupe key **and** audit trail). `email_queue_seen` (the queue's amber dot) was dropped with the dot (07 §24). The per-minute Gmail-confirmation sweep is gated on `email_ingest_settings.settings_saved_at` (one writer, `save_settings`), never `updated_at`: the daily credential check moves that on every row (decision-log #46) — see [`docs/email-automation/04-data-model.md`](docs/email-automation/04-data-model.md) |
+| Email ingestion | `email_ingest_settings` (per-BU tag, rules, PDF passwords, posting credential), `email_documents` (one row per message×attachment: dedupe key **and** audit trail). `email_queue_seen` (the queue's amber dot) was dropped with the dot (07 §24). The per-minute Gmail-confirmation sweep is gated on `email_ingest_settings.settings_saved_at` (one writer, `save_settings`), never `updated_at`, because the daily credential check moves that on every row (decision-log #46). See [`docs/email-automation/04-data-model.md`](docs/email-automation/04-data-model.md) |
 | Observability | `llm_usage_logs`, `audit_logs`, `performance_logs`, `outbound_call_logs` |
 | Analytics | `daily_usage_summary`, `daily_model_cost`, `monthly_usage_summary`, `anomaly_alerts`, `job_runs` |
 | Migration tracker | `_supabase_migrations` (Supabase CLI tracking) |
 
-**Date columns:** `credit_cards.doc_date`, `ap_invoices.doc_date` are `DATE` type. LLM string output is normalized via `app/utils/date_parsing.py` (handles DD/MM/YYYY, ISO, dashes, Thai Buddhist years) before insert. API output uses DD/MM/YYYY string for backward compatibility.
+**Date columns:** `credit_cards.doc_date`, `ap_invoices.doc_date` are `DATE` type. LLM string output is normalized via `app/utils/date_parsing.py` (handles DD/MM/YYYY, ISO, dashes, Thai Buddhist years) before insert. API output uses a DD/MM/YYYY string for backward compatibility.
 
-**Supported banks (pre-seeded):** `BBL` | `KBANK` | `SCB` | `BAY` | `KTC` | `GHL` | `PAYPAL` | `SIAMPAY` — BAY is a bank-statement layout; KTC/GHL/PAYPAL/SIAMPAY are processor *fee invoices*: one details row **per printed fee line** (`commis_amt`=that line's fee before VAT); the footer's printed VAT is spread proportionally across the lines (`tax_amt`, `pay_amt`=fee+VAT share, `total`=0). The prompt's final TOTAL summary row is consumed by `credit_card.postprocess._normalize_fee_invoice` and never emitted as a detail row. If the footer can't be read, a lone line figure is treated as the fee before VAT at an assumed 7% rate and `ExtractedCreditCardData.warnings` carries a user-facing caveat (shown as an amber banner in the wizard).
+**Supported banks (pre-seeded):** `BBL` | `KBANK` | `SCB` | `BAY` | `KTC` | `GHL` | `PAYPAL` | `SIAMPAY`. BAY is a bank-statement layout. KTC/GHL/PAYPAL/SIAMPAY are processor *fee invoices*: one details row **per printed fee line** (`commis_amt`=that line's fee before VAT). The footer's printed VAT is spread proportionally across the lines (`tax_amt`, `pay_amt`=fee+VAT share, `total`=0). The prompt's final TOTAL summary row is consumed by `credit_card.postprocess._normalize_fee_invoice` and never emitted as a detail row. If the footer can't be read, a lone line figure is treated as the fee before VAT at an assumed 7% rate, and `ExtractedCreditCardData.warnings` carries a user-facing caveat (shown as an amber banner in the wizard).
 
-**Supported files:** JPG, PNG, WebP, BMP, TIFF, HEIC/HEIF, PDF — max 5 MB (read into memory only, never persisted to disk; HEIC → JPEG via pillow-heif in `utils/image_processing.py`)
+**Supported files:** JPG, PNG, WebP, BMP, TIFF, HEIC/HEIF, PDF, max 5 MB (read into memory only, never persisted to disk; HEIC → JPEG via pillow-heif in `utils/image_processing.py`)
 
 **`llm_usage_logs.module_id` values:** `credit_card_ocr` | `ap_invoice` | `pms_interface` (the PMS code suggestions; no charge)
 
@@ -550,6 +542,6 @@ This project has a graphify knowledge graph at graphify-out/.
 Rules:
 - Before answering architecture or codebase questions, read graphify-out/GRAPH_REPORT.md for god nodes and community structure
 - If graphify-out/wiki/index.md exists, navigate it instead of reading raw files
-- For cross-module "how does X relate to Y" questions, prefer `graphify query "<question>"`, `graphify path "<A>" "<B>"`, or `graphify explain "<concept>"` over grep — these traverse the graph's EXTRACTED + INFERRED edges instead of scanning files
+- For cross-module "how does X relate to Y" questions, prefer `graphify query "<question>"`, `graphify path "<A>" "<B>"`, or `graphify explain "<concept>"` over grep. These traverse the graph's EXTRACTED + INFERRED edges instead of scanning files
 - After modifying code files in this session, run **`graphify update`** with no argument to keep the graph current (AST-only, no API cost). It reads `graphify-out/.graphify_root` (the repo root) and writes back into `graphify-out/`. Never pass `.` — on 2026-09-03 the `*`-whitelist in `.graphifyignore` made that scan match nothing and overwrite `graph.json` with an empty graph; the scope now lives in `.graphifyignore` as plain exclusions
 - **The graph covers `frontend/` only** (`.graphifyignore` excludes `backend/`, `docs/`, `supabase/`, …). A backend question it cannot answer is a gap, not a wrong answer. Adding the backend = delete one line from `.graphifyignore`, but it also pulls in ~87 documents whose semantic extraction costs real LLM tokens, so it is a spending decision

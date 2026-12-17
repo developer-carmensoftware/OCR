@@ -1,20 +1,4 @@
-"""
-Typed application exceptions.
-
-Raise these instead of generic RuntimeError so the global handler
-can map them to correct HTTP status codes.
-
-HTTP mapping (see main.py):
-  400  — bad user input (validation, missing fields)
-  404  — requested resource does not exist
-  409  — conflict (duplicate document, resource in the wrong state for this action)
-  402  — payment required (free quota exhausted, no top-up credits left)
-  413  — payload too large (file size)
-  422  — unprocessable entity (LLM parse error, post-process failure)
-  429  — too many requests (per-IP rate limit, LLM capacity)
-  500  — unexpected internal error (everything else, incl. programming bugs)
-  503  — upstream service unavailable (LLM API down, Carmen unreachable)
-"""
+"""Typed application exceptions; the global handler in factory.py maps each to its HTTP status."""
 
 
 class LLMServiceError(RuntimeError):
@@ -24,10 +8,8 @@ class LLMServiceError(RuntimeError):
 class LLMParseError(RuntimeError):
     """LLM returned content that could not be parsed as JSON. → 422
 
-    The default message is what the end user reads: `_error_response` puts
-    `str(exc)` straight into the response `detail`, so a bare json.JSONDecodeError
-    here surfaces as "Unterminated string starting at: line 34 column 22" on an
-    accountant's screen.
+    The default message is what the end user reads: `_error_response` puts `str(exc)`
+    straight into the response `detail`.
     """
 
     def __init__(
@@ -42,8 +24,7 @@ class LLMParseError(RuntimeError):
 class ModuleDisabled(RuntimeError):
     """This module has been turned off for the tenant by an admin. → 403
 
-    Opt-out: enforced only when tenant_modules carries an explicit enabled=False
-    row. No row means allowed — most tenants have never had a row written.
+    Opt-out: enforced only on an explicit enabled=False tenant_modules row; no row means allowed.
     """
 
     def __init__(self, module_id: str = ""):
@@ -96,9 +77,7 @@ class ConflictError(RuntimeError):
 class InsufficientCredits(RuntimeError):
     """Subscription allowance spent (or absent) and the credit balance is empty. → 402
 
-    Distinct from RequestRateLimitExceeded (429): this signals the tenant should buy
-    documents, not that they are being throttled. Nothing here resets on its own —
-    the balance only moves when someone tops up.
+    Distinct from RequestRateLimitExceeded (429): the tenant should buy documents, not slow down.
     """
 
     def __init__(self, tenant_id: str):
@@ -120,13 +99,9 @@ class RequestRateLimitExceeded(RuntimeError):
 
 
 class LLMCapacityError(RuntimeError):
-    """All LLM key slots are saturated (in-flight) for longer than the configured
-    max queue wait. → 429 + Retry-After.
+    """All LLM key slots stayed saturated past llm_max_queue_wait_seconds. → 429 + Retry-After
 
-    This is the safety valve at the very edge of the capacity envelope: under normal
-    load the key pool has free slots and this is never raised. Distinct from
-    RequestRateLimitExceeded (per-IP throttle) — this signals the LLM concurrency pool
-    itself is momentarily full.
+    Distinct from RequestRateLimitExceeded (per-IP): the LLM concurrency pool itself is full.
     """
 
     def __init__(self, retry_after: int = 5):
@@ -141,8 +116,7 @@ class FileTooLargeError(ValidationError):
 class PdfPasswordRequired(ValidationError):
     """PDF is encrypted and no correct password was supplied. → 400
 
-    Carries a machine-readable ``code`` so the frontend can distinguish this
-    from other validation errors and prompt the user for the PDF password.
+    Its ``code`` lets the frontend prompt for the password.
     """
 
     code = "pdf_password_required"
@@ -152,9 +126,4 @@ class PdfPasswordRequired(ValidationError):
 
 
 class TenantContextMissing(RuntimeError):
-    """Programmer error — service called without tenant context being set.
-
-    Raised by require_tenant() in app/context.py. Maps to 500 because the
-    middleware/dependency should have established context before this point;
-    reaching a service without it indicates a wiring bug, not user error.
-    """
+    """Service called without tenant context: a wiring bug, hence 500. Raised by require_tenant()."""

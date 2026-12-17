@@ -24,11 +24,9 @@ from app.models.orm import OcrSession
 
 logger = logging.getLogger(__name__)
 
-# Process-local cache of validated sessions. Skips the SELECT + UPDATE on
-# ocr_sessions for every authenticated request — the dominant DB hot-spot
-# at ~100 active users. Cache entries hold the encrypted carmen token and
-# expire after _SESSION_CACHE_TTL_SECONDS so revoked sessions still close
-# within that window.
+# Process-local cache of validated sessions, skipping the SELECT + UPDATE on ocr_sessions
+# per request. Entries hold the encrypted carmen token and expire after
+# _SESSION_CACHE_TTL_SECONDS, which bounds how long a revoked session stays open.
 _SESSION_CACHE_TTL_SECONDS = 60.0
 _LAST_USED_THROTTLE_SECONDS = 60.0
 # session_id → (encrypted_token, cache_expires_at, last_used_persisted_at)
@@ -38,8 +36,8 @@ _session_cache: dict[str, tuple[str, float, float]] = {}
 async def _resolve_session_token(session_id: str) -> tuple[str | None, bool]:
     """
     Return (encrypted_carmen_token, last_used_already_persisted_recently).
-    First checks the in-process cache; on miss, opens a short-lived DB session
-    and stores the result. Returns (None, False) if the session is revoked or missing.
+    Checks the in-process cache; on a miss, opens a short DB session and stores the result.
+    Returns (None, False) if the session is revoked or missing.
     """
     now = time.monotonic()
     cached = _session_cache.get(session_id)
@@ -47,11 +45,9 @@ async def _resolve_session_token(session_id: str) -> tuple[str | None, bool]:
         encrypted_token, _expiry, last_used_at = cached
         return encrypted_token, (now - last_used_at) < _LAST_USED_THROTTLE_SECONDS
 
-    # One statement on a miss: stamp last_used_at and read the token back. This used to be a SELECT
-    # in one session and, right after, the throttled UPDATE in another — two pool checkouts for
-    # something that happens once per cache expiry per session. The cache TTL equals the throttle, so
-    # every miss was followed by a touch anyway. An inactive or deleted row matches nothing, which
-    # is the same answer the SELECT gave for it (401), without writing to a revoked session.
+    # One statement on a miss: stamp last_used_at and read the token back (the cache TTL
+    # equals the touch throttle, so every miss is a touch anyway). An inactive or deleted
+    # row matches nothing, so a revoked session is never written to.
     async with async_session() as db:
         result = await db.execute(
             update(OcrSession)
@@ -73,7 +69,7 @@ async def _resolve_session_token(session_id: str) -> tuple[str | None, bool]:
     encrypted_token = str(row.carmen_token_encrypted)
     # Persisted just now, so the caller's throttled touch is skipped.
     _session_cache[session_id] = (encrypted_token, now + _SESSION_CACHE_TTL_SECONDS, now)
-    # Periodic cheap cleanup — keep the cache from growing past dead sessions.
+    # Periodic cleanup so the cache does not grow past dead sessions.
     if len(_session_cache) > 1000:
         _prune_session_cache(now)
     return encrypted_token, True
@@ -125,7 +121,7 @@ async def get_current_session(
     except ValueError:
         raise HTTPException(status_code=401, detail="Invalid or expired OCR token")
 
-    # All identity claims are read from the signed JWT — authoritative at login time.
+    # Identity claims come from the signed JWT, authoritative as of login.
     session_id = payload.get("sid", "")
     tenant_id = payload.get("tid", "")
     carmen_user_id = payload.get("cuid", "")
@@ -145,7 +141,7 @@ async def get_current_session(
             status_code=500, detail="Session data corrupted — please re-login from Carmen"
         )
 
-    # Throttled last_used_at write — once per minute per session, off the hot path.
+    # last_used_at write throttled to once per minute per session.
     if not last_used_persisted:
         await _touch_session_last_used(session_id)
 
@@ -159,7 +155,6 @@ async def get_current_session(
         bu=bu,
     )
 
-    # Populate request-scoped context vars — read by middleware and services.
     current_ocr_session_id.set(session_id)
     current_carmen_user_id.set(carmen_user_id)
     current_username.set(username)

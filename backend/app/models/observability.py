@@ -39,7 +39,7 @@ class LLMUsageLog(Base):
 
     __tablename__ = "llm_usage_logs"
 
-    # Composite PK required by the partitioned table (partition key must be in PK).
+    # The partition key must be in the PK.
     id = Column(BigInteger, Identity(always=True), primary_key=True)
     created_at = Column(
         DateTime(timezone=True), primary_key=True, nullable=False, default=func.now()
@@ -57,9 +57,8 @@ class LLMUsageLog(Base):
     total_tokens = Column(Integer, default=0)
     duration_ms = Column(Float, nullable=True)
     cost_usd = Column(Numeric(12, 8), nullable=True)
-    # 'extract' | 'suggest' — both kinds log under the same module_id, so without this
-    # every per-module count/latency blends a 5-12s vision call with a fast text one.
-    # Null only on rows written before the column existed (backfilled by migration).
+    # 'extract' | 'suggest': both log under one module_id, so this keeps a slow vision
+    # call from blending into the text calls' latency.
     call_type = Column(String(16), nullable=True)
 
 
@@ -242,7 +241,7 @@ class MonthlyUsageSummary(Base, TimestampMixin):
 
 class AnomalyAlert(Base, TimestampMixin):
     """
-    Anomaly detected by anomaly_service.py nightly.
+    Anomaly detected by `services/shared/anomaly.py` nightly.
     resolved_at = NULL means still open. Duplicate check: one open alert per (tenant, metric).
     """
 
@@ -263,11 +262,8 @@ class AnomalyAlert(Base, TimestampMixin):
     resolved_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        # Covers `WHERE resolved_at IS NULL` (list_alerts' default "open" filter, and
-        # the Overview "Open Alerts" KPI's count(*)) — resolved_at had no index at
-        # all, and this table (unlike the partitioned log tables) has no retention
-        # job, so the scan only gets slower over time. Partial + leading created_at
-        # makes both the count and the "open, newest first" list index-only/index-scan.
+        # Covers `WHERE resolved_at IS NULL` (list_alerts' default filter and the Overview
+        # "Open Alerts" count). No retention job, so a scan only gets slower over time.
         Index(
             "ix_anomaly_alerts_open_created",
             "created_at",

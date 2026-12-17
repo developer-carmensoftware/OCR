@@ -63,9 +63,9 @@ Every row here was decided in the design session, not inferred.
 ## 3. The cut
 
 One place in [`email_automation/ingest.py`](../../backend/app/services/email_automation/ingest.py).
-Everything above line 767 is unchanged: the gate ladder still runs in full, still charges,
+Everything before the post is unchanged: the gate ladder still runs in full, still charges,
 still auto-fills missing GL mappings, still parks on `tax_id_mismatch` or `mapping_incomplete`
-(the latter now parks *for review* rather than failing, with review on — §10 #30).
+(the latter now parks *for review* rather than failing, with review on, §10 #30).
 
 ```python
         if not carmen_uri:
@@ -102,7 +102,7 @@ while the document sat.
 for the whole review window. A second copy of the same statement extracts, charges, and parks
 a second identical row.
 
-Fix on the **ingest side only** — before parking, look for an existing `pending_review` row
+Fix on the **ingest side only**. Before parking, look for an existing `pending_review` row
 with the same `(tenant_id, bank_code, doc_no)` and file the newcomer as
 `skipped/duplicate_document`. Not inside `has_submitted_doc`: that function is shared with the
 wizard, where a pending row means nothing.
@@ -161,7 +161,7 @@ pending_review --> rejected : rejected
 `_finish` clears `review_payload` to `NULL` on every terminal transition. Update
 `04-data-model.md`'s "Deliberately not stored" section in the same PR, or the doc becomes a lie.
 
-Shape — everything the review screen needs, nothing it doesn't:
+Shape: everything the review screen needs, nothing it doesn't:
 
 ```jsonc
 {
@@ -183,17 +183,17 @@ Shape — everything the review screen needs, nothing it doesn't:
 The payload is the **raw extraction shape**, not a hand-built one, because the browser
 already knows how to load that: `useOcrExtraction.applyExtractedData` takes a `/extract`
 response verbatim. Building a bespoke shape would mean writing a mapping layer on both
-sides for no gain. `raw_text` is dropped — bulkiest field, read by nothing, and this row
+sides for no gain. `raw_text` is dropped. It is the bulkiest field, nothing reads it, and this row
 sits in the database until a human clicks.
 
 `flags` exists so the queue can paint a reason line without loading every payload or resolving
-the accounting config per row. `mapping_guessed` is knowable only here — it is whether
+the accounting config per row. `mapping_guessed` is knowable only here, because it records whether
 `_suggest_missing_mappings` filled anything on the way past. `unbalanced` is arithmetic on
 `details` alone. Anything else the review screen can derive live.
 
-`suggested` is the one entry that is not a summary but a **carrier**. Since decision #25
-ingest no longer writes its guess to `bu_accounting_mapping_entries` — a human approving is
-what does that — so the live config the review screen derives its rows from does not have
+`suggested` is a **carrier**: it holds data that nothing else holds. Since decision #25
+ingest no longer writes its guess to `bu_accounting_mapping_entries`. A human approving does
+that, so the live config the review screen derives its rows from does not have
 these codes and nothing else remembers them. `guessed` is `sorted(suggested)` for any row
 written after that; a row parked before it has the names and not the codes, which is exactly
 right, because for those rows ingest *did* write to the config and the pickers find them
@@ -201,14 +201,14 @@ there. That is also why the review screen seeds its badge list from `guessed` an
 values from `suggested`.
 
 **The JV rows are deliberately NOT stored.** An earlier draft of this document stored them;
-reading [`AccountingReview.tsx:77-81`](../../frontend/src/components/credit-card/AccountingReview.tsx#L77)
+reading [`AccountingReview.tsx`](../../frontend/src/features/credit-card/components/AccountingReview.tsx)
 killed the idea. That component derives rows itself with `buildJvRows(details, config)` against
 the **live** accounting config every time it renders, which is exactly right for a review
 screen: the reviewer must see what would post *now*, not what would have posted at extract
 time. Storing rows would mean displaying one thing and having a second, stale copy on disk.
 
 The frontend sends the rows it displayed with the approve call, so what is approved is what
-posts. This is the same contract the wizard already has — `AccountingReview`'s `onSubmit(rows)`
+posts. This is the same contract the wizard already has: `AccountingReview`'s `onSubmit(rows)`
 hands its own derived rows to `handleSubmitFinal`.
 
 ### `SettingsIn.auto_post`
@@ -218,10 +218,10 @@ auto_post: bool | None = None   # omit = keep, true/false = set. Since 2026-09-0
 ```
 
 **Reversed on 2026-09-08 (#98).** It was `bool = False`, chosen deliberately over
-merge-on-omit on the grounds that the failure — a Carmen client that does not send the field
-resetting the switch on every unrelated settings save — was silent but recoverable, because
-the customer could flip it back on the queue's own gear. That gear is now gone: this route is
-the only writer, so "recoverable" was the half of the reasoning that stopped being true.
+merge-on-omit on the grounds that the failure was silent but recoverable. A Carmen client that
+did not send the field would reset the switch on every unrelated settings save, and the
+customer could flip it back on the queue's own gear. That gear is now gone and this route is
+the only writer, so "recoverable" stopped being true.
 Merge-on-omit is the idiom `_merge_rule` already uses for `pdf_password_enc`.
 
 ---
@@ -229,9 +229,9 @@ Merge-on-omit is the idiom `_merge_rule` already uses for `pdf_password_enc`.
 ## 5. API
 
 New router `backend/app/routers/email_automation/review.py`, prefix `/api/v1/email`, every route
-`Depends(get_current_session)`. **Not** the `_caller`/`_resolve` Carmen-token path in
-`email_automation.py` — that exists for Carmen's server calling us; this is our own
-authenticated frontend.
+`Depends(get_current_session)`. These routes do **not** use the `_caller`/`_resolve` Carmen-token
+path in `email_automation.py`. That path exists for Carmen's server calling us, and these routes
+serve our own authenticated frontend.
 
 | Route | Returns |
 |---|---|
@@ -275,18 +275,18 @@ finally:                                                      #  and the claim
 
 Four things that will be got wrong if not written down:
 
-1. **Do not post through `routers/carmen.py:proxy_gljv`.** It reads `session.carmen_token` —
+1. **Do not post through `routers/carmen.py:proxy_gljv`.** It reads `session.carmen_token`,
    the *reviewer's* token. An ingested document must post under the **BU's stored credential**,
    or the JV is attributed to whoever happened to open the queue.
 2. **Both ContextVars, reset in `finally`.** `post_gljv` reads the host from
    `current_carmen_uri`; `log_llm_usage` reads `current_tenant_id`. This is the same setup
-   `_process_attachment` does at lines 591-592.
+   `_process_attachment` does in `ingest.py`.
 3. **A claim that outlives the session, not a lock inside it.** Two people in the same BU can
-   have the queue open, so the second click must be refused. This was first built as
-   `SELECT … FOR UPDATE` — in a session that closed before `post_gljv` ran, so the lock was
+   have the queue open, so the second click must be refused. It was first built as
+   `SELECT … FOR UPDATE` in a session that closed before `post_gljv` ran. The lock was
    gone when it mattered and two approvals both posted (DEF-1, found by the 2026-09-24 QA run,
    `docs/email-automation/qa/`). It is now a compare-and-set on
-   `email_documents.posting_started_at`: the second approve — or a reject arriving mid-post —
+   `email_documents.posting_started_at`: the second approve, or a reject arriving mid-post,
    gets 409, the claim is given back on every exit before Carmen accepts, and one older than
    `POSTING_CLAIM_TTL` (5 min) belongs to a dead process and can be retaken. Holding the row
    lock across the Carmen call (the wizard's way) was the alternative; it pins a pooled
@@ -298,7 +298,7 @@ Four things that will be got wrong if not written down:
 ### Notification
 
 Add `document_pending_review` to the existing bell: `TYPE_META` entry (icon `ClockAlert`, tone
-`warning`), a switch case, `en` + `th` keys. No migration — `user_notifications` already carries
+`warning`), a switch case, `en` + `th` keys. No migration is needed, because `user_notifications` already carries
 free-form type strings.
 
 **One notification per ingest run, carrying a count** ("3 documents need review"), not one per
@@ -328,9 +328,8 @@ somewhere you go on purpose.
 ([`:138-140`](../../frontend/src/main.tsx#L138)), so this is four lines in the existing switch,
 not a router.
 
-**The wizard does not change.** The current body of
-[`CreditCardOCR.tsx`](../../frontend/src/pages/CreditCardOCR.tsx) — `StepWizard` plus the four
-step branches — moves to `features/credit-card/pages/ManualScan.tsx` unedited, and `useOcrWizard` is untouched. This
+**The wizard does not change.** The wizard's body, `StepWizard` plus the four
+step branches, moves to `features/credit-card/pages/ManualScan.tsx` unedited, and `useOcrWizard` is untouched. This
 makes the split *cheaper* to build than a single screen that shape-shifts: nothing has to merge.
 
 **The cost, stated plainly.** Every BU today has email ingestion off, so on day one the
@@ -369,7 +368,7 @@ is still one click away, and gains one action.
 
 ~~`+ Manual scan` is `.btn-outline`, not `.btn-primary`. On this page the primary action is
 approving what the robot already did; scanning by hand is the secondary path, and the button
-weight should say so.~~ **Superseded 2026-08-31 (§9)** — it is `Upload documents`, primary.
+weight should say so.~~ **Superseded 2026-08-31 (§9).** It is `Upload documents`, primary.
 The reasoning above held while the page was only the robot's inbox; now that it lists manual
 scans too, uploading one is a first-class action on it rather than an escape from it.
 
@@ -393,7 +392,7 @@ time, so it must read as success rather than as absence.
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-`Recently posted` expands the last handful of `posted` rows in place — read-only, each with its
+`Recently posted` expands the last handful of `posted` rows in place, read-only, each with its
 JV number. It is the evidence that the automation is working, which is the whole reason this
 page exists, and without it "all caught up" is indistinguishable from "nothing ever arrived".
 
@@ -431,7 +430,7 @@ Three sub-states hide under "not set up", and they are not the same screen:
 | Not entitled (no active package) | Address hidden, `Open email settings` replaced by the pricing link. Showing an address that cannot receive mail is worse than showing none. |
 
 These map onto the `blockers` vocabulary `build_settings_response` already returns
-(`not_configured`, `no_tax_id`, `no_rule`, `disabled`, `not_entitled`) — reuse it rather than
+(`not_configured`, `no_tax_id`, `no_rule`, `disabled`, `not_entitled`). Reuse it rather than
 re-deriving state on the client.
 
 **Loading.** `RowSkeleton`s built from the real row markup with content hidden. The header strip
@@ -445,7 +444,7 @@ renders immediately; it does not depend on the fetch.
 ```
 
 - Mono: date, doc no, amount. Proportional: filename, reason line. This is `DESIGN.md`'s Mono
-  Signal Rule — mono means "verify this."
+  Signal Rule: mono means "verify this."
 - `⬤` is the bank dot, not a status badge. Every row in the list has the same status.
 - The **reason line** is one phrase, chosen in priority order: `amounts didn't reconcile` →
   `GL mapping guessed` → `<n> extraction warnings` → `nothing flagged`. With auto-post off most
@@ -455,21 +454,23 @@ renders immediately; it does not depend on the fetch.
   must not need the accounting config to render a row: `mapping_guessed` is knowable only inside
   `_run_document` (it is whether `_suggest_missing_mappings` filled anything), and recomputing
   `unbalanced` per row per request would mean loading every payload to paint a list.
-  `unbalanced` is pure arithmetic on `details` — Σ`PayAmt` vs Σ(`CommisAmt`+`TaxAmt`+`Total`) —
+  `unbalanced` is pure arithmetic on `details`, Σ`PayAmt` vs Σ(`CommisAmt`+`TaxAmt`+`Total`),
   and needs no config either.
 - Amount is right-aligned and is **Σ`PayAmt` from `details`**, the gross, which is what lands on
   the credit side of the JV. Not derived from `rows`: those do not exist until the review screen
   builds them against the live config.
 
-**Reuse, not rebuild.** [`OrderHistory.tsx`](../../frontend/src/pages/OrderHistory.tsx) is the
-existing customer-facing list pattern — `AppHeader` + `useFitRows` + `<Pager>` + expandable
+**Reuse, not rebuild.** [`OrderHistory.tsx`](../../frontend/src/features/billing/pages/OrderHistory.tsx) is the
+existing customer-facing list pattern: `AppHeader` + `useFitRows` + `<Pager>` + expandable
 `<li>` rows. Follow it, including two lessons it paid for:
 
 - Page size measured off a **fixed-height sub-element** of the row (`useFitRows('.order-row-head', 4)`),
   not the row itself, because an expanded row is arbitrarily tall. Capped at the endpoint's limit.
+  **Superseded 2026-09-01:** `useFitRows` is deleted. Page size is the reader's choice
+  (`useRowsPerPage`, shared by every list), and measuring it must not come back (CLAUDE.md).
 - The skeleton is **the real boxes with their content hidden** (`visibility`), so it is exactly as
   tall as what replaces it. Guessed pixel heights are what made that page jolt on load
-  ([`OrderHistory.tsx:160-163`](../../frontend/src/pages/OrderHistory.tsx#L160)).
+  ([`OrderHistory.tsx`](../../frontend/src/features/billing/pages/OrderHistory.tsx)).
 
 `DataTable` is the wrong tool here: its columnar model fights a two-line row, and its
 measured-page-size high-water-mark machinery solves a problem this list does not have.
@@ -478,9 +479,9 @@ measured-page-size high-water-mark machinery solves a problem this list does not
 
 | Component | Reusable as a review section? |
 |---|---|
-| [`HeaderCard`](../../frontend/src/components/credit-card/HeaderCard.tsx#L32) | **Yes, unchanged.** Already takes `readOnly`. |
-| [`DetailTable`](../../frontend/src/components/credit-card/DetailTable.tsx#L19) | **Yes, unchanged.** Already takes `readOnly`. |
-| [`AccountingReview`](../../frontend/src/components/credit-card/AccountingReview.tsx#L30) | **One new prop.** It owns a `form-actions` footer with its own Back / Mapping / Submit buttons (`:300-330`), and the review page owns those. Add `embedded?: boolean` to suppress the footer; everything else — the missing-mapping alert, the imbalance block, the `MISSING` cells, the totals row — is exactly the review logic we want and must not be reimplemented. |
+| [`HeaderCard`](../../frontend/src/features/credit-card/components/HeaderCard.tsx) | **Yes, unchanged.** Already takes `readOnly`. |
+| [`DetailTable`](../../frontend/src/features/credit-card/components/DetailTable.tsx) | **Yes, unchanged.** Already takes `readOnly`. |
+| [`AccountingReview`](../../frontend/src/features/credit-card/components/AccountingReview.tsx) | **One new prop.** It owns a `form-actions` footer with its own Back / Mapping / Submit buttons (`:300-330`), and the review page owns those. Add `embedded?: boolean` to suppress the footer; everything else — the missing-mapping alert, the imbalance block, the `MISSING` cells, the totals row — is exactly the review logic we want and must not be reimplemented. |
 
 `AccountingReview` also already **blocks submit on an unbalanced JV** (`isImbalanced`, `:102`)
 and names the offending line numbers. That is the "amounts didn't reconcile" reason line,
@@ -513,11 +514,11 @@ collapsible sections that auto-expanded only when flagged. Two things were wrong
 practice, and both were only visible once it existed:
 
 - **Collapsing made the reviewer work for the answer.** Their question is "does this document
-  add up", which is answered by seeing all four parts at once — not by remembering which they
+  add up", which is answered by seeing all four parts at once, not by remembering which they
   have already expanded. The auto-expand heuristic was solving a problem (too much on screen)
   that a document with four short parts does not have.
-- **Leaving the queue to answer it lost the queue.** Approving is a rhythm — open, check,
-  post, next — and a full page navigation puts a list re-render between every beat.
+- **Leaving the queue to answer it lost the queue.** Approving is a rhythm of open, check,
+  post, next, and a full page navigation puts a list re-render between every beat.
 
 So: a modal over the queue, everything open, no disclosure controls at all.
 
@@ -555,19 +556,19 @@ Block-header state vocabulary, using the existing badge semantics:
 
 Only the unbalanced-JV case and a missing GL account on a posting row are `⛔`, because those
 are the two things `AccountingReview` already refuses to submit
-([`:320`](../../frontend/src/components/credit-card/AccountingReview.tsx#L320)). Everything else
+([`:320`](../../frontend/src/features/credit-card/components/AccountingReview.tsx)). Everything else
 is the reviewer's judgement, and the button stays live.
 
 **There is no document preview**, and there cannot be one: attachment bytes are never stored, by
 the rule this whole feature had to negotiate once already. Do not add a preview pane here
-expecting it to work — storing the PDF is a much bigger decision than storing its extracted
+expecting it to work. Storing the PDF is a much bigger decision than storing its extracted
 numbers.
 
 Escape and a backdrop click close it, except while a post is in flight: the modal is the only
 place the Carmen error is about to appear.
 
-Block bodies reuse the wizard's components — `DetailTable`, and `AccountingReview` with
-`embedded` — with one exception. **The document block is its own card** (`ReviewDocCard`),
+Block bodies reuse the wizard's `DetailTable` and `AccountingReview` with `embedded`, with one
+exception. **The document block is its own card** (`ReviewDocCard`),
 not `HeaderCard`:
 
 | | `HeaderCard` (wizard) | `ReviewDocCard` (review) |
@@ -579,7 +580,7 @@ not `HeaderCard`:
 | Chrome | boxed inputs throughout | flat until hover/focus, so the card reads as the document and becomes a form when someone goes to change it |
 
 `headerData` still carries all ten: `AccountingReview` reads it and approve posts it. They
-simply are not things to look at here. The wizard keeps `HeaderCard` unchanged — data entry
+simply are not things to look at here. The wizard keeps `HeaderCard` unchanged. Data entry
 and verification are different jobs, and one component doing both is how the review screen
 ended up looking like a form to fill in.
 
@@ -606,12 +607,12 @@ the automation page is the module's home now.
 ### Review — `#/CreditCardOCR/review?id=…`
 
 A route, not a modal. `DESIGN.md` reserves modals for destructive or irreversible actions, and
-this is neither until the Approve click — but the deciding reason is the bell: a notification
+this is neither until the Approve click. The deciding reason is the bell: a notification
 saying "3 documents need review" has to be able to open one, and `OrderHistory` already
 establishes the `?id=` deep-link convention
-([`:196-200`](../../frontend/src/pages/OrderHistory.tsx#L196)). Back returns to the queue.
+([`:196-200`](../../frontend/src/features/billing/pages/OrderHistory.tsx)). Back returns to the queue.
 
-**The 80% case — nothing flagged.** Everything collapsed, two clicks from posted. Each section
+**The 80% case, nothing flagged.** Everything collapsed, two clicks from posted. Each section
 header carries its own summary, so a collapsed section still answers "is this right?" without
 being opened.
 
@@ -674,10 +675,10 @@ Section-header state vocabulary, using the existing badge semantics:
 
 Only the unbalanced-JV case and a missing GL account on a posting row are `⛔`, because those
 are the two things `AccountingReview` already refuses to submit
-([`:320`](../../frontend/src/components/credit-card/AccountingReview.tsx#L320)). Everything else
+([`:320`](../../frontend/src/features/credit-card/components/AccountingReview.tsx)). Everything else
 is the reviewer's judgement, and the button stays live.
 
-`[preview]` toggles [`SplitLayout`](../../frontend/src/components/common/SplitLayout.tsx) — but
+`[preview]` toggles [`SplitLayout`](../../frontend/src/shared/components/common/SplitLayout.tsx), but
 **there is no file to show.** Attachment bytes are never stored, by the rule this whole feature
 had to negotiate once already. The toggle is therefore absent on a queued document and present
 only on a manual scan. Do not add a document-preview pane here expecting it to work; storing
@@ -686,7 +687,7 @@ the PDF is a much bigger decision than storing its extracted numbers.
 **Sections auto-expand only when they have a problem.** A document with nothing flagged opens
 fully collapsed and is two clicks from posted. This is the whole reason for one page instead of
 four wizard steps, and it is a deliberate departure from `DESIGN.md` §6's *"new screens must
-integrate with the wizard"* — that rule was written when every screen was a wizard step, and
+integrate with the wizard"*. That rule was written when every screen was a wizard step, and
 "current step is always visible" has no meaning for a document that is already extracted. Record
 it in [`06-decision-log.md`](06-decision-log.md).
 
@@ -715,7 +716,7 @@ record they intend to key by hand.
 
 ### i18n
 
-Customer-facing, so bilingual — `en` **and** `th` in `i18n/dict/` or `dict.test.ts` fails CI.
+Customer-facing, so bilingual: `en` **and** `th` in `i18n/dict/` or `dict.test.ts` fails CI.
 New namespace `review.*`. Reason-line phrases and reject reasons included.
 
 ---
@@ -728,7 +729,7 @@ New namespace `review.*`. Reason-line phrases and reject reasons included.
   a failed approve stays reviewable rather than queueing for a robot.
 - **No per-BU input-tax default.** The checkbox is per document; auto-post keeps today's
   behaviour. Add the column if a BU asks for it.
-- **No AP invoice.** Email ingest is credit-card only — `_run_document` hardcodes
+- **No AP invoice.** Email ingest is credit-card only. `_run_document` hardcodes
   `Module.CREDIT_CARD_OCR`.
 - **No email to the reviewer.** The bell is the channel. SMTP still has no code in this repo.
 
@@ -738,11 +739,11 @@ New namespace `review.*`. Reason-line phrases and reject reasons included.
 
 Backend:
 
-1. `pytest backend/tests -k email_ingest` — existing suite must stay green; the fork is behind
+1. `pytest backend/tests -k email_ingest`: the existing suite must stay green; the fork is behind
    `auto_post`, so every current test runs the auto-post path unchanged.
 2. New: park → approve → `posted` with a `jv_no` and `review_payload IS NULL`.
 3. New: park → reject → `rejected`, no refund (assert `credit_ledger` unchanged), payload cleared.
-4. New: two approves of one document — the second gets a 409, not a second JV.
+4. New: two approves of one document: the second gets a 409, not a second JV.
 5. New: 51 pending documents → `_process_message` returns `retry_later` and writes no ledger row.
 6. New: duplicate arriving while one is pending → `skipped/duplicate_document`, charged once.
 
@@ -750,9 +751,9 @@ End to end, against the dev mailbox:
 
 1. `auto_post = false`, forward a statement to `AIAGENT+<tag>@…`.
 2. `POST /api/v1/carmen/email-ingest/run` → summary reports `pending_review`.
-3. Open `#/CreditCardOCR` — row present, reason line correct, bell shows the count.
+3. Open `#/CreditCardOCR`: row present, reason line correct, bell shows the count.
 4. Change a GL account in review, approve, confirm the JV in Carmen carries the *changed* value.
-5. Flip `auto_post = true`, forward another — posts without stopping, exactly as today.
+5. Flip `auto_post = true`, forward another. It posts without stopping, exactly as today.
 
 6. **The regression check that matters most:** a BU with `enabled = false` opens
    `#/CreditCardOCR`, sees the not-set-up screen, clicks `+ Manual scan`, and completes a scan
@@ -762,7 +763,7 @@ Frontend: `npm run contrast` (new tokens, if any), `npm test`, the dark-mode pas
 automation states, and `/impeccable audit` on the two new pages before the PR.
 
 Per `CLAUDE.md`: `changelog/<today>.md` in the same commit, a `releaseNotes.ts` entry (this is
-user-visible), and a **MINOR** `VERSION` bump — a new user-visible capability.
+user-visible), and a **MINOR** `VERSION` bump, a new user-visible capability.
 
 ---
 
@@ -784,7 +785,7 @@ chips instead of tabs, and an explicit action button only where there is an acti
 | 19 | **Decision #2 stands; decision #18 falls.** The page lists email documents **and** manual scans. | A `Source` column that says "Email" on every row is not a column. #18's reasoning — "a manual scan is already in Carmen" — is true and is exactly what the row now says, in the Source and JV columns, instead of being a reason to hide it. |
 | 20 | **Manual rows are `submitted_at IS NOT NULL` only.** | A draft someone abandoned mid-wizard is not a notification. They were sitting right there. |
 | 21 | **`credit_cards.jv_no` is a new column** (`20260831000000`), stamped in `proxy_gljv` from Carmen's `InternalMessage`. | Without it a Manual row cannot link into Carmen the way an Email row does. Nullable, no backfill — scans posted before the migration render `—`, because we genuinely do not know. |
-| 22 | **`GET /api/v1/credit-card/activity` is its own router**, not another route on `email_review.py`. | That file's contract is email documents; a manual scan in it would make its own docstring a lie. Approve / reject / detail / status are unchanged and stay there. |
+| 22 | **`GET /api/v1/credit-card/activity` is its own router**, not another route on `routers/email_automation/review.py`. | That file's contract is email documents; a manual scan in it would make its own docstring a lie. Approve / reject / detail / status are unchanged and stay there. |
 | 23 | **`DataTable` is still the wrong tool** — the note in §6 survives the reshape. | Rows are one line now, so the columnar objection is gone, but its URL-state and measured-page high-water-mark machinery still solve problems this list does not have. A plain `<table>` plus the existing `<Pager>` is smaller. |
 | 24 | **The `Function` column from the mockup is not built.** | At Credit-Card-only scope it is 1:1 with `Source` on every row ("Email → Credit Card Commission Tax", "Manual → JV Creation"). Add it the day AP invoice or bank e-Tax joins the table. |
 | 25 | **The Actions cell is keyed on `reason_code`, not on `status`.** | Status looks like the natural key and is the wrong one. `status = "skipped" if charged is None else "failed"` is a *billing* split — did we charge a credit before this failed — and says nothing about whether a person can act. Keying on it renders **zero buttons on all 154 rows** of the live dev database, because every customer-clearable cause (`no_rule_match` ×46, `sender_not_allowed` ×8, `wrong_pdf_password` ×5, `ingest_paused` ×2) is filed `skipped`, under the chip #24 above calls "mostly noise". That is the 2026-08-28 `sender_not_allowed` incident in UI form: the fix was one field away and nothing pointed at it. |
@@ -799,7 +800,7 @@ document also has a `credit_cards` row**. The Manual half of the query is theref
 NOT EXISTS (SELECT 1 FROM email_documents ed WHERE ed.task_id = credit_cards.task_id)
 ```
 
-Drop that and one forwarded statement appears twice — once as Email, once as Manual — and
+Drop that and one forwarded statement appears twice, once as Email and once as Manual, and
 every count on the page is wrong. `test_credit_card_activity_api.py` asserts the predicate
 against the compiled SQL, because a mock DB cannot execute it.
 
@@ -819,8 +820,8 @@ design had wrong about what the review screen is for.
 before a document parks, and a document it cannot map became `failed` and never arrived. So
 every field is filled and every rule is live by the time a human sees it. Four equal blocks
 (Document / Lines / GL mapping / Input tax) read like four tasks; there is one task, and it
-is a comparison. The screen is now two panes — what the document says, and what will post —
-with the four reconciliation totals pinned above both.
+is a comparison. The screen is now two panes: what the document says, and what will post.
+The four reconciliation totals are pinned above both.
 
 **The block headers were chrome.** A ✓/⚠/⛔ summarising what is visible one line below makes
 the reader find the row themselves. A problem is now marked on the thing that has it.
@@ -906,7 +907,7 @@ Everything below follows from that sentence, and nothing on the page may contrad
 - **A second heading clause** (`· 8 posted today`, or a 30-day automated-vs-manual ratio).
   Rejected with the heading itself. The ratio is the number that actually measures decision
   #1's goal, and is worth revisiting the day a BU has the volume to make a percentage
-  honest — at three documents a month one manual scan moves it 33 points.
+  honest. At three documents a month, one manual scan moves it 33 points.
 - **Re-keying the chips on who-can-act** (`Needs review / Needs a fix / Posted / Nothing to
   do`). It is the split the reader's question really wants, and it costs a vocabulary the
   API does not speak. The dot carries it instead, as in #37.
@@ -943,7 +944,7 @@ introduced the worse half of it.
 
 Both are the same rule, and it is worth stating once: **a number on this page has to be able
 to go down.** It is what killed §6's `· 8 posted today` (#40) and it is what these two
-missed. `counts` is exempt only because it is not presented as progress — it sizes the list
+missed. `counts` is exempt only because it is not presented as progress. It sizes the list
 the reader is about to page through, which is why it survives in the `Pager` and not on the
 chip.
 
@@ -960,19 +961,19 @@ long somebody stays interested; what should end the dot is somebody *looking*.
 right until you check it:
 
 - **A per-browser mark in `localStorage`.** Killed by `clearAppStorage()`, which fires on
-  session *expiry* (`AuthContext.tsx:76`), not just logout — sessions die on a 30-minute
+  session *expiry* (`AuthContext.tsx:76`), not just logout. Sessions die on a 30-minute
   clock, so the mark would be wiped several times a day and the dot relit at every login,
   the exact failure it was built to fix. And a read receipt is the wrong model for a shared
   queue.
-- **A per-BU *timestamp* compared against `max(created_at)`** — what the note this replaces
+- **A per-BU *timestamp* compared against `max(created_at)`**, which is what the note this replaces
   actually prescribed. It is wrong: `created_at` is when the document **arrived**, not when
   it became anomalous. A document that parks on Monday, gets a mark set on Tuesday and is
   rejected on Wednesday still carries Monday, so the dot never comes back; the same holds
   for a JV that posts without its input-tax record days after arrival, which is the case
   #43 exists to surface. On those the timestamp is strictly worse than the placeholder. A
   count is evaluated at read time and has no such hole.
-- **A column on `email_ingest_settings`**, which already has the one row per BU. That row is
-  booby trapped: `tags_awaiting_confirmation` gates a **per-minute IMAP sweep** on its
+- **A column on `email_ingest_settings`**, which already has the one row per BU. That row has
+  two traps: `tags_awaiting_confirmation` gates a **per-minute IMAP sweep** on its
   `updated_at`, and `WriterMixin`'s `before_update` listener stamps `updated_by` on any ORM
   write. A filter-chip click would reopen a mailbox connection and rewrite who last changed
   the BU's email settings. A Core `UPDATE` dodges both and nothing enforces that it keeps
@@ -983,13 +984,13 @@ right until you check it:
 **The ceiling, stated.** A high-water count assumes anomaly counts only rise. They do today:
 every anomalous status is terminal, a stuck `received` row never resolves (single pass, no
 retry), and nothing purges `email_documents`. Add a retry sweep and a count can fall, which
-costs exactly one missed dot — the `ponytail:` comment at the write site names a per-chip
+costs exactly one missed dot. The `ponytail:` comment at the write site names a per-chip
 timestamp as the upgrade path, and the paragraph above says why it is not the starting
 point.
 
 **Not changed:** the three chips (#41), the opening chip following `auto_post` (#42), what
 counts as an anomaly (#43), and #45's rule that the only number on a chip is one that can go
-down — `attention` is not printed on the strip, only spoken beside the dot.
+down: `attention` is not printed on the strip, only spoken beside the dot.
 
 ---
 
@@ -1002,13 +1003,13 @@ pipeline's economics that everything else here follows from.
 
 The pipeline charges a credit the moment the vision call returns, and `_finish()` nulls
 `review_payload` on every terminal transition. So a document that was **read successfully**
-and then hit a *decision* gate — a foreign tax ID, a payment type nothing maps, a Carmen
-refusal — became a dead red row. The customer paid for an extraction they never got to use,
+and then hit a *decision* gate, such as a foreign tax ID, a payment type nothing maps, or a Carmen
+refusal, became a dead red row. The customer paid for an extraction they never got to use,
 and the only recovery was to re-scan the same file by hand and pay for it twice.
 
 The rule was already written down, in the refund boundary's own comment: those outcomes are
 *"decisions taken about a document we successfully read, not failures to read it."* §10 #30
-had already acted on it once, for `mapping_incomplete` alone — *"it was terminal because
+had already acted on it once, for `mapping_incomplete` alone: *"it was terminal because
 nothing could fix it in place; now something can."* This generalises that.
 
 **The criterion, and it decides everything below: did the vision call run, and do we still
@@ -1045,7 +1046,7 @@ have what it returned?**
 
 - **A retry sweep.** Unchanged from `01-requirements.md`'s non-goals, and this release is not
   a step toward one: nothing retries anything. What changed is that most of what was being
-  retried was never a failure — it was a question, and a person can now answer it.
+  retried was never a failure. It was a question, and a person can now answer it.
 - **Dismiss on a parked document.** #55. Reject is that verb.
 - **Per-cause dismissal** ("dismiss all 46 `no_rule_match`"). The migration clears the
   historical pile in one go and the ongoing rate is a few rows a day, so per-row is enough
@@ -1058,8 +1059,8 @@ have what it returned?**
 ### The ceiling, stated
 
 `_chip_expr()` is a `CASE` in a `WHERE` clause, which cannot use an index. Correct at this
-repo's volumes — the largest business table holds 342 rows
-([SQL_PERFORMANCE_AUDIT.md](../SQL_PERFORMANCE_AUDIT.md)) — and the `ponytail:` comment at
+repo's volumes, where the largest business table holds 342 rows
+([SQL_PERFORMANCE_AUDIT.md](../SQL_PERFORMANCE_AUDIT.md)), and the `ponytail:` comment at
 the definition names the upgrade path: expand it into three explicit clauses keyed off the
 same function, so there is still one place to read.
 
@@ -1071,7 +1072,7 @@ Read back against §13, the strip said two different things about what its words
 
 `Review` had just been re-keyed on **who can act** and was right. `Posted` and `Not posted`
 were still keyed on **what happened**, which sounds like the same axis and is not: `unposted`
-was the `else_` arm, so it collected everything that was neither posted nor owed — including
+was the `else_` arm, so it collected everything that was neither posted nor owed, including
 the 61 rows (of 154, on dev) the BU's own filename rules threw out before a credit was ever
 charged. A signature logo the system refused to read was being reported to the customer as a
 document that did not post.
@@ -1082,7 +1083,7 @@ chips that between them hold every row"* left nothing to escape from. True then.
 rows that answer *"did my statement even arrive?"* have no chip at all.
 
 **The criterion, and it is the same one §13 used, applied one level out: was this BU charged
-for reading it?** `Review` asks a different question — is there an action owed — and outranks
+for reading it?** `Review` asks a different question, is there an action owed, and outranks
 it, so a filename rule somebody can still widen stays in `Review` whether or not it cost
 anything.
 
@@ -1104,13 +1105,13 @@ anything.
 ### Considered and not done
 
 - **A chip for the never-charged pile** (`Ignored`, `Not a document`). It is a fifth status
-  word, which is the vocabulary §12 spent two rounds removing — and the reader asked for the
+  word, which is the vocabulary §12 spent two rounds removing, and the reader asked for the
   log, not for another bucket to learn. `All` holds it at no cost in strip width.
 - **`?filter=uncharged`.** The bucket is a `counts` key, not a view. Add it the day somebody
   wants to page through only the noise, which nobody has.
 - **Joining `ocr_tasks.charged_docs` to get the charge per row.** The `ponytail:` comment at
-  the CASE names it. `status = 'skipped'` gets exactly one row wrong — a crash *inside* the
-  refund boundary gives the credit back and still finishes `failed` — and that row is an
+  the CASE names it. `status = 'skipped'` gets exactly one row wrong: a crash *inside* the
+  refund boundary gives the credit back and still finishes `failed`, and that row is an
   infra failure worth a reader's eye wherever it lands.
 - **Re-keying the pill words to match.** The Status column still prints the ledger's own
   vocabulary (`Skipped`, `Failed`, `Unfinished`), which is what the Message column then
@@ -1120,7 +1121,7 @@ anything.
 
 The review modal, approve, reject, the anti-join, the backlog cap, the refund rule, the
 notification, `FIXABLE_REASONS`, `MANUAL_FILTERS`, the fall-through (`today` → `review` →
-`success`, #62 — `all` is deliberately not in it), the green tick's rule (#63 — restated per
+`success`, #62, `all` is deliberately not in it), the green tick's rule (#63, restated per
 chip by #68 below), and every decision #1–#63 except where the table above supersedes them.
 
 `counts["all"]` does not change value. What changed is which chip a never-charged row is
@@ -1131,7 +1132,7 @@ findable under.
 Adding a fifth chip meant looking at what each one says when it holds nothing, and the
 answer was that they all said the same thing. `clearFilter = review || success || today`
 sent three chips to one `AllClear` card, so an empty **Posted** read *"All clear · Statements
-forwarded to aragent+1ad4e0b6@… appear here"* — which is not what an empty Posted means, and
+forwarded to aragent+1ad4e0b6@… appear here"*. That is not what an empty Posted means, and it
 prints a 40-character identifier mid-sentence to say it. The other two chips fell to a bare
 grey `<p>`, so the page had two unrelated empty states as well as one wrong sentence.
 
@@ -1157,8 +1158,8 @@ ignored.
 ### The defect
 
 `_review_flags()` runs on every document. With review on it paints the row's Message column
-and a reviewer acts on it. With review off it was written to `review_payload` — a column
-`_finish()` immediately nulls, because the document posted — and nobody ever read it.
+and a reviewer acts on it. With review off it was written to `review_payload`, a column
+`_finish()` immediately nulls because the document posted, and nobody ever read it.
 
 So a statement whose lines did not reconcile, whose GL rule the AI had invented thirty
 seconds earlier, or whose fee VAT was assumed at 7% because the footer could not be read,
@@ -1166,7 +1167,7 @@ reached the customer's ledger with exactly the same silence as a clean one. The 
 It had the sentence written down. It filed it and posted anyway.
 
 That is the 2026-08-18 note (*"warnings ถูกเมินตอน auto-post"*), parked at the time. #22
-closed one half of that gap — a charged reading is kept for a human instead of being thrown
+closed one half of that gap: a charged reading is kept for a human instead of being thrown
 away. This closes the other: a charged reading is *questioned* before it posts.
 
 **The criterion:** did the pipeline have anything to say about this document? An empty
@@ -1191,13 +1192,13 @@ post**.
 ### What a BU will notice
 
 Documents in the queue that used to post silently. That is the feature, and it is the one
-support conversation this creates — *"it used to post everything"*. The honest answer is on
+support conversation this creates: *"it used to post everything"*. The honest answer is on
 the switch itself, which now names what still stops rather than promising that nothing does.
 
 The volume is bounded by how often a reading is imperfect, not by document count: on the
 banks measured, all seven `warnings` sites in `credit_card/postprocess.py` are exception paths
 (assumed VAT rate, reconciliation drift, negative amounts, no fee lines found), and
-`mapping_guessed` fires once per *new payment type* — the guess is saved, so the second
+`mapping_guessed` fires once per *new payment type*. The guess is saved, so the second
 document carrying it is clean and posts.
 
 ### Considered and not done
@@ -1216,7 +1217,7 @@ document carrying it is clean and posts.
 ---
 
 **Considered and not done.** §6's `[ Recently posted ▾ ]` panel (`:365`) is still unbuilt and
-still deferred — §12 left it for *"the day a supervisor asks for recency rather than a
+still deferred. §12 left it for *"the day a supervisor asks for recency rather than a
 total"*, and #70's link answers the same dead end for the price of one button. §6's
 `Nothing waiting · 8 posted today` header line stays deleted (#40: a lifetime total only
 goes up). And `features/admin/components/ui/EmptyState.tsx` was not adopted: it is admin-only, its
@@ -1231,13 +1232,13 @@ Two changes to the queue table, both subtractions.
 
 ### The gross leaves the Document cell
 
-§9's Document cell carried four values on two lines: bank, document number, filename, and —
-on pending rows only — the gross appended after a `·`. #33's *"Considered and not done"*
+§9's Document cell carried four values on two lines: bank, document number, filename, and,
+on pending rows only, the gross appended after a `·`. #33's *"Considered and not done"*
 already declined an Amount **column** on the grounds that *"the reader confirmed they open
 the document rather than scan for it"*; keeping the figure as a suffix on the filename kept
 the cost of the column (a fourth value competing in the cell that was already truncating)
 without the benefit it was rejected for lacking. It is in the dialog, in the JV's own total
-row, beside the legs it is made of — which is where a number anybody decides on belongs.
+row, beside the legs it is made of, which is where a number anybody decides on belongs.
 
 ### `Details`, and the ✕ goes with it
 
@@ -1270,8 +1271,8 @@ dialog behind it, where each can carry a full label and the dismiss can say what
 | 80 | **`CustomModal`'s focus trap now reads the DOM, not three refs.** | It cycled `[cancel, input, confirm]`, so anything a caller passed in `children` was unreachable by keyboard — Tab from cancel jumped to confirm and Shift+Tab wrapped to it. This dialog is the second caller to hit it; the bell's `Open JV` link was the first, and is fixed by the same change. `tabIndex >= 0` keeps the password-reveal button (`tabIndex -1`) out. |
 | 81 | **Off the Review chip the Actions cell is empty.** No dialog, and no repair link either — `RowAction` returns null unless `onDismiss` was passed, which happens on the work chip alone. | The repair belongs to the chip where the row is *work*. `_wants_a_human()` keeps every undismissed fixable row under `review`, so the copy of one appearing under `Today` or `All` was the same row offering the same button a second time — and under `unposted` / `uncharged` a fixable reason means **dismissed** (#67), where a repair button argues with the person who just put the row away. The 2026-08-28 lesson is untouched: the cause is still pointed at, by the chip that carries the amber dot. |
 
-`.rq-c-act` drops 10.5rem → 8.5rem. It now holds one word plus at most a glyph — `Review`,
-`Details`, or `Open JV` with its arrow — where before it had to fit the longest repair label
+`.rq-c-act` drops from 10.5rem to 8.5rem. It now holds one word plus at most a glyph: `Review`,
+`Details`, or `Open JV` with its arrow. Before, it had to fit the longest repair label
 (`Fix mapping`) *and* the ✕ beside it.
 
 ### Considered and not done
@@ -1287,7 +1288,7 @@ dialog behind it, where each can carry a full label and the dismiss can say what
 ## §17 — An AI-suggested rule is the BU's rule once a person approves it (2026-09-04, later)
 
 Reported as a copy problem: *"message ที่ว่า GL mapping missing ไม่ควรมีอยู่ แต่ควรจะขึ้นว่า AI
-suggest mapping"* — with the model behind it spelled out, and correct: a document whose
+suggest mapping"*. The report named the model behind it, and was correct: a document whose
 mapping is missing goes through the suggester **before** it reaches the queue, so what the
 reviewer should be shown is a proposal flagged per row, and that should happen **once per
 payment type**, not once per document.
@@ -1297,19 +1298,19 @@ The design was already that. Four things stopped it being true.
 ### The wording
 
 `review.reasonGuessed` was *"GL mapping guessed"* in EN while TH had said `AI เดาผังบัญชีให้`
-since it shipped — the two locales disagreeing about whether the row held a machine's
+since it shipped. The two locales disagreed about whether the row held a machine's
 proposal or a missing value. Now `AI suggested mapping` / `AI แนะนำผังบัญชี`.
 `reasonMissingMapping` drops the "GL": the fields are named after the colon and the noun was
 carrying nothing.
 
 `mapping_missing` stays. It is the fallback for a payment type the suggester genuinely could
-not map, and a document holding one cannot post — removing it moves the refusal to Carmen,
+not map, and a document holding one cannot post. Removing it moves the refusal to Carmen,
 where it arrives as a blank account instead of a sentence.
 
 ### The row that said "mapping missing" and meant "your credential is dead"
 
 Decision-log #26. `_suggest_missing_mappings` caught every `CarmenAPIError`, so an expired
-posting token — the one that reads the GL master — produced an empty suggestion rather than
+posting token, the one that reads the GL master, produced an empty suggestion rather than
 an error. 401/403 now re-raises into the handler that already knows what to do with it.
 
 This is the finding recorded on 2026-09-04 as *"a dead posting credential is invisible in the
@@ -1320,7 +1321,7 @@ queue"*, and it is the one that made the complaint reproducible: carmencloud's q
 
 Decision-log #25, and the substantive change. `fill_missing_mappings` ran inside
 `_run_document`, so the second document carrying that payment type found the rule already
-saved, carried no flag, and — with `auto_post` on — posted unattended. The flag was riding on
+saved, carried no flag, and, with `auto_post` on, posted unattended. The flag was riding on
 the *document*, and documents are the thing that differ.
 
 Ingest now keeps the pairs on the ledger row and the review screen's existing
@@ -1331,48 +1332,48 @@ payment type" literally true rather than a description of the common case.
 
 ### The badge the AI's own fill was turning off
 
-`guessed = !changed && guessedKeys.includes(row.key)` where `changed = row.key in overrides`
-— but `JvEditor`'s background `suggestPaymentTypes` fill goes through `onOverride` exactly
+`guessed = !changed && guessedKeys.includes(row.key)` where `changed = row.key in overrides`.
+But `JvEditor`'s background `suggestPaymentTypes` fill goes through `onOverride` exactly
 like a keystroke. So an AI fill rendered as the reviewer's own edit, Undo button and all, and
 the ✨ badge worked only for the ingest-time list and only until anything touched the row.
 
 `guessedKeys` is now live state on `ReviewDocument` (`aiKeys`): seeded from `doc.guessed`,
 added to when `onOverride` fires with `byUser` false, removed when a person types over the
 pick. `JvEditor` reads it directly and derives `changed` as the complement, so the two claims
-a row can make — *"check this, a machine chose it"* and *"you changed this, here is the way
-back"* — are one decision rather than two that can both be wrong.
+a row can make, *"check this, a machine chose it"* and *"you changed this, here is the way
+back"*, are one decision rather than two that can both be wrong.
 
 ### A key that could never match twice
 
 Not part of the report, found underneath it. GHL's line description comes back as three lines
-run together with the invoice's own date inside — and that string is the mapping **key**
+run together with the invoice's own date inside, and that string is the mapping **key**
 (`canonical_payment_type`) *and* the JV line's description (`build_jv_rows`). So every
 monthly invoice was a brand-new payment type: suggested again, parked again, saved again as a
 rule good for one document, with the date and "Gross Amount" going into the customer's books.
 
 `_clean_transaction_labels` takes the first non-empty line and cuts date tokens. It lives in
-`finalize_extraction`, **after** the normalizers (they match on the raw label —
+`finalize_extraction`, **after** the normalizers (they match on the raw label:
 `_is_summary_row` reads "TOTAL") and before anything treats the string as a key. Both entry
 paths run through there, so the wizard and the pipeline cannot disagree about what the key
 is, and neither `credit_card/jv.py` nor its `ccJv.ts` twin had to move.
 
 Digits otherwise survive, for the reason `_fold` already leaves them alone: this BU has both
 `04-4100-03 SiamPay` and `04-4100-04 SiamPay`, one character apart and different accounts.
-A label that cleans away to nothing keeps what it had — a blank key is worse than a noisy one.
+A label that cleans away to nothing keeps what it had. A blank key is worse than a noisy one.
 
 ### Considered and not done
 
 - **A `source` / `confirmed_at` column on `bu_accounting_mapping_entries`**, letting ingest
   keep saving while `_review_flags` flagged until a human confirmed. It buys one thing the
-  chosen fix does not — no repeat suggestion call for documents arriving before the reviewer
-  — at the price of a migration, a third state on a table with two writers, and junk keys
+  chosen fix does not: no repeat suggestion call for documents arriving before the reviewer.
+  The price is a migration, a third state on a table with two writers, and junk keys
   still landing in the customer's config. The suggestion is a cheap text-model call.
 - **`mappings` on `ApproveIn` + `fill_missing_mappings` after `post_gljv`.** Better on
   ordering: a rule confirmed by a JV that actually went through, rather than by a click that
   Carmen might still refuse. Rejected because it is a *second writer* of the same table on
   the same click, and the two would drift on the additive-vs-overwrite split that already
-  separates `fill_missing_mappings` from `patch_config`. If the ordering ever bites — a
-  reviewer approves, Carmen refuses for a closed period, and the rule is saved anyway — this
+  separates `fill_missing_mappings` from `patch_config`. If the ordering ever bites (a
+  reviewer approves, Carmen refuses for a closed period, and the rule is saved anyway), this
   is the fix, and it is small.
 - **Cleaning the junk keys already in `bu_accounting_mapping_entries`.** Nothing new lands
   there now. Removing what is there is a SQL errand against live customer config, not a code
@@ -1406,11 +1407,11 @@ is two piles and every one of those decisions moved it whole.
 
 Every previous round sorted on **who can act** (§13) or **who paid** (§14). Neither
 separates those two rows, so whichever chip the causes landed on, they landed *as documents*
-— eleven lines of the same sentence, in a table whose unit is the document. On the dev BU
+That is eleven lines of the same sentence, in a table whose unit is the document. On the dev BU
 that is 46 `no_rule_match` rows on the chip named for the nine statements waiting behind
 them.
 
-**The unit is the axis** — but the fix turned out to be subtraction, not a new row shape.
+**The unit is the axis.** The fix turned out to be subtraction, not a new row shape.
 Take the noise out (below) and what is left of the causes is a handful of rows, which the
 table already knows how to draw. So they stay one row per attachment, under `Not posted`,
 looking exactly like the same row looks under `All`. See #85 for the two folded shapes that
@@ -1419,13 +1420,13 @@ were built and removed on the way to that.
 ### The noise, which is a third thing
 
 `no_rule_match` and `unreadable_document` fire per *attachment* on mail that was
-legitimately this BU's — the signature logo, the summary PDF inside every bank zip. **97 of
+legitimately this BU's: the signature logo, the summary PDF inside every bank zip. **97 of
 one dev BU's 140 rows.** They grow with successful traffic rather than with anything wrong,
 which is why `NOTIFIABLE_SKIPS` has always refused to ring for them: *"a bell that cries
 every morning is a bell nobody reads on the morning it matters."* The queue said the
 opposite until now. It says the same thing as the bell.
 
-They are not hidden — `today` and `all` list them in place, which is what #58 kept `today`
+They are not hidden. `today` and `all` list them in place, which is what #58 kept `today`
 unfiltered for and what #65 brought `all` back for. That is load-bearing, not a courtesy: a
 BU whose filename pattern is too narrow finds its dropped statements there, which is the
 failure `no_rule_match` was introduced to make visible.
@@ -1444,7 +1445,7 @@ failure `no_rule_match` was introduced to make visible.
 
 ### What a BU will notice
 
-The Review chip's number falls — on the dev BU, 15 → 9 — and what is left is documents.
+The Review chip's number falls, on the dev BU from 15 to 9, and what is left is documents.
 `Not posted` goes from 10 to 26: the ten rejections it already held plus the sixteen
 attachments a person can clear from settings, each carrying `Open settings`. The 97 signature
 logos and unreadable files are gone from both chips, and still in `All`.
@@ -1454,7 +1455,7 @@ logos and unreadable files are gone from both chips, and still in `All`.
 - **A chip for the clearable refusals.** §14 rejected a chip for the never-charged pile as a
   fifth status word, and that still holds: they are on a chip the reader already visits,
   answering the question that chip already asks.
-- **Folding the clearable refusals into one row per cause.** #85 — built twice, removed
+- **Folding the clearable refusals into one row per cause.** #85 was built twice and removed
   twice. Worth keeping the measurement it produced: `array_agg` had to carry the same
   `dismissed_at IS NULL` filter `n` does, or a put-away cause hands back names for
   attachments it no longer counts (three names beside an `n` of 1, on the dev DB), and the
@@ -1502,8 +1503,8 @@ the `review.rc*` dictionary, `error_message` written by `email_automation/{inges
 ### Considered and not done
 
 - **Merging `review.rc*` into `notif.reason.*`.** The bell has room for the fix instruction
-  and a queue cell does not, so two lengths is correct. What was wrong was the vocabulary —
-  `carmen_rejected` read *declined* in one and *refused* in the other — and that is fixed
+  and a queue cell does not, so two lengths is correct. What was wrong was the vocabulary:
+  `carmen_rejected` read *declined* in one and *refused* in the other. That is fixed
   without merging. The two blocks now carry a comment naming each other.
 - **Rewriting the column into full sentences.** It is the narrowest thing on the table
   fighting Document for width; sentences would ellipsize and push the answer into a tooltip,
@@ -1520,7 +1521,7 @@ the `review.rc*` dictionary, `error_message` written by `email_automation/{inges
 
 Two things §19 read past, both reported off the screen rather than found in the code. §19 was
 a pass over the *words* in the Detail column; this is a pass over the two non-verbal things
-the column says — its colour, and whether it says anything at all.
+the column says: its colour, and whether it says anything at all.
 
 ### The defects
 
@@ -1541,8 +1542,8 @@ rather than a `~and_(...)` at each call site: `NOT (status = 'skipped' AND reaso
 'no_rule_match')` is NULL for a `skipped` row carrying no reason code, so the obvious spelling
 would have silently deleted the one row §18 went out of its way to keep visible (`_chip_expr`'s
 `else_`, and the `NULL IN (...)` note beside it). `IS DISTINCT FROM` answers TRUE there. The
-`status` arm is kept although `no_rule_match` is only ever raised before `consume_document()`
-— charged-means-reviewable (#22) says a charged row is owed to the reader whatever else is
+`status` arm is kept although `no_rule_match` is only ever raised before `consume_document()`,
+because charged-means-reviewable (#22) says a charged row is owed to the reader whatever else is
 true of it.
 
 ### Considered and not done
@@ -1552,7 +1553,7 @@ true of it.
   could not open is a statement we failed to read, and they are entitled to find it. That is
   the line between quiet and gone, and it is why `NOISE` survives as a bucket of one code
   rather than being folded into `HIDDEN_REASON`.
-- **A safety net for a too-narrow pattern** — a count on the settings screen beside
+- **A safety net for a too-narrow pattern**, such as a count on the settings screen beside
   **Filename patterns**, or a footnote under `All`. Both are a second surface for a number
   that is already on `#/admin/email`, and both re-introduce, in smaller type, the thing #97
   removed. Revisit if a BU actually loses statements this way; the rows are all still there
@@ -1569,9 +1570,9 @@ true of it.
 > merges on omit. #100's "second client" and #101's links to Carmen's screen do not.
 > `#/CreditCardOCR/email-settings` is the switch's only screen, and every fix button opens it in this tab.
 
-`auto_post` had two writers. The queue's own gear (`QueueSettings.tsx`, `.rq-settings`,
-`PUT /api/v1/email/settings/auto-post`) wrote only the switch, carefully. The Settings API
-Carmen calls wrote it as part of a **full replace** that defaults the field to `False` — so
+`auto_post` had two writers. The queue's own gear (`.rq-settings` and
+`PUT /api/v1/email/settings/auto-post`, both since deleted) wrote only the switch, carefully. The Settings API
+Carmen calls wrote it as part of a **full replace** that defaults the field to `False`, so
 anyone saving settings without knowing about the field turned review back on.
 
 That is not hypothetical. Our own `#/CreditCardOCR/email-settings` page is exactly such a caller:
@@ -1590,14 +1591,14 @@ approving every document, with nothing on any screen saying so.
 
 ### What a BU will notice
 
-Nothing, unless they were using the gear — the queue's action bar loses it and keeps
+Nothing, unless they were using the gear. The queue's action bar loses it and keeps
 Refresh and Upload documents. Until Carmen's own switch ships, a BU already on auto-post
 stays on it (that is #99 working), and it can still be flipped from `#/CreditCardOCR/email-settings`
 (#100) or by an operator: the same `PUT /settings` accepts `Bearer <admin jwt>`.
 
 The one thing they *will* notice is #101: every settings button on the queue now opens
 Carmen's settings screen in a new tab instead of our own page. Same words on the button, a
-different door — and the queue stays open behind it.
+different door, and the queue stays open behind it.
 
 `GET /email/status` still reports `auto_post`, and the page still fetches it. It is read-only
 now, and it is what a support conversation reads.
@@ -1615,14 +1616,14 @@ now, and it is what a support conversation reads.
 
 ## §22 — The bell is kept current, not appended to (2026-09-23)
 
-§52 batched the bell to one row per BU per poll. It stayed one row per *poll* — a BU that
+§52 batched the bell to one row per BU per poll. It stayed one row per *poll*: a BU that
 did not open the app for three polls in a row got three `document_pending_review` rows and
 a separate `document_blocked` row riding beside each one, which is what "too many
-notifications" actually meant: not that any single row was wrong, but that nothing ever
+notifications" actually meant. No single row was wrong; nothing ever
 stopped adding rows for a queue the customer had not looked at yet.
 
-A grilling session with the user (2026-09-23) settled the bell's role first — an **action
-inbox**, not an activity feed — and every decision below follows from that: an outcome the
+A grilling session with the user (2026-09-23) settled the bell's role first: an **action
+inbox**, not an activity feed. Every decision below follows from that. An outcome the
 queue already shows on its own (posted, a per-document detail) does not need a bell row
 that says the same thing again, and a row that is still true does not need a second copy.
 
@@ -1644,7 +1645,7 @@ rows (`document_pending_review` + `document_blocked`) now touches at most one, a
 password used to be one row per file; it is one row with a count now, and clicking it opens
 the `Not posted` chip instead of one dialog per file. A stranger's mail to the BU's `+tag`
 address no longer rings the bell at all (it is still on `#/admin/email` if anyone goes
-looking). `document_posted` is unchanged — still one receipt per document.
+looking). `document_posted` is unchanged, still one receipt per document.
 
 ### Considered and not done
 
@@ -1654,11 +1655,11 @@ looking). `document_posted` is unchanged — still one receipt per document.
 - **A unique partial index on `(tenant_id, type, key) WHERE read_at IS NULL`, upserted in
   one statement.** Would remove the SELECT-then-mutate round trip, at the cost of a
   migration and a constraint every future notification type has to satisfy. Revisit if the
-  bell ever needs to survive concurrent writers racing the same row — today's writers
+  bell ever needs to survive concurrent writers racing the same row. Today's writers
   (`_notify_pending` inside `_poll_lock`, `_finish` per document) don't.
 - **Recomputing the blocked/failed count from the ledger instead of incrementing it.** Would
   match `document_pending_review`'s "always the live truth" rule, but `wrong_pdf_password`/
-  `unsupported_attachment`/`unreadable_document` rows are terminal — a live COUNT(*) would
+  `unsupported_attachment`/`unreadable_document` rows are terminal, so a live COUNT(*) would
   read the BU's entire history, not "how many since you last looked". The two call sites
   want different arithmetic, which is why `build_payload` takes the previous payload instead
   of `notify_collapsed` deciding for them.

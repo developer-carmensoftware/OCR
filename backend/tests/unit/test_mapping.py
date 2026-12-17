@@ -19,9 +19,6 @@ AUTH_HEADERS = {"Authorization": "Bearer dummy"}
 BASE_URL = "/api/v1/credit-card/mapping"
 
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-
 def _jv(desc: str, dept: str, acc: str) -> dict:
     """One JV detail line as returned by Carmen /spGetListJvBySource."""
     return {"JvdDesc": desc, "DeptCode": dept, "AccCode": acc}
@@ -35,9 +32,7 @@ def _patch_jv_rows(rows: list[dict]):
     return patch.object(svc, "get_jv_by_source", new_callable=AsyncMock, return_value=rows)
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# 1. mapping_history_service — derives confirmed mappings from Carmen JVs
-# ═══════════════════════════════════════════════════════════════════════════════
+# 1. mapping_history — derives confirmed mappings from Carmen JVs
 
 
 class TestGetConfirmedMappings:
@@ -115,9 +110,7 @@ class TestGetConfirmedMappings:
         assert result["VSA-INT-P"] == {"dept": "GEN", "acc": "1021004", "confirmed_count": 1}
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
 # 2. BYPASS_THRESHOLD constant
-# ═══════════════════════════════════════════════════════════════════════════════
 
 
 def test_bypass_threshold_is_3():
@@ -126,9 +119,7 @@ def test_bypass_threshold_is_3():
     assert BYPASS_THRESHOLD == 3
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
 # 3. POST /suggest — bypass / hint / merge logic
-# ═══════════════════════════════════════════════════════════════════════════════
 
 _ACCOUNTS = [{"code": "5100-00", "name": "Commission", "type": "income"}]
 _DEPARTMENTS = [{"code": "GEN", "name": "General"}]
@@ -143,7 +134,7 @@ class TestSuggestEndpoint:
             "departments": _DEPARTMENTS,
         }
 
-    # ── Full bypass (all fields confirmed >= 3) ────────────────────────────────
+    # Full bypass (all fields confirmed >= 3)
 
     def test_all_bypass_skips_llm(self):
         history_data = {
@@ -171,8 +162,6 @@ class TestSuggestEndpoint:
         assert body["source"] == "history"
         assert body["suggestions"]["Credit card commission"]["acc"] == "5100-00"
         mock_llm.assert_not_called()
-
-    # ── Partial bypass + LLM for remaining ────────────────────────────────────
 
     def test_partial_bypass_calls_llm_for_remaining(self):
         history_data = {
@@ -212,8 +201,6 @@ class TestSuggestEndpoint:
         body = resp.json()
         assert body["suggestions"]["Credit card commission"]["acc"] == "5100-00"
 
-    # ── Bypass wins over AI on conflict ───────────────────────────────────────
-
     def test_bypass_wins_over_ai_on_same_field(self):
         history_data = {
             "Credit card commission": {"dept": "GEN", "acc": "BYPASS-ACC", "confirmed_count": 5},
@@ -248,8 +235,6 @@ class TestSuggestEndpoint:
         body = resp.json()
         assert body["suggestions"]["Credit card commission"]["acc"] == "BYPASS-ACC"
 
-    # ── No history → pure AI ──────────────────────────────────────────────────
-
     def test_no_history_falls_through_to_llm(self):
         ai_return = MagicMock()
         ai_return.output = {
@@ -280,8 +265,6 @@ class TestSuggestEndpoint:
 
         assert resp.status_code == 200
         mock_llm.assert_called_once()
-
-    # ── hint_text is built from low-count entries ──────────────────────────────
 
     def test_hint_text_passed_for_low_count_history(self):
         """confirmed_count < BYPASS_THRESHOLD → should appear as hint_text, not bypass."""
@@ -316,9 +299,7 @@ class TestSuggestEndpoint:
         assert "1510-01" in captured_hint.get("hint", "")
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
 # 4. POST /suggest-payment-types — same bypass / hint / merge logic
-# ═══════════════════════════════════════════════════════════════════════════════
 
 
 class TestSuggestPaymentTypesEndpoint:
@@ -418,9 +399,7 @@ class TestSuggestPaymentTypesEndpoint:
         mock_llm.assert_called_once()
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
 # 5. Prompt builders — hint_text injection
-# ═══════════════════════════════════════════════════════════════════════════════
 
 
 class TestPromptBuilders:

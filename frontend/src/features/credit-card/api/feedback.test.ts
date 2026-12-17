@@ -16,7 +16,7 @@ beforeEach(() => {
 
 describe('logCorrections', () => {
   // Both are header fields the wizard lets a reviewer edit. Sent as their PascalCase keys,
-  // the server's FieldName enum 422'd the whole batch — every correction beside them too.
+  // the server's FieldName enum would 422 the whole batch, every correction beside them too.
   it('sends Branch No and Bank Company Name under their server names', async () => {
     await logCorrections('DOC-1', 'KTC', [
       { fieldName: 'BranchNo', originalValue: '', correctedValue: '00002' },

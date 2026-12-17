@@ -3,13 +3,13 @@
 > **Status: Part A (§1–§2) is settled, built and live-tested. Part B (§3, webhooks) is
 > still a proposal and nothing in it has been built.**
 > Everything in Part A will not change without notice here. §5 is the short list of what we
-> still need from Carmen — none of it blocks the settings API, which works today.
+> still need from Carmen. None of it blocks the settings API, which works today.
 >
-> **2026-08-10 — one breaking change to Part A, and this is the notice.** Requests name the
+> **2026-08-10: one breaking change to Part A, and this is the notice.** Requests name the
 > BU with `uri` (the full origin you already send to `/auth/exchange`) instead of `host`.
 > Nothing else moved; see §1.
 >
-> **2026-10-01 — PROPOSED, awaiting the Carmen team's agreement: the settings screen moves
+> **2026-10-01: PROPOSED, awaiting the Carmen team's agreement: the settings screen moves
 > into the OCR app.** Carmen stops building a settings form. Its menu instead mints a fresh
 > posting credential on every open and passes it in the SSO link it already uses for the
 > queue, pointed at our `#/CreditCardOCR/email-settings` (§2.8). Carmen still decides **who** may open that screen, by
@@ -23,10 +23,10 @@
 > menu ships, a BU reaches the page through a fix button or a link from support.
 >
 > Companion documents: [email-automation/](email-automation/README.md) (our own engineering
-> docs — architecture, data model, operations, decision log), [Security_Trust_Overview.md](Security_Trust_Overview.md).
+> docs: architecture, data model, operations, decision log), [Security_Trust_Overview.md](Security_Trust_Overview.md).
 > The v1 pilot design (own admin UI, `email_flow_*` tables) is superseded and lives only on
 > the unmerged `feat/email-flow` branch. Its *approval step*, however, came back on
-> 2026-08-28 in a different form — see §0.2 below and
+> 2026-08-28 in a different form. See §0.2 below and
 > `email-automation/06-decision-log.md §18`.
 
 ---
@@ -55,8 +55,8 @@ The three things that make this different from the pilot:
 1. **Approval is a per-BU switch, not a fixed step.** A BU starts with review on: the
    document is read, mapped and queued in the OCR app, and posts only when someone
    approves it. They turn review off (`auto_post`) once the queue has earned it, and from
-   then on a document we read with **nothing to flag** posts automatically — one we read
-   with a warning, a guessed GL mapping, amounts that do not reconcile or no document
+   then on a document we read with **nothing to flag** posts automatically. A document we
+   read with a warning, a guessed GL mapping, amounts that do not reconcile or no document
    number still waits for a person, under either setting. See §0.2.
 2. **Settings live in the OCR app, opened from Carmen** *(proposed 2026-10-01; until then:
    "Settings live in Carmen")*. The customer reaches the settings from Carmen's menu, which
@@ -68,9 +68,9 @@ The three things that make this different from the pilot:
 
 ### 0.2 Where the human sits (2026-08-28, narrowed 2026-09-04)
 
-Between "we read it" and "it posts". Always, when `auto_post` is off — which is the default,
+Between "we read it" and "it posts". Always, when `auto_post` is off, which is the default
 and how every BU starts. With it on, for any document the reading had something to say
-about: `auto_post` skips the approval of an **ordinary** document, never of a doubtful one.
+about. `auto_post` skips the approval of an **ordinary** document, never of a doubtful one.
 The test is the queue's own reason column being empty, which it prints as *Ready to post*.
 
 ```text
@@ -84,7 +84,7 @@ forwarded mail → we read it → GL mapping → [ queued for approval ] → pos
   `#/CreditCardOCR/manual`; nothing about that wizard changed.
 - The reviewer can correct the header, the line items, the GL mapping and whether the
   input-tax record is written, then posts with one click. What they see is what posts.
-- Rejecting is terminal and does **not** refund the document — the extraction ran, which
+- Rejecting is terminal and does **not** refund the document. The extraction ran, which
   is what was charged for.
 - Nothing about the JV payload, the endpoints Carmen calls, or the settings contract
   changes. This is a pause in our pipeline, not a change to yours.
@@ -99,14 +99,14 @@ forwarded mail → we read it → GL mapping → [ queued for approval ] → pos
    their mailbox, or simply forward the bank's mail to that address by hand whenever they
    receive one. Both work, and they can mix the two.
 
-That is the entire customer-facing setup. Everything else — tax ID, GL mapping,
-bank rules — comes from data Carmen already holds or the customer has already
+That is the entire customer-facing setup. Everything else (tax ID, GL mapping,
+bank rules) comes from data Carmen already holds or the customer has already
 configured in the OCR app.
 
 ### 0.1 The two arrival modes
 
 Both are supported, but they carry different amounts of information and the system
-compensates differently. Carmen does not need to configure anything per mode — this
+compensates differently. Carmen does not need to configure anything per mode. This
 section exists so the behaviour is not surprising.
 
 | | Auto-forward | Manual forward |
@@ -122,19 +122,19 @@ Four consequences worth stating plainly:
 - **The address is what identifies the BU, and it works for both modes.** On an
   auto-forward the tag survives in the delivery headers; on a manual forward the employee
   *types* the destination, so it is whatever the settings screen told them to send to. Each BU
-  gets its own address — see §2.5.
+  gets its own address (see §2.5).
 - **The tax ID is the second check, not the routing key.** The address says who owns the
   mail; the tax ID printed on the document says who owns the document. If they disagree,
   the document is parked rather than posted (§2.4). It costs an LLM call to read, which is
   why it cannot be the thing that identifies the owner in the first place.
 - **A document forwarded twice is not *posted* twice.** If the same report arrives both
   automatically and by hand, the second one is recognised by document number and rejected
-  as a duplicate — but it **is** charged, because recognising it required reading it. The
+  as a duplicate, but it **is** charged, because recognising it required reading it. The
   duplicate can only be spotted after the document number has been extracted, so the LLM
   call has already happened and been billed to us. Tell customers to pick one arrival mode:
   auto-forward *or* manual forward, not both. A redelivered copy of the *same* message is
-  still free — that one is caught by message ID, before anything is charged.
-- **Mail to an address we cannot resolve is dropped before it costs anything** — no LLM
+  still free. That one is caught by message ID, before anything is charged.
+- **Mail to an address we cannot resolve is dropped before it costs anything**: no LLM
   call, no ledger row, no credit, no JV. There is nobody to report it to either, which is
   the accepted trade (§2.5).
 
@@ -163,8 +163,8 @@ id for Carmen to store (we return ours for logging convenience, but Carmen never
 send it back).
 
 **Name it with `uri` + `bu`, the way you already do at login.** Every request in §2 carries
-`uri` — the full origin (`https://hotelgroup.carmenwork.com`), the same value Carmen sends
-to `/auth/exchange` — and we take `urlparse(uri).hostname` from it. That is the identical
+`uri`, the full origin (`https://hotelgroup.carmenwork.com`) and the same value Carmen sends
+to `/auth/exchange`. We take `urlparse(uri).hostname` from it. That is the identical
 derivation `/auth/exchange` ran when it created the tenant row, so the two always agree, and
 Carmen has one value to pass around instead of two spellings of it. Scheme, port, path and
 casing are ignored. Responses still report the stored `host` + `bu` pair, so one tenant has
@@ -184,7 +184,7 @@ We follow each side's own convention rather than mixing.
 > instance, including each error case quoted here.
 >
 > **This section is the reasoning. For the reference a developer codes against, hand them
-> [CARMEN_API_SPEC.md](CARMEN_API_SPEC.md)** — every endpoint with its fields, response and
+> [CARMEN_API_SPEC.md](CARMEN_API_SPEC.md)**. It lists every endpoint with its fields, response and
 > error table, in Thai. The machine-readable version is the OpenAPI document the service
 > publishes at **`/docs`** (`/openapi.json`).
 
@@ -202,23 +202,23 @@ Content-Type: application/json
 **There is nothing to issue, deliver, store or rotate**, for any number of installations.
 That is the point. Every customer runs their own Carmen, so an API key would have meant one
 key per installation, handed over out-of-band, kept in a secret manager, and re-done for
-every new customer — unbounded manual work on both sides, forever. The 101st customer now
+every new customer: unbounded manual work on both sides, forever. The 101st customer now
 needs no action from anyone.
 
 **How we know the token is genuine:** we call
 `GET {host}/Carmen.API/api/interface/department` with it before doing anything. Your Carmen
-answers `200` or `401`; that is the whole check. This is not a new mechanism — it is exactly
+answers `200` or `401`; that is the whole check. This is not a new mechanism. It is exactly
 what `/auth/exchange` has done for every OCR wizard user since day one.
 
 **What that buys beyond convenience.** `uri`/`bu` in the payload stop being a claim we have
 to check and become the thing the token is *verified against*: acting on a host means holding
 a credential that host's own Carmen accepts. Since one host is always one corporate group, a
-valid token for host X may manage any BU under X — which is the ownership boundary, and the
+valid token for host X may manage any BU under X. That is the ownership boundary, and the
 same thing a host-scoped key would have granted.
 
 Sending the origin as `uri` does not weaken that. It is parsed into a hostname and used only
 to find the tenant row; the origin the token is then verified against is read back off that
-row, so `tenant.host == hostname(uri)` holds by construction — and where it cannot, the
+row, so `tenant.host == hostname(uri)` holds by construction, and where it cannot, the
 lookup is a `400` before anything is sent anywhere.
 
 | Status | When |
@@ -230,7 +230,7 @@ lookup is a `400` before anything is sent anywhere.
 | `409` | tax ID already registered to another BU (§2.4) |
 | `422` | per-field validation, see the `errors[]` shape |
 
-**Please treat `401` and `502` differently on screen** — one means the user's session
+**Please treat `401` and `502` differently on screen.** One means the user's session
 expired, the other means their own server is unreachable. Blaming the customer's login for
 our inability to reach their host is the confusing case worth avoiding.
 
@@ -306,18 +306,18 @@ PUT /api/v1/carmen/settings
 - **`auto_post` is the one field that does not.** Omit it and the stored value is kept;
   send `true`/`false` and it is written. Everything else here is replace-on-write, so a
   client that does not know the field would otherwise switch review back on for a customer
-  who had deliberately turned it off — see §2.7.
+  who had deliberately turned it off. See §2.7.
 - **`filename_patterns` is required and decides whether a document is processed at all.**
   Each entry is a case-insensitive **substring** of the filename (`MDR` matches
   `2026-08_MDR_report.pdf`), and **any one entry matching is enough**. An attachment that
-  matches no rule of this BU is **never scanned** — it is recorded in the BU's document
+  matches no rule of this BU is **never scanned**. It is recorded in the BU's document
   history with `no_rule_match` and costs the customer nothing.
 
   Please present this to the user as **"start broad, narrow later"**, which is the
   opposite of how an optional filter is normally presented. `.pdf` accepts every PDF from
   that bank and is the intended escape hatch. It is a list because banks alternate names
   between sends (`MDR_…` one month, `Commission_…` the next) and employees rename files
-  before forwarding — one pattern forces a choice that will eventually be wrong.
+  before forwarding, so one pattern forces a choice that will eventually be wrong.
 - A rule is keyed by **`bank_code`**, not by the sender address. Manually forwarded mail
   arrives from an employee, so the issuing bank is detected from the document itself; the
   sender address is only a fast path for automatically forwarded mail. `bank_sender_email`
@@ -329,7 +329,7 @@ PUT /api/v1/carmen/settings
   Since 2026-09-03 it does **not** pick the extraction prompt or the stored `bank_code`:
   the document names its own issuer and the rule's bank is only the fallback for one that
   cannot be read (decision log #21). A pattern broad enough to catch another bank's files
-  is therefore safe — it costs a warning on the review row, not a wrong vendor.
+  is therefore safe. It costs a warning on the review row, not a wrong vendor.
 - `pdf_password` is accepted on write, stored encrypted, and **never returned** by any
   endpoint. Reads expose `has_password: true/false` only. Only **this BU's own** passwords
   are ever tried on its files; they are tried in turn because two overlapping rules can
@@ -343,17 +343,17 @@ PUT /api/v1/carmen/settings
   or `Cc`, or its attachments are recorded `sender_not_allowed` and never scanned. It is
   **not** the routing key and cannot become one: those three headers are written by
   whoever composed the message, while the `+tag` is written by a mail server (§2.5). What
-  it catches is accidents — a personal Gmail forwarding a document, someone outside the
-  accounting team — not an attacker who already knows the tag.
+  it catches is accidents, such as a personal Gmail forwarding a document or someone outside
+  the accounting team. It does not catch an attacker who already knows the tag.
 
   Present it as **"leave empty unless you want it"**, and warn about the one way it bites:
   the two arrival modes put the customer in *different* headers. An auto-forward has the
   mailbox in `To:`; a manual forward has the employee in `From:`. Registering only the
   mailbox refuses every hand-forward, so both belong in the list.
-- Supported `bank_code` values: `GET /api/v1/carmen/bank-codes` — the same `banks`
+- Supported `bank_code` values: `GET /api/v1/carmen/bank-codes`, the same `banks`
   registry the OCR wizard reads, so a bank added there needs no change here. `null` is
   always valid and means "anything else". A `bank_code` (including `null`) may appear
-  in **at most one** rule per BU — `422 duplicate_bank` otherwise.
+  in **at most one** rule per BU. A second one is rejected with `422 duplicate_bank`.
 
 Errors are returned as `422` with a per-field list so Carmen can render them inline:
 
@@ -371,11 +371,11 @@ owns the document.
 
 Two signals exist so that they can disagree. Money in the wrong company's general ledger
 is the one failure unattended posting cannot recover from, and no email-level check can
-detect it — a correctly-addressed mail can still carry the wrong company's invoice, e.g.
+detect it, because a correctly-addressed mail can still carry the wrong company's invoice, e.g.
 when an employee forwards the wrong message. So:
 
-- A document carrying a tax ID **registered to a different BU** is parked, not posted —
-  `reason_code: tax_id_mismatch`. It is charged: the tax ID is only knowable after the
+- A document carrying a tax ID **registered to a different BU** is parked, not posted, with
+  `reason_code: tax_id_mismatch`. It is charged, because the tax ID is only knowable after the
   document has been read.
 - A document carrying **no recognised tax ID** still posts. Some fee invoices never print
   the buyer's TIN, and refusing those would break legitimate documents to catch nothing.
@@ -384,14 +384,14 @@ when an employee forwards the wrong message. So:
 Rules for the value itself:
 
 - Send **all** tax IDs that legitimately appear on this BU's bank documents (several
-  branches or legal entities under one BU is fine — it is a list).
+  branches or legal entities under one BU is fine, since it is a list).
 - Format: 13 digits, no dashes or spaces. We validate the standard check digit and
   reject a malformed value at write time rather than silently at 3am.
 - A tax ID may belong to **only one BU across the whole system**. A second BU claiming
-  the same number is rejected with `409` — please surface that error to the user, it
+  the same number is rejected with `409`. Please surface that error to the user, because it
   usually means a copy-paste mistake.
-- **A bank's own tax ID is rejected** — `422 reserved_tax_id`. This is not a hypothetical
-  mistake: the user is looking at a bank invoice to find "the tax ID", and the bank's is
+- **A bank's own tax ID is rejected** with `422 reserved_tax_id`. This is not a hypothetical
+  mistake. The user is looking at a bank invoice to find "the tax ID", and the bank's is
   printed on the same page, often one line away. Accepted, it would make every document
   that bank issues look like a conflict.
 - **We would like Carmen to fill this automatically from its company master** rather
@@ -405,7 +405,7 @@ Rules for the value itself:
 
 `GET /settings` returns `ingest_address`. The settings screen **displays that string** and tells
 the customer to forward their bank mail to it. That is the entire integration for this
-section — no action needed from Carmen beyond showing the value.
+section. Carmen needs to do nothing beyond showing the value.
 
 ```text
 AIAGENT+a1b2c3d4@carmensoftware.com
@@ -414,15 +414,15 @@ AIAGENT+a1b2c3d4@carmensoftware.com
 ```
 
 **The BU is identified by the tag in the address the mail was delivered to.** It is read
-from the message's delivery headers, which costs nothing, so the owner — and therefore the
-document credit, the audit row and the cost record — is known **before** anything is read
+from the message's delivery headers, which costs nothing, so the owner (and therefore the
+document credit, the audit row and the cost record) is known **before** anything is read
 by a model.
 
 This reverses an earlier decision, and the reasoning is worth recording because it was
 wrong on a point of fact. A previous version of this document dropped the per-BU tag on the
 grounds that it "only ever worked for auto-forwarded mail, because a manual forward comes
 from an employee's own client, which rewrites the recipient". The recipient is indeed
-rewritten — **to whatever the employee typed**, which is the address Carmen showed them.
+rewritten, **to whatever the employee typed**, which is the address Carmen showed them.
 The tag survives a manual forward exactly as it survives an auto-forward. What the tag
 actually costs is one longer string to copy.
 
@@ -432,8 +432,8 @@ one.
 
 Three consequences, all accepted deliberately:
 
-- **Mail to the bare, untagged address is refused.** Nobody is ever shown that address —
-  `ingest_address` is `null` until a tag exists — so there is no correct way to arrive
+- **Mail to the bare, untagged address is refused.** Nobody is ever shown that address, because
+  `ingest_address` is `null` until a tag exists, so there is no correct way to arrive
   without one. A mail that does is dropped before any cost.
 - **A mistyped tag is silent.** It cannot be attributed to a tenant, so there is nobody to
   tell. The address is copied from the settings screen rather than typed, which is the
@@ -442,18 +442,18 @@ Three consequences, all accepted deliberately:
 - **A multi-BU group manages one address per BU.** A 20-BU hotel group gets 20 addresses.
   This is inherent to per-BU isolation and is the price of the guarantee in §2.4.
 
-**The tag is a capability, not a secret to protect at all costs, but it is not public
-either.** Knowing it lets someone send us a file that will be attributed to that BU; it
+**The tag is a capability. It is not a secret to protect at all costs, and it is not
+public either.** Knowing it lets someone send us a file that will be attributed to that BU; it
 does not by itself let them post anything, because the document still has to pass the
 bank-rule gate (§2.3), the tax-ID check (§2.4) and Carmen's own validation. It is 8 random
-hex characters, never derived from the BU code — a guessable value would be a short
+hex characters, never derived from the BU code, because a guessable value would be a short
 dictionary attack against a customer's ledger.
 
-The value is stable for the life of the BU. **It is never reissued** — not on disable and
-re-enable, not after a lapsed package — because the customer's own mailbox rule points at
+The value is stable for the life of the BU. **It is never reissued**, not on disable and
+re-enable and not after a lapsed package, because the customer's own mailbox rule points at
 it, and a new one would make their documents disappear with no error anywhere.
 
-**Gmail's confirmation — nothing for Carmen to display, and nobody to ask.** Setting up an
+**Gmail's confirmation: nothing for Carmen to display, and nobody to ask.** Setting up an
 auto-forward in Gmail is a two-party handshake: Google writes **to the destination** and
 the destination has to agree. The destination is our shared mailbox, which no customer can
 open, so this was the one step of an otherwise self-service setup that needed a support
@@ -462,7 +462,7 @@ call.
 **We complete it ourselves.** The confirmation mail arrives at `AIAGENT+<tag>@…` like
 everything else, so the envelope already says who is waiting for it; the poll follows the
 confirmation link in it, which is exactly what a human click does. Verified end to end on
-2026-08-07 against a forward that had never been confirmed — it went live with nobody
+2026-08-07 against a forward that had never been confirmed. It went live with nobody
 touching Gmail. `GET /settings` reports the outcome:
 
 ```jsonc
@@ -475,7 +475,7 @@ display and no prompt to build.
 > **Correction to the previous revision.** It described a `gmail_confirm: {code, at}` field
 > that Carmen was to show so the customer could paste the code into Gmail. **There is no
 > code.** Measured against four real confirmation mails (Thai personal Gmail and English
-> Workspace), Google prints one neither in the subject nor in the body — only the link.
+> Workspace), Google prints one neither in the subject nor in the body, only the link.
 > Real subjects still open with a bare `(` where `#code)` used to be, which is why the
 > pattern looked plausible. The field still exists and is still returned, but expect it to
 > be `null` forever; it is kept only as a fallback if Google reinstates the code. **Do not
@@ -488,7 +488,7 @@ up is the symptom worth reporting to us.
 ### 2.6 The posting credential
 
 Carmen mints a token per BU and sends it here. Deliberately **its own endpoint, not a
-field on `PUT /settings`** — an ordinary settings edit (a new tax ID, a tweaked rule)
+field on `PUT /settings`**. An ordinary settings edit (a new tax ID, a tweaked rule)
 should not re-transmit a secret every time.
 
 ```http
@@ -506,14 +506,14 @@ Authorization: <the user's Carmen token>
 
 **`uri` names the BU; it does not name the Carmen we talk to.** We take
 `urlparse(uri).hostname`, find the tenant by `(host, bu)`, and discard it. The origin we
-verify the token against — and later post JVs to — is always `https://<tenants.host>`, the
+verify the token against, and later post JVs to, is always `https://<tenants.host>`, the
 host that row was created with at login by that same derivation. One value does both jobs,
 so they can never disagree: verify against one Carmen, post to another. That is why a
 `carmen_uri` payload field existed once and was removed, and why `uri` does not bring it
-back — a lookup key that finds no tenant stops the request; it cannot redirect it. The
+back. A lookup key that finds no tenant stops the request, and it cannot redirect it. The
 response returns the origin we used in `carmen_uri`, so you can always see which one it was.
 
-**We verify the token against Carmen before storing it** — we call
+**We verify the token against Carmen before storing it.** We call
 `GET https://<host>/Carmen.API/api/interface/department` with it, an ordinary authenticated
 read. A token Carmen will not accept is rejected on the spot and **nothing is written**, so
 the customer finds out on the settings screen rather than on a real document at 3am.
@@ -540,7 +540,7 @@ cannot fail it; the gate stays because the origin is a URL we make server-side r
 Every error body also carries a top-level `detail` string (the first message, for logs and
 for clients that do not read `errors`). Render from `errors`; treat `detail` as a fallback.
 
-Success returns the credential's status — which is everything about it that is safe to
+Success returns the credential's status. That is everything about it that is safe to
 show, and never the value:
 
 ```jsonc
@@ -560,7 +560,7 @@ DELETE /api/v1/carmen/settings/token?uri=…&bu=…    → 204
 Four things worth stating plainly:
 
 - **`DELETE` removes our copy; it does not revoke anything.** Only Carmen can revoke, and
-  must — a copy we deleted is still a live credential everywhere else. Please wire
+  must, because a copy we deleted is still a live credential everywhere else. Please wire
   revocation to the customer switching Email Automation **off**, so the setting and the
   credential cannot disagree. *(Proposed 2026-10-01, §2.8: the switch is ours, and a token
   that outlives it is accepted, so this request lapses with the proposal.)*
@@ -572,10 +572,10 @@ Four things worth stating plainly:
   either of them revealing it. Quote it in tickets.
 - **We will re-verify daily.** The token has no expiry, so nothing announces a revocation:
   the first symptom would otherwise be a customer's document failing to post. A job
-  re-proves every stored credential against Carmen — the same `GET /department` as above —
+  re-proves every stored credential against Carmen (the same `GET /department` as above)
   and clears `verified_at` when one stops working. It runs daily at 02:15 UTC
   (`email-token-health`, scheduled since 2026-08-28). If you would rather we did not make that
-  daily call, tell us — it is the only substitute we have for an expiry date.
+  daily call, tell us. It is the only substitute we have for an expiry date.
 
 The token is stored encrypted (it has to be replayed to Carmen, so it cannot be hashed
 the way our own API key is), is never returned by any endpoint, and never appears in a
@@ -587,7 +587,7 @@ log line or an error message.
 "auto_post": true    // on PUT /api/v1/carmen/settings. Omit = keep. Default false.
 ```
 
-**What it buys.** With it off — the default, and where every BU starts — every document we
+**What it buys.** With it off (the default, and where every BU starts), every document we
 read waits at `#/CreditCardOCR` for a person to approve before anything reaches Carmen's
 books. With it on, a document we read with **nothing to flag** posts on its own.
 
@@ -595,7 +595,7 @@ books. With it on, a document we read with **nothing to flag** posts on its own.
 still park one for a human under either setting: a warning from the reading, a GL mapping
 the AI had to guess, a debit/credit that does not reconcile, a missing document number, and
 an unmapped payment type. So the customer is not being asked to accept an uncertain reading
-posting silently — that is the bet this switch deliberately does not make (§0.2).
+posting silently. That is the bet this switch deliberately does not make (§0.2).
 
 **Please present it as earned, not as a setup step.** A BU switches it on after weeks of
 watching the queue get it right; nothing in our app turns it on for them, and nothing should
@@ -603,7 +603,7 @@ offer it during onboarding.
 
 **One writer.** Until 2026-09-08 the OCR app also carried this switch on a
 route of its own (a gear on the review queue, `PUT /api/v1/email/settings/auto-post`). That
-route is **deleted**. It is now a field of the BU's settings and nothing else — which is why
+route is **deleted**. It is now a field of the BU's settings and nothing else. That is why
 omitting it keeps the stored value rather than resetting it, unlike every other field on that
 payload.
 
@@ -640,7 +640,7 @@ model allows to configure Email Automation. When it is clicked:
    (Earlier drafts minted a separate BU token and sent it as `posting_token`. If you still
    send one we use it in place of `token`; you do not have to.)
 
-That is all. You call none of our endpoints (for email automation — PMS data is the one
+That is all. You call none of our endpoints (for email automation; PMS data is the one
 exception and has its own contract, [`PMS_INTEGRATION.md`](PMS_INTEGRATION.md)). Our screen stores `token` as the posting
 credential through `PUT /settings/token` (§2.6) before it reads anything, so it is checked
 against your Carmen on the way in, and then reads and writes §2.2–§2.3 with the same `token`,
@@ -695,7 +695,7 @@ The API stays live and unchanged for anything else you want to read from it, for
 KBANK sends two documents for one settlement, in one zip with its tax summary CSV: the
 commission tax invoice (`E-TAX_INVOICE_CARD_*`) and the merchant settlement report
 (`KB1P554V2_SUM_<merchant>_*`). They share the bank, the date and the tax invoice number, so
-nothing on the page tells them apart — **the rule says which one this BU posts**.
+nothing on the page tells them apart, so **the rule says which one this BU posts**.
 
 ```jsonc
 { "bank_code": "KBANK", "is_active": true,
@@ -704,15 +704,15 @@ nothing on the page tells them apart — **the rule says which one this BU posts
 
 - **The KBANK rule names its files by `doc_type`, not by `filename_patterns`** (2026-10-05):
   `fee_invoice` reads `E-TAX_INVOICE_CARD_*`, `ar_reconcile` reads `SUM_<merchant_id>` and
-  nothing else. Patterns are optional there and ignored. While a KBANK rule exists — on or
-  off — no other rule may read either file, so an "Other" `.pdf` rule cannot book the
+  nothing else. Patterns are optional there and ignored. While a KBANK rule exists, on or
+  off, no other rule may read either file, so an "Other" `.pdf` rule cannot book the
   commission a second time beside a settlement report. The tax summary CSV in the same zip is
   checked against whichever file is read, when it is there.
 - **`merchant_id`** is required on `ar_reconcile` (`rules[i].merchant_id` = `required` /
   `invalid`, at least 6 digits) and merges on omit.
 
 - **`doc_type: "ar_reconcile"` on an active rule *is* "reconcile this bank".** There is no
-  other switch — not in our app, not elsewhere in this payload. To stop, set `is_active:
+  other switch, in our app or elsewhere in this payload. To stop, set `is_active:
   false` (the reports are then `no_rule_match`: recorded, never scanned, never charged) or set
   `doc_type` back to `fee_invoice`.
 - **How the JV groups is not yours to send.** Detail (one credit line per printed payment
@@ -730,8 +730,8 @@ nothing on the page tells them apart — **the rule says which one this BU posts
 
 > **In the meantime, §3.2's badge is available as a poll today:**
 > `GET /api/v1/carmen/notifications?uri=&bu=&since=` → `{"has_notification": true}`. Same auth as
-> §2. It answers only the question the badge asks — which is all §3.2's payload carries
-> anyway — so it is not a replacement for the delivery guarantees below, or for the
+> §2. It answers only the question the badge asks, which is all §3.2's payload carries
+> anyway, so it is not a replacement for the delivery guarantees below, or for the
 > per-document detail in §3.3. **Pass `since`**: without it "new" means unread, and unread
 > is only ever cleared by someone opening our own app, which an unattended BU never does.
 > See `email-automation/03-api-reference.md`.
@@ -765,7 +765,7 @@ JSON parsing) and compare in constant time; reject if `X-OCR-Timestamp` is more 
 
 **Delivery semantics:**
 
-- **At-least-once.** Retries mean Carmen can receive the same event twice — dedupe on
+- **At-least-once.** Retries mean Carmen can receive the same event twice, so dedupe on
   `id`, and make handlers idempotent.
 - Success = any `2xx`, returned within **10 seconds**. Anything else is a retry.
 - Retries use exponential backoff over roughly 24 hours; after that the event is parked
@@ -792,18 +792,18 @@ without polling.
 }
 ```
 
-The payload deliberately carries **no message text** — copy differs per language and
+The payload deliberately carries **no message text**, because copy differs per language and
 changes often. Carmen should render its own text from `notification_type`, or call our
 notifications endpoint to fetch the full list.
 
 Current `notification_type` values: `order_created`, `order_paid`, `order_rejected`,
 `order_expired`, `credits_low`, plus the document events introduced by this feature
-(§3.3). We will add to this list over time — **treat an unknown type as "something
+(§3.3). We will add to this list over time, so **treat an unknown type as "something
 happened", not as an error.**
 
 > **There is no `subscription.*` event, deliberately.** Whether a BU may switch Email
 > Automation on is `entitled` in `GET /settings` (§2.2), which Carmen already reads every
-> time the settings screen opens — and which this document already declares authoritative
+> time the settings screen opens, and which this document already declares authoritative
 > over any webhook. An event that can only ever agree with a field Carmen is about to read
 > is a second source of truth to keep in sync for no gain. The write path enforces it
 > anyway: enabling without a live package is `422 not_entitled`, and a package that lapses
@@ -813,7 +813,7 @@ happened", not as an error.**
 
 Not in the original request. For a BU running with `auto_post` on, these are the only way
 Carmen (or the customer) learns what happened to a document that posted without anyone
-looking at it. With review on — and for any flagged document either way — the queue itself
+looking at it. With review on, and for any flagged document either way, the queue itself
 is that answer, and the events would fire when the reviewer approves rather than when the
 mail lands.
 
@@ -849,10 +849,10 @@ mail lands.
 `unreadable_document`, `wrong_pdf_password`, `out_of_credits`, `carmen_rejected`,
 `carmen_unauthorized`, `tax_id_mismatch`, `no_rule_match`, `sender_not_allowed`.
 
-- **`sender_not_allowed`** — the BU set `owner_emails` (§2.3) and none of them appeared in
+- **`sender_not_allowed`**: the BU set `owner_emails` (§2.3) and none of them appeared in
   the message's `From`/`To`/`Cc`. Nothing was charged. Expect this when a colleague
   forwards from an address nobody registered.
-- **`carmen_unauthorized`** — Carmen answered **401/403** to the posting call *or to the
+- **`carmen_unauthorized`**: Carmen answered **401/403** to the posting call *or to the
   account/department master read* that the GL suggester makes first, or the BU has no
   stored token/host at all. Nothing is wrong with the document and re-sending it will not
   help: the BU's posting credential (§2.6) must be set again, after which the document can
@@ -860,20 +860,20 @@ mail lands.
   were reported as rejected JVs by a token that had simply expired; extended to the master
   read on 2026-09-04, when the same expiry surfaced instead as a missing GL mapping and
   sent the reader to the wrong screen.
-  `carmen_rejected` now means only what its name says — Carmen read the JV and declined
+  `carmen_rejected` now means only what its name says: Carmen read the JV and declined
   it (`Code != 0`), and the `message` carries that `Code` and Carmen's own text.
 
 The other two are worth reading closely, because they are the two ways a document that
 *arrived correctly* still does not post:
 
-- **`tax_id_mismatch`** — the document carries a tax ID registered to a different BU (§2.4).
+- **`tax_id_mismatch`**: the document carries a tax ID registered to a different BU (§2.4).
   The address said one owner and the document said another, so it is parked rather than
-  posted to either. The credit is **not** refunded — reading the tax ID is what cost it.
+  posted to either. The credit is **not** refunded, because reading the tax ID is what cost it.
   This is the outcome most worth surfacing to the customer: it usually means someone
   forwarded the wrong message.
-- **`no_rule_match`** — the attachment matched none of the BU's `filename_patterns` (§2.3),
+- **`no_rule_match`**: the attachment matched none of the BU's `filename_patterns` (§2.3),
   so it was never scanned. Nothing was charged. Expect this for every signature logo in a
-  forwarded chain, and also when a customer's patterns are too narrow — which is why the
+  forwarded chain, and also when a customer's patterns are too narrow, which is why the
   guidance in §2.3 is "start broad, narrow later".
 
 Mail sent to an address whose tag we cannot resolve produces no event at all: there is no
@@ -885,7 +885,7 @@ BU to report it to and nobody has been charged (§2.5).
 ### 3.4 What we need to start sending
 
 1. **Endpoint URL** per Carmen host (a staging URL first).
-2. **A shared secret per endpoint**, exchanged out-of-band — please do not send it over
+2. **A shared secret per endpoint**, exchanged out-of-band. Please do not send it over
    email or chat; we will agree a channel.
 3. Confirmation that the receiver responds `2xx` **before** doing its own work
    (accept-then-process), so a slow downstream job does not turn into a retry storm.
@@ -900,7 +900,7 @@ logged in, so a session token cannot be used.
 
 **Decision: Carmen issues a token per BU with no expiry, and we post directly.** It is
 minted when the customer switches Email Automation on, delivered through §2.6, and
-invalidated when they switch it off. Rotation is the same path — off, then on.
+invalidated when they switch it off. Rotation is the same path: off, then on.
 
 Two properties of that token are what make it acceptable rather than alarming, and both
 are decisions Carmen makes at mint time, not features anyone has to build:
@@ -942,13 +942,13 @@ the customer has already configured in the OCR app.
 
 **GL mapping the customer has not set is proposed by AI, and confirmed by a person.** A BU
 that never opened the mapping page in the OCR app would otherwise have every document stop
-dead — silence, for a feature sold as automatic. So when a payment type or a fixed field has
+dead, which is silence for a feature sold as automatic. So when a payment type or a fixed field has
 no mapping, we ask the same suggester the wizard uses (against that BU's own Carmen account
 and department master, with Carmen's `DefaultAccount` restrictions enforced) and put the
 answer in front of a reviewer, with the rows the AI chose marked.
 
 **The document waits.** A GL rule invented thirty seconds ago is not something to post
-unattended, so it goes to the review queue under either setting of `auto_post` — the
+unattended, so it goes to the review queue under either setting of `auto_post`. The
 reviewer sees the proposal filled in rather than a blank form, and approving is what saves
 it to the BU's config. From then on that payment type is deterministic and posts by itself.
 So the review happens **once per payment type**, not once per document.
@@ -956,7 +956,7 @@ So the review happens **once per payment type**, not once per document.
 Two consequences worth stating plainly:
 
 - **A proposal can be wrong**, which is why one is never posted without a person. The
-  reviewer corrects it on the same screen, and a correction sticks — saving never
+  reviewer corrects it on the same screen, and a correction sticks, because saving never
   overwrites what the customer set themselves.
 - **A payment type the suggester cannot map** (no usable answer from the model) reaches the
   reviewer as an empty picker to fill, not as a refusal. The one thing that ends the
@@ -988,7 +988,7 @@ and all three live inside the ON/OFF switch Carmen is already building:
 | 3 | The JV endpoint accepts that token | automated posting |
 
 There is no item 4 on the credential. Rotation, liveness checking, fingerprinting and
-expiry alarms are all on our side — and **there is no onboarding step at all**: the calls
+expiry alarms are all on our side, and **there is no onboarding step at all**: the calls
 above authenticate with the token the settings screen already holds (§2.1), so nothing has
 to be exchanged between us when a new customer or a new BU appears.
 
@@ -1006,15 +1006,15 @@ The rest of the integration:
 > Item 8 is new on 2026-09-08 and is a **hand-over, not an addition**: the OCR app used to
 > carry this switch as well, and two writers for one boolean meant an ordinary settings save
 > could turn review back on behind the customer's back. Ours is gone. Until yours ships, a
-> BU stays in review mode — the safe state — and we can flip it for them on request.
+> BU stays in review mode, which is the safe state, and we can flip it for them on request.
 >
 > Item 9 is new on 2026-09-29 and is the same kind of hand-over: our Mapping page used to
 > carry a "Reconcile this bank" switch as well as the rule's Document type. The switch is
-> gone — the rule is the only one. (Detail/Summary stays on our Mapping page.) Until yours
+> gone. The rule is the only one. (Detail/Summary stays on our Mapping page.) Until yours
 > ships, our `#/CreditCardOCR/email-settings` sets it.
 >
-> Item 7 of the previous revision — "confirm Email Automation is gated on the monthly
-> package" — is closed: it is gated, and enforced both at the toggle (`422 not_entitled`)
+> Item 7 of the previous revision, "confirm Email Automation is gated on the monthly
+> package", is closed. It is gated, and enforced both at the toggle (`422 not_entitled`)
 > and in the ingest loop, so a package lapsing mid-month stops posting rather than only
 > blocking the switch.
 

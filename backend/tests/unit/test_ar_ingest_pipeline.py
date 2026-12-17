@@ -10,18 +10,15 @@ Reuses the harness in `test_email_ingest_pipeline` rather than rebuilding it: th
 several of these is that the AR path meets exactly the same gates, charge and ledger as
 the path that was already there.
 
-Updated 2026-09-22 for decision #3: `_ar_mappings` (a query against the now-archived
-`ar_reconcile_mappings` table) is gone from `email_ingest_service.py`, so there is nothing
-left to mock it with. The settlement report's credit-side keys live in
-`bu_accounting_mapping_entries` now, the same dict `config.mappings` already supplied for
-the three fixed debit legs — so every fixture below that used to pass a separate `maps=`
-into a mocked `_ar_mappings` now merges that same dict into `_config(mappings=...)`
-instead.
+Decision-log #29: the settlement report's credit-side keys live in
+`bu_accounting_mapping_entries`, the same dict `config.mappings` supplies for the three fixed
+debit legs, so every fixture below merges that dict into `_config(mappings=...)`; there is no
+separate mapping table to mock.
 
-Updated 2026-09-29: the rule is the whole switch — "switched off" is the rule going
+The rule is the whole switch (decision-log #31) — "switched off" is the rule going
 inactive, not a settings row. The Detail/Summary grouping is still the mapping page's, read
-through `pipeline._ar_post_type`, which `_run_ar` patches. The fee-invoice double-book guard and its tests are gone with it: rules are one
-per bank, so a KBANK fee-invoice rule and a reconciling KBANK can no longer coexist.
+through `pipeline._ar_post_type`, which `_run_ar` patches. Rules are one
+per bank, so a KBANK fee-invoice rule and a reconciling KBANK cannot coexist.
 """
 
 from types import SimpleNamespace
@@ -109,9 +106,9 @@ def _ar_extracted(**overrides) -> ExtractedCreditCardData:
 
 
 def _ar_mappings_dict(maps=None) -> dict:
-    """The merged `config.mappings` dict the AR path now reads for both debit legs and
+    """The merged `config.mappings` dict the AR path reads for both debit legs and
     credit groups — commission/tax/net/Visa (`MAPPINGS` from `test_email_ingest_pipeline`)
-    plus whichever credit-side dict a test wants, folded into one (decision #3)."""
+    plus whichever credit-side dict a test wants, folded into one (decision-log #29)."""
     return {**MAPPINGS, **(AR_MAPS if maps is None else maps)}
 
 
@@ -130,9 +127,6 @@ async def _run_ar(db, *, post_type="Summary", rules=None, maps=None, **kw):
     kw.setdefault("tax_summary", AR_TAX_SUMMARY)
     with patch.object(pipeline, "_ar_post_type", AsyncMock(return_value=post_type)):
         return await _run(db, filename=AR_FILE, rules=rules or AR_RULE, **kw)
-
-
-# ── The branch ────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -168,13 +162,12 @@ async def test_a_fee_invoice_still_takes_the_original_path():
     p.post_input_tax.assert_called_once()
 
 
-# ── Duplicate key must agree with `finalize_extraction`'s ──────────────────────
 #
 # KBANK prints ONE tax invoice number across both documents: the commission fee invoice
-# and the settlement report that reclassifies the same day's takings. Before this fix,
-# `_already_pending` matched on (bank_code, doc_no) alone, so a fee invoice already
-# waiting for review made the settlement report sharing its number look like a copy of
-# itself — and vice versa. `finalize_extraction`'s own duplicate key already includes
+# and the settlement report that reclassifies the same day's takings. `_already_pending`
+# must not match on (bank_code, doc_no) alone, or a fee invoice already waiting for
+# review makes the settlement report sharing its number look like a copy of itself —
+# and vice versa. `finalize_extraction`'s own duplicate key already includes
 # `doc_type` for this exact reason.
 
 
@@ -205,7 +198,7 @@ async def test_a_second_copy_of_the_same_document_type_is_still_caught():
 @pytest.mark.asyncio
 async def test_a_row_parked_before_doc_type_existed_defaults_to_fee_invoice():
     """`email_documents` has no `doc_type` column — everything downstream reads it from
-    `review_payload`, which a row parked before this feature shipped never had."""
+    `review_payload`, which a row parked before the field existed never has."""
     tenant_id = str(uuid4())
     db = _FakeDB(pending_payloads=[{}])
     with patch.object(ledger, "async_session", _session_factory(db)):
@@ -213,16 +206,13 @@ async def test_a_row_parked_before_doc_type_existed_defaults_to_fee_invoice():
         assert await ledger._already_pending(tenant_id, "KTC", "INV-001", "ar_reconcile") is False
 
 
-# ── What it posts ─────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_ar_posts_three_fixed_debit_legs_and_one_credit_per_scheme():
     """The debit side reads the BU's existing credit-card mapping (MAPPINGS in
     test_email_ingest_pipeline.py, patched in via `_config()`/`get_accounting_config`) —
     not a mapping table of this feature's own — off the report's own total row. The
-    description now resolves from that same config's `bank_descriptions` too (Ticket D,
-    2026-09-22) — not a settlement-only template."""
+    description now resolves from that same config's `bank_descriptions` too (decision-log #30) —
+    not a settlement-only template."""
     _, p = await _run_ar(
         _FakeDB(),
         config=_config(
@@ -264,7 +254,7 @@ async def test_detail_mode_posts_one_credit_per_printed_payment_type():
 
 @pytest.mark.asyncio
 async def test_ar_files_its_own_input_tax_from_the_total_row():
-    """Since decision #28 the fee invoice that used to file this claim is no longer
+    """Since decision-log #28 the fee invoice is not
     processed once AR reconciliation covers a bank, so the settlement report claims the
     commission's VAT itself — from the report's own `total_row`
     (`_ar_extracted()`'s default: commis_amt=300.00, tax_amt=20.00), not `extracted.details`
@@ -327,7 +317,6 @@ async def test_settlement_report_input_tax_uses_the_real_worked_example():
     assert payload["Address"] == "1 Ratburana Rd, Bangkok"
 
 
-# ── TIN second factor (ticket 04) ───────────────────────────────────────────────
 #
 # The settlement report's own page prints no tax ID (decision #28), so `foreign_tax_id`
 # has nothing to check for this document type unless the CSV sidecar supplies one.
@@ -379,7 +368,7 @@ async def test_a_tin_conflict_via_csv_parks_as_tax_id_mismatch():
     p.post_gljv.assert_not_called()
 
 
-# ── CSV vs. report figure cross-check (ticket 05) ───────────────────────────────
+# CSV vs. report figure cross-check (ticket 05)
 #
 # Once the CSV (ticket 01) and the report's own total row (ticket 03) are both on hand,
 # three more numbers are free to check against each other. A disagreement never rejects
@@ -429,9 +418,6 @@ async def test_a_disagreeing_csv_figure_parks_with_a_warning_instead_of_a_skip()
     assert warnings[0]["params"] == {"csv": "999.00", "report": "300.00"}
 
 
-# ── What stops it ─────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_ar_switched_off_costs_nothing():
     """Switching reconciliation off is deactivating the rule — `match_rules` skips it before
@@ -448,7 +434,7 @@ async def test_ar_switched_off_costs_nothing():
 @pytest.mark.asyncio
 async def test_a_settlement_rule_with_no_bank_costs_nothing():
     """`PUT /carmen/settings` refuses this; the pipeline still stops before the charge for
-    a rule that got stored some other way. Since 2026-10-05 it stops one step earlier: a
+    a rule that got stored some other way. Decision-log #37 stops it one step earlier: a
     settlement report is read by the KBANK rule alone (`imap.match_rules`), so a bankless
     rule never claims the file at all."""
     db = _FakeDB()
@@ -472,8 +458,8 @@ async def test_an_unmapped_scheme_parks_instead_of_posting():
     # The review screen needs to know which builder made this document — nothing on the
     # extraction says so.
     assert row.review_payload["doc_type"] == "ar_reconcile"
-    # No AI suggestion on this path, unchanged by decision #3 — see the module-level
-    # docstring and `email_ingest_service.py`'s own comment at this branch.
+    # No AI suggestion on this path, unchanged by decision-log #29 — see the module-level
+    # docstring and `email_automation/pipeline.py`'s own comment at this branch.
     p.suggest.assert_not_called()
 
 
@@ -502,8 +488,8 @@ async def test_a_missing_fixed_debit_mapping_parks_instead_of_posting():
 async def test_a_mismatched_total_row_parks_as_unbalanced():
     """Decision #28: the debit side reads the report's own total row, independent of the
     credit rows grouped from `details` — a real disagreement is now possible, and
-    `unbalanced` is what catches it (`is_balanced` used to be a tautology over this
-    builder's own output, so nothing could ever have set this flag before today)."""
+    `unbalanced` is what catches it (`is_balanced` over this
+    builder's own output would be a tautology, so only an independent reading can set this flag)."""
     db = _FakeDB()
     outcome, p = await _run_ar(
         db,
@@ -519,7 +505,7 @@ async def test_a_mismatched_total_row_parks_as_unbalanced():
     assert row.review_payload["unmapped"] == [], "the arithmetic disagrees, not the mapping"
 
 
-# ── The review fork: fully mapped and balanced, still no auto-post ────────────
+# The review fork: fully mapped and balanced, still no auto-post
 
 
 @pytest.mark.asyncio
@@ -556,7 +542,6 @@ async def test_a_clean_detail_report_still_waits_when_auto_post_is_off():
     assert len(row.review_payload["extracted"]["details"]) == 7
 
 
-# ── Password-protected reports ────────────────────────────────────────────────
 #
 # Nothing about this is AR-specific, and that is the point of testing it. The unlock sits
 # above the document-type branch, so a settlement report is opened by exactly the code that
@@ -594,9 +579,9 @@ async def test_a_report_nobodys_password_opens_costs_nothing():
     p.extract.assert_not_called()
 
 
-# ── KBANK with the toggle off: the commission tax invoice, and its zip's CSV ─────
+# KBANK with the toggle off: the commission tax invoice, and its zip's CSV
 #
-# 2026-10-05 (decision-log #37). The tax summary rides in the same zip whichever file the
+# Decision-log #37. The tax summary rides in the same zip whichever file the
 # toggle reads, and on the tax invoice it runs the same two checks — its TIN into
 # `foreign_tax_id`, its fee and VAT against the invoice's — minus `tin_unverified`: this
 # document prints its own TIN, so a missing CSV costs it nothing.

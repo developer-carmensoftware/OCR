@@ -23,8 +23,6 @@ import type { ActiveSubscription } from '@/shared/api/auth'
 import { formatThb } from '@/shared/lib/money'
 import { formatDate } from '@/shared/lib/date'
 
-// ── OrderRow state ────────────────────────────────────────────────────────────
-
 interface RowState {
   open: boolean
   docs: BillingDocument[] | null
@@ -78,8 +76,6 @@ function rowReducer(state: RowState, action: RowAction): RowState {
       return state
   }
 }
-
-// ── OrderRow component ────────────────────────────────────────────────────────
 
 function OrderRow({
   order,

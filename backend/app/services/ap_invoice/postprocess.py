@@ -24,7 +24,7 @@ _TAX_FIT_TOLERANCE = 0.01
 # A code rather than a sentence, for the same reason the credit-card normalizer's are: the
 # banner that renders it (`ExtractionWarningBanner`) is bilingual and this process cannot
 # know which language is on the other side. `tax_type` is Include/Exclude, which the UI
-# translates rather than printing raw — see `warn.taxType.*` in `i18n/dict.ts`.
+# translates rather than printing raw — see `warn.taxType.*` in `i18n/dict/warn.ts`.
 def _tax_type_guessed_warning(tax_type: str) -> dict[str, Any]:
     return {"code": "apTaxGuessed", "params": {"taxType": tax_type}}
 
@@ -55,10 +55,9 @@ def _sign_on_price(items: list[dict]) -> None:
     """Carry a credit row's minus on the price, never the quantity.
 
     Nespresso prints its discount line as Quantity -1 × Price 190.00 = -190.00. Rule 2b of the
-    prompt asks for qty 1 × unitPrice -190, and the CA-123 vendor rules nudged the model into
-    copying the page instead (regression run, 2026-10-26). Same money either way, but every
-    step below and Carmen's line (qty × net price) were built on the positive-quantity shape:
-    a -1 quantity would post as a negative-quantity line, which nothing has ever sent.
+    prompt asks for qty 1 × unitPrice -190, but the CA-123 vendor rules nudge the model into
+    copying the page. Same money either way, but every step below and Carmen's line
+    (qty × net price) assume a positive quantity: a -1 would post as a negative-quantity line.
     """
     for item in items:
         if _num(item.get("qty")) < 0:
@@ -276,13 +275,11 @@ def _compute_line_totals(item: dict, tax_type: str) -> None:
     price Carmen needs is derived at payload-build time on the frontend, from the
     line amount rather than from this field.
 
-    Amount-column semantics are no longer guessed. ``_resolve_line_discount`` has
-    already made ``lineAmt`` net of the row's OWN discount, and
-    ``_distribute_footer_discount`` records the document-level share separately on
-    ``_footerDisc``, so this only has to subtract the footer share. That split is
-    what lets a document carrying BOTH a discount column and a footer discount
-    come out right; the old document-wide ``has_footer_disc`` flag deducted the
-    row's own discount a second time on every such invoice.
+    ``_resolve_line_discount`` has already made ``lineAmt`` net of the row's OWN
+    discount, and ``_distribute_footer_discount`` records the document-level share
+    separately on ``_footerDisc``, so this only subtracts the footer share. That split
+    is what lets a document carrying BOTH a discount column and a footer discount
+    come out right.
 
     Per-item VAT exemption: if LLM explicitly set taxPct=0 for a row (e.g. เบี้ยปรับผิดนัด),
     treat that item as "None" regardless of the document-level tax_type.
@@ -387,7 +384,7 @@ def _build_deposit_row(
 
 def postprocess(raw: dict | None) -> dict:
     """Convert the LLM's raw extraction into the final shape consumed by the
-    frontend (`useAPInvoice.js`).
+    frontend (`useAPInvoice.ts`).
 
     Input keys (from prompt): vendorName, vendorTaxId, vendorBranch,
     documentName, documentDate, documentNumber, items[],
@@ -434,8 +431,8 @@ def postprocess(raw: dict | None) -> dict:
         _compute_line_totals(item, tax_type)
 
     # Keep a row that bills nothing but carries a discount (a 100%-discounted free
-    # item): dropping it here used to lose both the line and its discount from the
-    # totalDiscount sum below, which then tripped the frontend's reconciliation.
+    # item): dropping it would lose the line and its discount from the totalDiscount
+    # sum below and trip the frontend's reconciliation.
     items = [i for i in items if _num(i.get("lineTotal")) != 0 or _num(i.get("discountAmt")) != 0]
 
     deposit_row = _build_deposit_row(items, deposit_pct, deposit_label, tax_type)
@@ -473,7 +470,7 @@ def postprocess(raw: dict | None) -> dict:
             # would see a phantom tax diff and force the user onto the Adjust button.
             # Re-summed rather than shifted by `diff`: when tax_amount was already snapped
             # to doc_tax above, adding diff on top corrects a second time and lands the
-            # header a satang below the grand total (invoice 66-0023 did exactly this).
+            # header a satang below the grand total.
             tax_amount = _r2(sum(_num(i["taxAmt"]) for i in items))
 
     deposit_amt = _r2(grand_total) if deposit_pct > 0 else 0.0
