@@ -35,15 +35,15 @@ One row per BU (`tenant_id` is the primary key). What Carmen wrote through
 
 The original migration declared `ingest_tag varchar(32) not null unique`. Three days later,
 `20260805000000` dropped the column entirely (a short-lived design that routed on tax ID
-alone — see [06-decision-log.md #4](06-decision-log.md)), and `20260806000000` re-added it
+alone, see [06-decision-log.md #4](06-decision-log.md)), and `20260806000000` re-added it
 **nullable**, with a partial unique index instead of a plain one. The ORM at
-`models/email_automation.py:41,69-76` matches the *current* (nullable + partial-unique)
-shape — if you're reading only the first migration file, the column looks mandatory when
+`models/email_automation.py` matches the *current* shape (nullable and partial-unique).
+If you read only the first migration file, the column looks mandatory when
 it no longer is.
 
 ## `email_documents`
 
-One row per `(message, attachment)` ever looked at — the seen-message ledger and the audit
+One row per `(message, attachment)` ever looked at. It is the seen-message ledger and the audit
 trail for every outcome, `reason_code` taxonomy included.
 
 | Column | Type | Meaning |
@@ -65,47 +65,47 @@ trail for every outcome, `reason_code` taxonomy included.
 | `reviewed_by_name` | `varchar(100)`, nullable | Their username, from the same session claims. Stored because an opaque uuid answers nobody's question about who posted a JV |
 | `reviewed_at` | `timestamptz`, nullable | When they did |
 | `posting_started_at` | `timestamptz`, nullable | **The approve/reject claim.** Set by `_claim_for_review`'s compare-and-set (`UPDATE … WHERE status='pending_review' AND (null OR older than POSTING_CLAIM_TTL)`), given back by `_release_claim` on every exit before Carmen accepts, cleared by `_finish`. Non-null and younger than 5 min = someone is acting on the row; a second approve/reject gets 409. A timestamp rather than a status so no tab or count moves, and a claim left by a dead process expires instead of stranding the document. Replaced a `FOR UPDATE` that was released before `post_gljv` ran (DEF-1, 2026-09-24 QA) |
-| `dismissed_at` | `timestamptz`, nullable | **Read-only since §18** — nothing writes it any more. It survives because the 2026-09-03 migration back-dated every historical `failed`/`rejected`/`skipped` row as dismissed, and `_attention` subtracts them so that pile does not light the queue's dot for ever. The gesture it was added for is gone: dismissal existed to stop `review` filling with rows it could never clear (§13 #54), and `review` holds only `pending_review` now. Not a soft delete, and this table has no `deleted_at` for it to be confused with |
+| `dismissed_at` | `timestamptz`, nullable | **Unused.** Nothing has written it since §18, and nothing has read it since the queue's dot was dropped (§24). The 2026-09-03 migration back-dated every historical `failed`/`rejected`/`skipped` row as dismissed so that pile would not light the dot. The gesture it was added for is gone: dismissal existed to stop `review` filling with rows it could never clear (§13 #54), and `review` holds only `pending_review` now. Not a soft delete, and this table has no `deleted_at` for it to be confused with |
 | `auth_verdict` | `varchar(100)`, nullable | Our own MX's verdict on the sender, from the topmost `Authentication-Results` header only if its authserv-id is `mx.google.com` (`imap.auth_verdict`), e.g. `dmarc=pass dkim=pass spf=softfail`. Stamped per message by `_record_auth` after `_process_message`. **Measurement only** — no gate reads it until real auto-forwards have been seen to pass (item 26 in `backend/db/queries.sql`) |
 
 **Retention** (`fn_purge_email_documents`, pg_cron `email-documents-purge` daily 03:50 UTC): `skipped` rows are deleted at 90 days; every other status except `pending_review` is scrubbed at 90 days (`review_payload`, `reviewed_by`, `reviewed_by_name`, `error_message` nulled, `attachment` → `scrubbed:<id>` because it is part of the unique key — screens read `shown_attachment()`) and deleted at 2 years. `pending_review` never expires: it was charged and only a human retires it, and it is capped at 50 per BU. A deliberate exception to "soft delete everywhere": this is a processing ledger, Carmen holds the JV. Safe for dedupe because 90 days ≫ `IMAP_HOLD_DAYS`. `job_runs` rows go at 90 days in the same job.
 
-**Indexes:** `uq_email_documents_message` — unique on `(tenant_id, message_id, attachment)`,
-**this index is the dedupe**, not a constraint that happens to also prevent duplicates.
-`ix_email_documents_tenant_created` on `(tenant_id, created_at desc)`, for the per-BU
-document-history read. `ix_email_documents_pending` is partial — `(tenant_id, created_at)
-WHERE status = 'pending_review'` — because the queue screen and the 50-document backlog cap
-both ask only that question, and the partial index stays small however long the ledger gets.
+**Indexes:** `uq_email_documents_message` is unique on `(tenant_id, message_id, attachment)`.
+**This index is the dedupe.** It is not a constraint that happens to also prevent duplicates.
+`ix_email_documents_tenant_created` is on `(tenant_id, created_at desc)`, for the per-BU
+document-history read. `ix_email_documents_pending` is partial, `(tenant_id, created_at)
+WHERE status = 'pending_review'`, because the queue screen and the 50-document backlog cap
+both ask only that question. The partial index stays small however long the ledger gets.
 
-The backlog cap writes **no row at all**: past 50 pending, the mail is handed back unread
+The backlog cap writes **no row at all**. Past 50 pending, the mail is handed back unread
 by the same `_HOLD` path that runs out of credits, so nothing is charged and the message
 replays on the poll after someone clears the queue. There is no `reason_code` for it
 because there is no ledger row to carry one.
 
-`bank_code` and `doc_no` are recorded on failed rows too, deliberately: several BUs failing
+`bank_code` and `doc_no` are deliberately recorded on failed rows too. Several BUs failing
 on the same issuer at once is the only early warning that a bank changed its report format,
 and that pattern is invisible if a failed row forgets which bank it came from.
 
 ### Why `email_documents` is its own table
 
-From the migration header (`20260803000000_email_automation.sql:1-8`):
+From the migration header (`20260803000000_email_automation.sql`):
 
 > `ocr_tasks` / `credit_cards` are both created **after** a document credit is charged, so
 > a mail that fails earlier (wrong PDF password, no attachment, unknown tag) leaves no
 > trace anywhere — and the next poll would pick it up again forever. This table is the
 > "we have seen this message" ledger, keyed on the RFC-822 Message-ID.
 
-Concretely: `unsupported_attachment`, `sender_not_allowed`, `no_rule_match`,
-`unreadable_document` and `wrong_pdf_password` all happen *before* `consume_document()` — if
+Concretely, `unsupported_attachment`, `sender_not_allowed`, `no_rule_match`,
+`unreadable_document` and `wrong_pdf_password` all happen *before* `consume_document()`. If
 the only record of a message were `ocr_tasks`, none of those five outcomes would ever be
 written down, and the same doomed attachment would be re-fetched and re-rejected on every
 poll indefinitely.
 
-`unsupported_attachment` is the one the migration header named and the code did not raise
-until 2026-08-18: a mail whose every attachment was refused (an `.xlsx`, a `.rar`, a `.zip`
+The migration header named `unsupported_attachment`, but the code did not raise it
+until 2026-08-18. A mail whose every attachment was refused (an `.xlsx`, a `.rar`, a `.zip`
 of CSVs) left `_process_message` on the same line as a mail carrying no file at all, so
 nothing was written anywhere. A message that names **no file at all** is still a free silent
-skip — a bank's "your statement is ready" notice must not fill the ledger.
+skip, because a bank's "your statement is ready" notice must not fill the ledger.
 
 ## Relationships
 
@@ -118,16 +118,16 @@ email_documents ──0:1── ocr_tasks ──0:1── credit_cards
                                     _mark_submitted() after posting
 ```
 
-`email_documents.task_id` is only set once extraction has run — a pre-charge `skipped` row
-has `task_id = null`. Indirectly, a posted row also touches `llm_usage_logs` (the extraction
+`email_documents.task_id` is only set once extraction has run. A pre-charge `skipped` row
+has `task_id = null`. A posted row also touches `llm_usage_logs` (the extraction
 call), `credit_ledger` (the charge, and any refund), and one `job_runs` row per poll
 (`job_name = "email-ingest"`), not per document.
 
 ## `reason_code` taxonomy
 
-The single table everything else in this folder points back to — cross-checked against
+Everything else in this folder points back to this table. It was cross-checked against
 every raise site in `_run_document()` / `_open_or_fail()` and the three `except` clauses at
-`email_automation/pipeline.py:548-596`.
+`email_automation/pipeline.py`.
 
 | `reason_code` | Raised from | Charged first? | Refunded? | Final `status` |
 |---|---|---|---|---|
@@ -153,71 +153,71 @@ every raise site in `_run_document()` / `_open_or_fail()` and the three `except`
 | *(none)* | Full pipeline completes | Yes | — | `posted` |
 
 The rule, stated once: **the charge follows the vision call, not the outcome.** A pre-charge
-exit is the customer's own configuration answering "not this file" and is filed `skipped`.
+exit is the customer's own configuration answering "not this file", and it is filed `skipped`.
 Once `finalize_extraction` has returned, the model has run and been billed to us, so the
-document keeps its charge no matter what happens next — a duplicate, a foreign tax ID, an
+document keeps its charge no matter what happens next. A duplicate, a foreign tax ID, an
 unmappable account and a Carmen refusal are all decisions taken *about a document we
 successfully read*, not failures to read it.
 
 **How the six `skipped` reasons reach a reader (2026-09-04, §18).** The charge is a billing
-fact and stopped being the axis the queue sorts on. What decides is **volume**:
+fact, and the queue no longer sorts on it. **Volume** decides:
 
 - `no_rule_match` and `unreadable_document` fire per *attachment* on mail that was
-  legitimately this BU's — the signature logo, the summary PDF inside every bank zip, 97 of
-  one dev BU's 140 rows. They are in no status chip; `today` and `all` list them, which is
-  where a too-narrow filename pattern is diagnosed. This is the same call `NOTIFIABLE_SKIPS`
-  already made for the bell.
+  legitimately this BU's, such as the signature logo or the summary PDF inside every bank zip. They made up 97 of
+  one dev BU's 140 rows. They are in no status chip. `today` and `all` list them, and that is
+  where a too-narrow filename pattern is diagnosed. `NOTIFIABLE_SKIPS`
+  already made the same call for the bell.
 - `wrong_pdf_password`, `sender_not_allowed`, `unsupported_attachment` and `ingest_paused`
   are ordinary rows under `Not posted`, one per attachment, carrying `Open settings` where
-  there is a setting that clears them. Folding them into one row per reason was built and
-  removed twice — see §18 #85.
+  a setting clears them. Folding them into one row per reason was built and
+  removed twice (see §18 #85).
 
 `unreadable_document` is suppressed **only** where `status = 'skipped'`. The same code on a
-`failed` row was written by the generic handler or inside the refund boundary, which is a
-crash, and stays a red row on `Not posted`.
+`failed` row was written by the generic handler or inside the refund boundary. That is a
+crash, and it stays a red row on `Not posted`.
 
-**And its corollary, added 2026-09-03: a document we charged for stays reviewable.** Every
-`pending_review` in the table above used to be `failed`, which threw away a reading the
-customer had paid for and left re-scanning the same file by hand as the only recovery. The
-reading is kept, the reason is recorded on the row, and the document lands in the queue
-where the one thing that can clear it — a person — already is. `_park_or_finish()` in
+**Its corollary, added 2026-09-03: a document we charged for stays reviewable.** Every
+`pending_review` in the table above used to be `failed`. That threw away a reading the
+customer had paid for and left re-scanning the same file by hand as the only recovery. Now the
+reading is kept, the reason is recorded on the row, and the document lands in the queue,
+where a person can clear it. `_park_or_finish()` in
 `_run_document` is the whole of that rule.
 
 Three post-extraction cases stay terminal, each for its own reason:
 
-- the **generic `except`**, because it can fire *after* `post_gljv` returned zero
-  (`_mark_submitted` and `_post_input_tax` both run past that point) and an Approve button
-  on a JV already in Carmen's books invites a double post;
-- the **refund boundary**, because the money went back and there is no reading to park —
-  `extracted` is dropped there before the re-raise so that is true by construction;
-- **`_already_pending`**, because the reviewable copy is already in the queue and parking a
+- The **generic `except`** stays terminal because it can fire *after* `post_gljv` returned zero
+  (`_mark_submitted` and `_post_input_tax` both run past that point), and an Approve button
+  on a JV already in Carmen's books invites a double post.
+- The **refund boundary** stays terminal because the money went back and there is no reading to park.
+  `extracted` is dropped there before the re-raise, so that is true by construction.
+- **`_already_pending`** stays terminal because the reviewable copy is already in the queue, and parking a
   second would put two identical rows in front of the reviewer. This is the only `_Skip`
   raised with `reviewable=False`.
 
 The single exception is the **refund boundary** in `_run_document()`: the `try` wrapping
 `create_task` + `extract_stateless` + `finalize_extraction`. Everything in it can fail
-without the model ever running — a dead pool connection, an OpenRouter socket that never
-opened — and that is our failure to deliver, so the credit goes back. `_Skip` therefore
-carries no refund flag at all; if you find yourself wanting one, the case belongs inside
+without the model ever running, for example a dead pool connection or an OpenRouter socket that never
+opened. That is our failure to deliver, so the credit goes back. `_Skip` therefore
+carries no refund flag at all. If you want one, the case belongs inside
 that boundary instead.
 
-This deliberately matches the wizard, which has always charged for a duplicate:
+This deliberately matches the wizard, which has always charged for a duplicate.
 `finalize_extraction` sets an `is_duplicate` flag rather than raising, so the wizard user
-pays for the read and sees the warning. Ingest used to refund the same event, which made
-one pipeline disagree with the other about what a document costs.
+pays for the read and sees the warning. Ingest used to refund the same event, so the
+two pipelines disagreed about what a document costs.
 
 **Published but not currently raised.** `../CARMEN_INTEGRATION.md §3.3` lists
 `out_of_credits`, `bank_not_identified` and `unbalanced_jv` alongside the codes above as the
-full contract vocabulary. None of the three appears in the current pipeline: running out of
+full contract vocabulary. None of the three appears in the current pipeline. Running out of
 credits fails earlier, inside `consume_document()`, before a `_Skip` with a `reason_code` is
-even constructed; bank identification failing degrades to the generic prompt rather than
-stopping; and `build_jv_rows()` either produces a balanced set of rows or none at all (which
-is `unreadable_document`). Treat those three as reserved for future use, not as codes a
-caller needs to handle today.
+even constructed. A bank identification failure degrades to the generic prompt and does not
+stop the run. `build_jv_rows()` produces either a balanced set of rows or none at all, and none is
+`unreadable_document`. Treat those three codes as reserved for future use. A
+caller does not need to handle them today.
 
 ## Migration lineage
 
-In order, with the *why* behind each — this sequence is also the fastest way to understand
+The table lists migrations in order, with the reason for each. It is also the fastest way to understand
 how the design changed (full narrative in [06-decision-log.md](06-decision-log.md)):
 
 | Migration | What it did |
@@ -238,15 +238,15 @@ how the design changed (full narrative in [06-decision-log.md](06-decision-log.m
 
 ## Deliberately not stored
 
-Attachment bytes and message bodies (beyond the ephemeral in-memory read needed to find a
-Gmail confirmation link) — consistent with the wider "no file storage,
+Attachment bytes and message bodies are not stored, beyond the ephemeral in-memory read needed to find a
+Gmail confirmation link. This is consistent with the wider "no file storage,
 extract-and-display" pattern documented in the root `CLAUDE.md` (*Key Design Decisions* →
 **No file storage**).
 
-Line items are the exception now, and only just: `review_payload` holds the extracted
-document — line items included — **while it is waiting for a human**, because there is
-nothing else to show them and no second extraction to fall back on. It is cleared the
+Line items are the one exception, and a narrow one. `review_payload` holds the extracted
+document, line items included, **while it is waiting for a human**, because there is
+nothing else to show them and no second extraction to fall back on. The system clears it the
 moment the document reaches a terminal state, so the steady state is still "no line items
-stored". While it waits it is encrypted at rest (decision #49), so a database reader sees a token, not the document. That is why a resolved row in the queue shows the JV it became rather than an
-amount: the amount is genuinely gone, and rendering `0.00` would be a wrong number instead
+stored". While it waits it is encrypted at rest (decision #49), so a database reader sees a token, not the document. That is why a resolved row in the queue shows the JV it became and not an
+amount. The amount is gone, and rendering `0.00` would show a wrong number instead
 of a missing one.
