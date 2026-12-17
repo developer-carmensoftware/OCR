@@ -1,7 +1,7 @@
-"""Email Automation — per-BU ingest settings and the seen-message ledger.
+"""Email Automation: per-BU ingest settings and the seen-message ledger.
 
-See supabase/migrations/20260803000000_email_automation.sql for why the ledger
-is a table of its own rather than a column on ocr_tasks.
+The ledger is its own table, not a column on ocr_tasks:
+supabase/migrations/20260803000000_email_automation.sql.
 """
 
 import uuid
@@ -37,24 +37,20 @@ class EmailIngestSettings(Base, TimestampMixin, WriterMixin):
     __tablename__ = "email_ingest_settings"
 
     tenant_id = Column(PGUUID(as_uuid=True), ForeignKey("tenants.id"), primary_key=True)
-    # AIAGENT+<tag>@… — identifies the BU from the envelope, before any LLM call.
-    # Nullable: allocated on the first successful enable, so a BU that never buys
-    # anything never consumes one. Never reissued once allocated.
+    # AIAGENT+<tag>@...: identifies the BU from the envelope, before any LLM call.
+    # Allocated on the first successful enable; never reissued.
     ingest_tag = Column(String(32), nullable=True)
     enabled = Column(Boolean, nullable=False, default=False)
     # The off→on edge, stamped by `save_settings`. Mail that arrived before it is skipped
-    # (`ingest_paused`) instead of replayed: switching the feature off means the customer
-    # is keying those documents by hand, and a manual Carmen entry is invisible to the
-    # duplicate guard. Null = no filtering. See the migration for the full reasoning.
+    # (`ingest_paused`), not replayed: the customer keyed those by hand, and a manual
+    # Carmen entry is invisible to the duplicate guard. Null = no filtering.
     enabled_at = Column(DateTime(timezone=True), nullable=True)
-    # False (default) = every document parks at pending_review for a human. True = post
-    # straight to Carmen, which is what the pipeline did before this column existed. The
-    # BU turns it on once it trusts the extraction; nothing turns it on automatically.
+    # False = every document parks at pending_review. True = post straight to Carmen
+    # when `_review_flags()` is empty (decision-log #24).
     auto_post = Column(Boolean, nullable=False, default=False, server_default=text("false"))
-    # The customer's own addresses. Empty = accept any sender; non-empty = the message
-    # must carry one of them in From/To/Cc. A second layer, not the routing key — these
-    # headers are composed by the sender, unlike the envelope tag. See the migration.
-    # People's addresses, so encrypted at rest; only Python compares them (`sender_allowed`).
+    # Empty = accept any sender; else the message must carry one in From/To/Cc. A second
+    # layer, not the routing key: the sender composes these headers. Encrypted at rest;
+    # only Python compares them (`sender_allowed`).
     owner_emails = Column(EncryptedJSON(), nullable=False, default=list)
     tax_ids = Column(_JSON, nullable=False, default=list)
     rules = Column(_JSON, nullable=False, default=list)
@@ -63,19 +59,12 @@ class EmailIngestSettings(Base, TimestampMixin, WriterMixin):
     carmen_uri = Column(Text, nullable=True)
     carmen_token_fp = Column(String(16), nullable=True)
     carmen_token_verified_at = Column(DateTime(timezone=True), nullable=True)
-    # Gmail's forwarding confirmation code, addressed to this BU's tag. Single-use and
-    # overwritten by the next one — the settings screen shows it so the customer can
-    # finish the handshake without anyone opening the shared mailbox.
-    #
-    # Kept, but expect it to be null: measured against four real confirmation mails on
-    # 2026-08-07 (Thai personal Gmail and English Workspace), Google no longer prints a
-    # code in the subject or the body at all — only the confirmation link. The subject
-    # still carries the vestigial "(" where "#code)" used to sit.
+    # Gmail's single-use forwarding confirmation code for this BU's tag. Expect null:
+    # Google no longer prints a code in the subject or body, only the confirmation link.
     gmail_confirm_code = Column(String(32), nullable=True)
     gmail_confirm_at = Column(DateTime(timezone=True), nullable=True)
-    # When the poll followed the confirmation link itself and Google accepted it. This is
-    # the handshake actually completing, which the code above no longer can — so it is
-    # what the settings screen reads to say "done" rather than "waiting for a code".
+    # When the poll followed the confirmation link and Google accepted it: what the
+    # settings screen reads to say "done".
     gmail_confirmed_at = Column(DateTime(timezone=True), nullable=True)
     # When a person last saved these settings. Written only by `save_settings`; opens the
     # per-minute confirmation sweep (`tags_awaiting_confirmation`). Not `updated_at`, which
@@ -106,38 +95,28 @@ class EmailDocument(Base, TenantFKMixin, TimestampMixin):
     doc_no = Column(String(100), nullable=True)
     jv_no = Column(String(50), nullable=True)
     reason_code = Column(String(50), nullable=True)
-    # Can name the addresses a refused mail carried (`sender_not_allowed`), which is how a
-    # reviewer spots a typo in a registered address — so encrypted, not masked (#50).
-    # reason_code is what SQL filters on; nothing compares this column in SQL.
+    # Can name the addresses a refused mail carried (`sender_not_allowed`), so encrypted
+    # (decision-log #49). SQL filters on reason_code, never on this column.
     error_message = Column(EncryptedText(), nullable=True)
     attempts = Column(Integer, nullable=False, default=0)
     # Set only while status == 'pending_review'; _finish clears it on every terminal
-    # transition. This is the one place extracted line items touch disk, and it lasts
-    # exactly as long as a human owes us a decision — see the migration for why that
-    # narrows "line items are NOT persisted" rather than repealing it. Encrypted at rest;
+    # transition. The one place extracted line items touch disk. Encrypted at rest;
     # `doc_type` stays readable because `ar_reconcile.latest_real_sample` filters on it.
     review_payload = Column(EncryptedJSON(clear=("doc_type",)), nullable=True)
-    # Who clicked approve/reject. Audit only: no FK, no enforcement — there is no users
-    # table, and any Carmen session for this BU can approve.
+    # Who clicked approve/reject. Audit only: no FK, there is no users table.
     reviewed_by = Column(String(36), nullable=True)
-    # Their display name at decision time. Denormalised because the usual route
-    # (tenant_lookup.username_map -> ocr_sessions) decays to a raw UUID once the session
-    # is 90 days scrubbed. Retention (`fn_purge_email_documents`) nulls it at 90 days as
-    # well — past that, "who approved this JV" is Carmen's audit trail, not ours.
+    # Their display name at decision time; denormalised because the ocr_sessions route
+    # decays once the session is scrubbed. `fn_purge_email_documents` nulls it at 90 days.
     reviewed_by_name = Column(String(100), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
-    # Somebody is approving or rejecting this row right now. A claim, not a status: it
-    # expires (`POSTING_CLAIM_TTL`) so a process that died mid-post cannot strand the
-    # document. See 20260925000000_email_documents_posting_claim.sql.
+    # Somebody is approving or rejecting this row now. A claim, not a status: it expires
+    # (`POSTING_CLAIM_TTL`) so a process that died mid-post cannot strand the document.
     posting_started_at = Column(DateTime(timezone=True), nullable=True)
-    # Somebody put this row away. Only ever set on a row with no `review_payload`: a parked
-    # document is retired with Reject, which records who and why, and two ways to retire a
-    # real document is worse than one. Dismissed rows leave the Review chip and stay
-    # visible under Not posted and Today — this is not a soft delete, and this table has
-    # no `deleted_at` for it to be confused with.
+    # Only set on a row with no `review_payload`: a parked document is retired with
+    # Reject, which records who and why. Dismissed rows leave the Review chip but stay
+    # visible under Not posted and Today; not a soft delete.
     dismissed_at = Column(DateTime(timezone=True), nullable=True)
-    # What our own MX concluded about the sender — `email_imap.auth_verdict`. Measurement
-    # only: nothing gates on it until real auto-forwards have been seen to pass.
+    # What our own MX concluded about the sender. Measurement only; nothing gates on it.
     auth_verdict = Column(String(100), nullable=True)
 
     __table_args__ = (
@@ -146,9 +125,9 @@ class EmailDocument(Base, TenantFKMixin, TimestampMixin):
 
 
 def shown_attachment(name: str | None) -> str:
-    """An `email_documents.attachment` for a screen — "" once retention has scrubbed it.
+    """An `email_documents.attachment` for a screen: "" once retention has scrubbed it.
 
-    `fn_purge_email_documents` writes `scrubbed:<id>` rather than "" because the column is
-    part of the unique key; that placeholder is storage, not something to show.
+    `fn_purge_email_documents` writes `scrubbed:<id>` because the column is part of the
+    unique key.
     """
     return "" if not name or name.startswith("scrubbed:") else name

@@ -2,8 +2,6 @@ import { apiFetch } from './client'
 import { API } from './endpoints'
 import type { Page } from './page'
 
-// ── Catalog ───────────────────────────────────────────────────────────────────
-
 export type PackKind = 'subscription' | 'topup'
 
 export type BillingPeriod = 'monthly' | 'annual'
@@ -17,8 +15,6 @@ export interface CreditPack {
   price_annual_thb?: number | null
   sort_order: number
 }
-
-// ── Orders & documents ────────────────────────────────────────────────────────
 
 export type OrderStatus = 'in_progress' | 'paid' | 'complete' | 'void' | 'on_hold'
 

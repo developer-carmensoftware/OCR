@@ -1,10 +1,10 @@
 """The approve/reject path against the real dev DB — regressions for two defects the
-2026-09-24 multi-BU QA run found (docs/email-automation/qa/2026-09-24-multi-bu-report.md).
+multi-BU QA run found (docs/email-automation/qa/2026-09-24-multi-bu-report.md).
 
-DEF-1 — `_claim_for_review` used to take `SELECT … FOR UPDATE` in a session that closed
-before `post_gljv` was awaited, so two concurrent approvals of one document (two reviewers
-in one BU — the bell notifies the whole BU) both posted a JV. Fixed with a claim that lives
-in the row (`email_documents.posting_started_at`): a compare-and-set taken before Carmen is
+DEF-1 — `_claim_for_review` must claim in the row (`email_documents.posting_started_at`),
+not take `SELECT … FOR UPDATE` in a session that closes before `post_gljv` is awaited:
+that lets two concurrent approvals of one document (two reviewers in one BU — the bell
+notifies the whole BU) both post a JV. The claim is a compare-and-set taken before Carmen is
 called, given back on every path that does not finish, and expiring after
 `POSTING_CLAIM_TTL` so a dead process cannot strand the document.
 
@@ -194,7 +194,7 @@ def _approve(doc_id, tenant_id, marker, **kw):
     )
 
 
-# ── DEF-1 — one document, one JV ──────────────────────────────────────────────
+# DEF-1 — one document, one JV
 
 
 async def test_two_concurrent_approvals_post_exactly_once(real_engine, tenants):
@@ -293,7 +293,7 @@ async def test_a_live_claim_turns_a_second_approve_away(real_engine, tenants):
     assert (await _doc_row(real_engine, doc_id))["status"] == "pending_review"
 
 
-# ── DEF-2 — the card that gets stamped is this BU's own ───────────────────────
+# DEF-2 — the card that gets stamped is this BU's own
 
 
 async def test_approve_cannot_stamp_another_tenants_card(real_engine, tenants):

@@ -1,9 +1,8 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react'
 import { LazyMotion, domAnimation } from 'framer-motion'
 
-// Theme is applied by an inline script in index.html, which runs before the static loader
-// paints — early enough that dark-mode users never see the light loader. Nothing to do
-// here; useDarkMode reads and toggles document.documentElement.dataset.theme from now on.
+// Theme is applied by an inline script in index.html, before the static loader paints, so
+// dark-mode users never see the light loader; useDarkMode takes over from there.
 
 import ReactDOM from 'react-dom/client'
 import { Toaster } from 'sonner'
@@ -25,7 +24,6 @@ function dismissInitialLoader() {
   const overlay = document.getElementById('app-loader')
 
   if (bar) {
-    // Flash bar to 100% then fade it out
     bar.style.transition = 'width 0.25s ease, opacity 0.3s ease 0.25s'
     bar.style.width = '100%'
     bar.style.opacity = '0'
@@ -47,10 +45,10 @@ const Pricing = lazy(() => import('@/features/billing/pages/Pricing'))
 const OrderHistory = lazy(() => import('@/features/billing/pages/OrderHistory'))
 const EmailSettings = lazy(() => import('@/features/email-settings/pages/EmailSettings'))
 
-// Admin pages
+// The admin dashboard is reached only through lazy(import()), which keeps it out of the main
+// bundle (ESLint no-restricted-imports bars a static import from anywhere else).
 const AdminRouter = lazy(() => import('@/features/admin/pages/AdminRouter'))
 
-// Order Review — standalone page (own shell, reuses admin auth)
 const OrderReviewShell = lazy(() => import('@/features/admin/pages/order-review/OrderReviewShell'))
 
 function getRoute(): string {
@@ -94,7 +92,7 @@ function Router() {
     return () => window.removeEventListener('ocr:open-topup', toPricing)
   }, [])
 
-  // Order Review — standalone page, its own shell, reuses admin auth.
+  // Standalone page: its own shell, reuses admin auth.
   if (route === 'order-review') {
     return (
       <Suspense fallback={<PageSkeleton />}>
@@ -105,7 +103,7 @@ function Router() {
     )
   }
 
-  // Admin section — has its own auth, separate from Carmen
+  // Admin has its own auth, separate from Carmen's.
   if (route.startsWith('admin')) {
     return (
       <Suspense fallback={<PageSkeleton />}>
@@ -121,14 +119,14 @@ function Router() {
     // module's first screen — the queue. The wizard is somewhere you go on purpose.
     if (sub === 'mapping') Page = <Mapping />
     else if (sub === 'ar-settings') {
-      // Merged into the mapping page 2026-09-22 (decision #3) — redirect rather than
+      // Merged into the mapping page (decision-log #29) — redirect rather than
       // 404 a bookmark or a stale link, preserving `?bank=` so it still lands on the
       // bank the caller meant. `replace` so Back does not bounce through the old URL.
       const query = window.location.hash.split('?')[1]
       window.location.replace(`#/CreditCardOCR/mapping${query ? `?${query}` : ''}`)
       Page = <Mapping />
     } else if (sub === 'manual') Page = <ManualScan />
-    // AI JV Automation settings (decision #34). Opened from Carmen's menu and from the
+    // AI JV Automation settings (decision-log #34). Opened from Carmen's menu and from the
     // queue's fix buttons; deliberately not a Home tile — Carmen's menu is the front door.
     else if (sub === 'email-settings') Page = <EmailSettings />
     // `/review?id=…` is the queue with a document open over it. Same component, so
@@ -137,7 +135,7 @@ function Router() {
   } else if (route.startsWith('apinvoice')) {
     Page = <APInvoice />
   } else if (route === 'email-settings') {
-    // Moved under the module it configures 2026-10-01. Redirect, keeping the query, so a
+    // Lives under the module it configures. Redirect, keeping the query, so a
     // Carmen menu link built against the old path still signs in (`?token=` rides along).
     const query = window.location.hash.split('?')[1]
     window.location.replace(`#/CreditCardOCR/email-settings${query ? `?${query}` : ''}`)
@@ -193,5 +191,4 @@ root.render(
   </ErrorBoundary>
 )
 
-// Hand off from the static HTML loader to the React app
 dismissInitialLoader()

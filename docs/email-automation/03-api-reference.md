@@ -1,17 +1,17 @@
 # API Reference
 
-Two routers, two auth models, and the split is the point.
+There are two routers with two auth models. Keep them apart.
 
 `backend/app/routers/email_automation/settings_api.py` (prefix `/api/v1/carmen`, tag `Email Automation`)
 answers **Carmen's server**, authenticated by replaying the customer's own Carmen token.
-Seven are the Settings/notifications API Carmen calls (six also documented, in Thai, for
-Carmen's own developers in [`../CARMEN_API_SPEC.md`](../CARMEN_API_SPEC.md)); the two ingest
+Seven routes are the Settings/notifications API that Carmen calls. Six of them are also documented, in Thai, for
+Carmen's own developers in [`../CARMEN_API_SPEC.md`](../CARMEN_API_SPEC.md). The two ingest
 routes are cron-only and appear in no other document.
 
 `backend/app/routers/email_automation/review.py` (prefix `/api/v1/email`, tag `Email Review`) answers
-**our own frontend** at `#/CreditCardOCR`, where the user already holds a session JWT, so it
-uses `get_current_session` like every other tenant-facing route in the app. It is what the
-human-in-the-loop queue reads and writes — see
+**our own frontend** at `#/CreditCardOCR`. The user already holds a session JWT there, so the router
+uses `get_current_session` like every other tenant-facing route in the app. The
+human-in-the-loop queue reads and writes through it. See
 [07-human-in-the-loop.md](07-human-in-the-loop.md).
 
 ## Endpoints
@@ -26,6 +26,8 @@ human-in-the-loop queue reads and writes — see
 | DELETE | `/api/v1/carmen/settings/token?uri=&bu=` | Caller | Drop our copy (does **not** revoke it on Carmen's side) |
 | GET | `/api/v1/carmen/notifications?uri=&bu=&since=` | Caller | `{"has_notification": bool}` — a badge, not a feed. **Interim poll substitute** for the unbuilt webhook (`../CARMEN_INTEGRATION.md §3.2`) |
 | POST | `/api/v1/carmen/email-ingest/run?limit=1..100` | `require_maintenance_auth` | Run one mailbox poll |
+| POST | `/api/v1/carmen/email-ingest/confirmations` | `require_maintenance_auth` | Follow any Gmail forwarding-confirmation link in the mailbox. The `email-confirm` cron runs it every minute |
+| POST | `/api/v1/carmen/email-ingest/purge?dry_run=` | `require_maintenance_auth` | Move mail older than `IMAP_HOLD_DAYS` (14) to the Trash. The `email-mailbox-purge` cron runs it daily; `dry_run` only counts |
 | POST | `/api/v1/carmen/email-ingest/health` | `require_maintenance_auth` | Re-verify every enabled BU's stored credential |
 
 ### The review queue (`/api/v1/email`, session JWT)
@@ -39,22 +41,22 @@ human-in-the-loop queue reads and writes — see
 | POST | `/api/v1/email/documents/{id}/reject` | Terminal, optional reason → `204` |
 
 > `auto_post` is **read** here (`GET /email/status`) and written nowhere in this app. It is
-> one field of the BU's settings, and `PUT /api/v1/carmen/settings` is its only writer —
-> behind the settings screen, `#/CreditCardOCR/email-settings` (decision-log #34). The `PUT /api/v1/email/settings/auto-post` that used to sit
-> in this table was deleted on 2026-09-08: two writers for one boolean meant an unrelated
+> one field of the BU's settings, and `PUT /api/v1/carmen/settings` is its only writer,
+> behind the settings screen `#/CreditCardOCR/email-settings` (decision-log #34). The `PUT /api/v1/email/settings/auto-post` that used to sit
+> in this table was deleted on 2026-09-08. With two writers for one boolean, an unrelated
 > settings save could turn review back on behind the customer's back
 > ([CARMEN_INTEGRATION.md §2.7](../CARMEN_INTEGRATION.md)).
 
-`tab` is one of `review` · `posted` · `problem` · `skipped`, and is a *group* of ledger
-statuses rather than one: `problem` is `failed` + `rejected` (they differ in who decided,
-which the row shows, but not in what is owed) and `skipped` absorbs `received` so a row
+`tab` is one of `review` · `posted` · `problem` · `skipped`. It names a group of ledger
+statuses, not one status. `problem` is `failed` + `rejected` (they differ in who decided,
+which the row shows, but not in what is owed). `skipped` absorbs `received`, so a row
 stuck mid-flight is still findable. An unknown value falls back to `review`.
 
 > ⚠️ **`GET /email/documents` is not what the screen reads.** It is the older, email-only
-> list, and its four `TABS` are not the chips — the queue has used the activity table below
-> since 2026-08-31, and `/email/status`'s per-tab `counts` are deliberately ignored by the
-> browser (`emailReview.ts`). Nothing has been deleted because approve/reject still live on
-> this router; the vocabulary below is the live one.
+> list, and its four `TABS` are not the chips. The queue has used the activity table below
+> since 2026-08-31, and the browser deliberately ignores `/email/status`'s per-tab `counts`
+> (`emailReview.ts`). Nothing has been deleted, because approve and reject still live on
+> this router. The vocabulary below is the live one.
 
 ### The activity table (`/api/v1/credit-card`, session JWT)
 
@@ -65,15 +67,15 @@ stuck mid-flight is still findable. An unknown value falls back to `review`.
 | POST | `/api/v1/credit-card/activity/{card_id}/input-tax/keyed` | "Keyed in Carmen already": settles it with no Carmen call (`input_tax_keyed`, `input_tax_by`). Still allowed after the claim window closes. 204 / 404 / 409 as above |
 | GET | `/api/v1/credit-card/activity/{card_id}/input-tax` | `{owed}` alone when nothing is owed — the manual wizard asks before it offers a posted draft back. When owed, also the late dialog's prefill: `doc_no`, `doc_date`, `bank_code`, `branch_no`, `commis_amt`, `tax_amt`, the bank's registered `vendor_name`/`tax_id`, `periods` (oldest = default) and `expired`. 404 for a deleted or another BU's card. `card_id` is on every activity row that has a card; an email row's own `id` is its ledger row |
 
-What `#/CreditCardOCR` actually lists, and a strictly wider question than
-`GET /email/documents` (which still exists and is still email-only). Each row carries
-`source: email|manual`, and a manual row is a `credit_cards` entry with `submitted_at IS NOT
-NULL` and no `email_documents` row pointing at its task — email ingest writes both, so
+This table is what `#/CreditCardOCR` actually lists. It is a wider question than
+`GET /email/documents`, which still exists and is still email-only. Each row carries
+`source: email|manual`. A manual row is a `credit_cards` entry with `submitted_at IS NOT
+NULL` and no `email_documents` row pointing at its task. Email ingest writes both, so
 without that anti-join one forwarded statement is listed under each source.
 
-**`filter` is `all` · `today` · `review` · `success` · `unposted`**; unknown falls back to
-`all`. Two are chips on screen — `review` and `all` — and the All chip's dropdown narrows
-the log to `today`, `success` or `unposted` (§24). They are **not** a grouping of statuses —
+**`filter` is `all` · `today` · `review` · `success` · `unposted`**. An unknown value falls back to
+`all`. Two are chips on screen, `review` and `all`. The All chip's dropdown narrows
+the log to `today`, `success` or `unposted` (§24). They are **not** a grouping of statuses.
 `_chip_expr()` in `services/credit_card/activity.py` is the single definition, as a SQL `CASE` the
 list filters on and the counts group by:
 
@@ -85,7 +87,7 @@ list filters on and the counts group by:
 | `unposted` | **it did not become a JV**: rejections, charged failures, a `received` row the pipeline never finished, and the pre-charge refusals a person can clear from settings — all of them as ordinary rows, one per attachment |
 | `all` | no predicate at all — the module's log, and the only view holding the bucket below |
 
-Plus one **bucket with no filter of its own**, and what fills it is *volume* rather than the
+One more **bucket has no filter of its own**. Volume fills it, not the
 charge (§18 #83). It cannot be passed as `filter`, appears in `counts`, and is listed in
 place under `today` and `all`:
 
@@ -93,14 +95,14 @@ place under `today` and `all`:
 |---|---|
 | `noise` | `status = 'skipped'` **and** `reason_code = 'unreadable_document'` — fires per *attachment* on legitimate mail. The status test is load-bearing: the same code on a `failed` row is a crash inside the refund boundary |
 
-The **four ledger buckets** partition the ledger — exactly one each — so `counts["all"]` is a
-true total rather than a sum of overlapping piles.
+The **four ledger buckets** partition the ledger. Each row is in exactly one, so `counts["all"]` is a
+true total and not a sum of overlapping piles.
 
 **No dot** (§24). `attention`, `unseen` and `POST /activity/seen` are gone, and
-`email_queue_seen` with them (migration `20261028000000`).
+`email_queue_seen` went with them (migration `20261028000000`).
 
-**No dismissal** (§18 #86). `dismissed_at` survives as a column nothing reads or writes any
-more: both `POST /activity/{id}/dismiss` and the per-cause `POST /activity/dismiss` are gone.
+**No dismissal** (§18 #86). `dismissed_at` survives as a column that nothing reads or writes any
+more. Both `POST /activity/{id}/dismiss` and the per-cause `POST /activity/dismiss` are gone.
 A row under `Not posted` accumulates there like every failure and rejection beside it.
 
 See [`07-human-in-the-loop.md §9`](07-human-in-the-loop.md) for the table, §12 for the chips
@@ -109,56 +111,56 @@ and the dot, §13 for the re-key on who can act, §14 for the charge split and `
 
 **`auto_post` is a field of `PUT /api/v1/carmen/settings` and has no route of its own**
 (§21 #98, 2026-09-08). It used to have one, on the reasoning that the settings endpoint is a
-full replace and flipping the switch through it would rewrite the BU's rules and PDF
-passwords on the way. True, and answered by sending them back unchanged — which is what the
-settings screen does anyway. What the separate route actually bought was a **second writer**,
-and that is what let an ordinary settings save reset the switch. The field now merges on
+full replace, so flipping the switch through it would rewrite the BU's rules and PDF
+passwords. That is true, and the answer was to send them back unchanged, which the
+settings screen does anyway. The separate route actually bought a **second writer**,
+and that let an ordinary settings save reset the switch. The field now merges on
 omit, so a caller that does not send it changes nothing.
 
 ## Auth model
 
-Two callers are accepted (`_caller()`, `email_automation.py:130`):
+Two callers are accepted (`_caller()`, `routers/email_automation/settings_api.py`):
 
-1. **`Bearer <admin JWT>`** — our own operator path, for fixing a customer's settings
-   without asking them for a token. Decoded with `decode_admin_principal`
-   (`admin/deps.py`), then held to the same two checks every other admin surface applies:
-   - the principal must carry **`configs:write`** — on the reads too. Deliberately not
+1. **`Bearer <admin JWT>`** is our own operator path, for fixing a customer's settings
+   without asking them for a token. The router decodes it with `decode_admin_principal`
+   (`admin/deps.py`) and applies the same two checks as every other admin surface:
+   - The principal must carry **`configs:write`**, on the reads too. It is deliberately not
      `configs:read`, because the seeded `viewer` role holds every `*:read` permission and
      a GET here returns the BU's `ingest_address`, which *is* the capability to post a
      document into that BU's Carmen books (`_fresh_tag`, "guessable is a bypass").
-   - `tenant_scope` is enforced in `_resolve()`: a scoped operator may act on that tenant
+   - `tenant_scope` is enforced in `_resolve()`. A scoped operator may act on that tenant
      and no other. `tenant_scope == ""` is global, unchanged.
 
-   A signed token on its own authorises nothing. This path proves nothing against Carmen —
-   there is no customer token to prove — so the permission and the scope *are* its boundary.
-2. **Anything else, taken verbatim as a Carmen token** — the same
-   `Authorization: <token>` shape every other call in Carmen's world uses, with an optional
-   `CarmenToken ` prefix stripped for compatibility. There is no API key: the token *is*
-   the credential, and it's proven by calling the customer's own Carmen
+   A signed token on its own authorises nothing. This path proves nothing against Carmen,
+   because there is no customer token to prove, so the permission and the scope *are* its boundary.
+2. **Anything else is taken verbatim as a Carmen token.** It has the same
+   `Authorization: <token>` shape as every other call in Carmen's world, with an optional
+   `CarmenToken ` prefix stripped for compatibility. There is no API key. The token *is*
+   the credential, and the router proves it by calling the customer's own Carmen
    (`_resolve()` → `_validate_token()`), not by checking a signature we hold.
 
-`uri` + `bu` in the request body/query are not a claim that's checked against a scope —
-they're what the token is proven *against*. A valid token for host X can manage any BU
+`uri` + `bu` in the request body or query are not a claim checked against a scope.
+They are what the token is proven *against*. A valid token for host X can manage any BU
 under X, because one host is always one corporate group. See
-[02-architecture.md — Diagram 3](02-architecture.md#diagram-3--settings-api-auth-proof-not-assertion)
+[02-architecture.md, Diagram 3](02-architecture.md#diagram-3--settings-api-auth-proof-not-assertion)
 for the full sequence.
 
 ### Abuse guards on the unauthenticated probe surface
 
 A request with an invalid token still costs a DB read, a DNS lookup and an outbound HTTP
-call before it's known to be junk. Three layers keep that cheap (`email_automation.py:58-118`):
+call before it's known to be junk. Three layers keep that cheap (`routers/email_automation/settings_api.py`):
 
-1. `_token_is_plausible()` — a Carmen token is `<hash>|<user_uuid>`; requiring the `|`
+1. `_token_is_plausible()`. A Carmen token is `<hash>|<user_uuid>`. Requiring the `|`
    separator and a length ≤ 512 drops random junk with no I/O.
-2. `_settings_limiter` (20 calls/60s per IP) then `_probe_ceiling` (300 calls/60s global) —
-   per-IP alone is the wrong axis for distributed traffic; the global ceiling also stops
+2. `_settings_limiter` (20 calls/60s per IP) then `_probe_ceiling` (300 calls/60s global).
+   A per-IP limit alone fails against distributed traffic. The global ceiling also stops
    this endpoint being used to flood a customer's own Carmen.
-3. A 30-second negative cache of rejected `(token, origin)` pairs — **successes are never
-   cached**. A stale "yes" would be a security hole (the token could be revoked a minute
-   later); a stale "no" costs nothing, since a real user re-authenticates and gets a
+3. A 30-second negative cache of rejected `(token, origin)` pairs. **Successes are never
+   cached.** A stale "yes" would be a security hole, because the token could be revoked a minute
+   later. A stale "no" costs nothing, because a real user re-authenticates and gets a
    different token.
 
-None of this stops a volumetric DDoS — that belongs at the network edge. It stops a small
+None of this stops a volumetric DDoS, which belongs at the network edge. It stops a small
 amount of junk traffic from costing a large amount of work.
 
 ## Status codes
@@ -172,8 +174,8 @@ amount of junk traffic from costing a large amount of work.
 | `409` | Tax ID already registered to a different BU | Surface to the user — usually a copy-paste mistake |
 | `422` | Per-field validation failure | Render `errors[]` inline |
 
-`401` and `502` are deliberately distinct: one means the user's Carmen session expired, the
-other means their own Carmen server is unreachable. Conflating them on screen blames the
+`401` and `502` are deliberately distinct. `401` means the user's Carmen session expired.
+`502` means their own Carmen server is unreachable. Showing one for the other blames the
 user's login for a problem that isn't theirs.
 
 ## `422` error shape
@@ -206,22 +208,22 @@ Validation codes, all raised from `save_settings()` (`email_automation/ingest_se
 
 ## `PUT /settings` — full-replace semantics
 
-The payload replaces the BU's rule list wholesale — **send the complete current list, not
+The payload replaces the BU's rule list wholesale. **Send the complete current list, not
 a delta.** A rule's `pdf_password` field is the one exception to "whatever you send is what
-gets stored": omit it to keep the existing password, send `""` to clear it, send a value to
-set it (`_merge_rule()`, `email_automation/ingest_settings.py:534`).
+gets stored". Omit it to keep the existing password, send `""` to clear it, or send a value to
+set it (`_merge_rule()`, `email_automation/ingest_settings.py`).
 
-The ingest tag is allocated inside this call, and only here — the first time `enabled` is
+The ingest tag is allocated inside this call and only here, the first time `enabled` is
 set `true` for a BU that doesn't already have one (`save_settings():516`). It is never
 reissued afterward, including across disable → re-enable or a lapsed package.
 
 ## `PUT /settings/token`
 
-`uri` here is an identity input only — used to look up the tenant by `(host, bu)` and then
-discarded. The origin the token is verified against, and later posts to, is always rebuilt
-from `tenants.host` (`_safe_carmen_uri()`), never taken from the payload — so a caller can
-never verify against one Carmen and have JVs posted to another. The token is checked with a
-live `GET /Carmen.API/api/interface/department` call **before** anything is written; a
+`uri` here is an identity input only. The router uses it to look up the tenant by `(host, bu)` and then
+discards it. The origin the token is verified against, and later posts to, is always rebuilt
+from `tenants.host` (`_safe_carmen_uri()`) and never taken from the payload. A caller can
+therefore never verify against one Carmen and have JVs posted to another. The token is checked with a
+live `GET /Carmen.API/api/interface/department` call **before** anything is written. A
 rejected token leaves the database untouched.
 
 ```jsonc
@@ -234,8 +236,8 @@ rejected token leaves the database untouched.
 }
 ```
 
-`DELETE` removes only our copy — Carmen must revoke the credential on its own side, since a
-copy we deleted is still live everywhere else.
+`DELETE` removes only our copy. Carmen must revoke the credential on its own side, because a
+credential we deleted is still live everywhere else.
 
 ## `GET /settings` response shape
 
@@ -275,10 +277,10 @@ POST /api/v1/carmen/email-ingest/run?limit=20
 Authorization: Bearer <INTERNAL_JOB_TOKEN>
 ```
 
-Runs one poll synchronously and returns the summary — see
-[02-architecture.md — Diagram 5](02-architecture.md#diagram-5--one-poll). `limit` bounds
-messages fetched this poll (1–100; default is `IMAP_BATCH_SIZE`). Returns
-`{"status": "disabled", "reason": "IMAP not configured"}` when `IMAP_HOST` is empty, without
+Runs one poll synchronously and returns the summary. See
+[02-architecture.md, Diagram 5](02-architecture.md#diagram-5--one-poll). `limit` bounds
+messages fetched this poll (1–100; default is `IMAP_BATCH_SIZE`). When `IMAP_HOST` is empty, it returns
+`{"status": "disabled", "reason": "IMAP not configured"}` without
 touching a mailbox.
 
 ```jsonc
@@ -286,17 +288,17 @@ touching a mailbox.
 ```
 
 `pending_review` counts documents parked for a human this poll. On a BU with `auto_post`
-off — the default — `posted` stays `0` and this is the number that moves. With it on, both
-move: `auto_post` posts only what `_review_flags()` had nothing to say about, so a flagged
-document lands here rather than in `posted`.
+off (the default), `posted` stays `0` and `pending_review` is the number that moves. With it on, both
+move. `auto_post` posts only what `_review_flags()` had nothing to say about, so a flagged
+document lands in `pending_review`, not in `posted`.
 
 ## `POST /email-ingest/health`
 
 Re-proves every `enabled=true` BU's stored Carmen credential with the same
-`GET /department` call `verify_token()` uses at write time. Carmen tokens don't expire, so
-this is the only substitute for one — without it, the first symptom of a revoked credential
-is a real document failing to post. Clears `carmen_token_verified_at` on failure rather than
-deleting the token, since a transient Carmen outage looks identical to a revocation.
+`GET /department` call that `verify_token()` uses at write time. Carmen tokens don't expire, so
+this call is the only substitute for expiry. Without it, the first symptom of a revoked credential
+is a real document failing to post. On failure it clears `carmen_token_verified_at` and keeps
+the token, because a transient Carmen outage looks identical to a revocation.
 
 ```jsonc
 { "checked": 12, "ok": 11, "failed": 1 }
@@ -315,10 +317,10 @@ deleting the token, since a transient Carmen outage looks identical to a revocat
 { "jv_no": "JV-9001", "tax_note": null }
 ```
 
-`rows` are sent, not rebuilt server-side: the screen derives them against the live
+The client sends `rows`, and the server does not rebuild them. The screen derives them against the live
 accounting config, so rebuilding would risk posting something other than what the person
-approved. Synchronous on purpose — Carmen rejects JVs for reasons only a human can fix, and
-telling them ten minutes later in a notification wastes the fact that they are sitting
+approved. The call is synchronous on purpose. Carmen rejects JVs for reasons only a human can fix, and
+telling the reviewer ten minutes later in a notification wastes the fact that they are sitting
 right there.
 
 | Status | When | What the row does |
@@ -330,5 +332,5 @@ right there.
 | `503` | Carmen unreachable | Stays `pending_review`. *Check whether the JV posted before approving again* |
 
 Both `/email-ingest/*` routes share `require_maintenance_auth`
-(`backend/app/routers/admin/deps.py:78`) — admin JWT **or** `INTERNAL_JOB_TOKEN` via
-constant-time compare, the same auth every other pg_net cron callback in this codebase uses.
+(`backend/app/routers/admin/deps.py`). They accept an admin JWT **or** `INTERNAL_JOB_TOKEN` via
+constant-time compare, the same auth that every other pg_net cron callback in this codebase uses.

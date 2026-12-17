@@ -7,8 +7,6 @@ from app.models.enums import FieldName, TaskStatus
 from app.utils.bank_detect import BANK_CODES
 from app.utils.date_parsing import format_doc_date
 
-# ── Credit Card ───────────────────────────────────────────────────────────────
-
 
 class CreditCardTransactionSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -45,9 +43,6 @@ class CreditCardSchema(BaseModel):
         return format_doc_date(v)
 
 
-# ── OCR Task ──────────────────────────────────────────────────────────────────
-
-
 class OCRTaskResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -73,9 +68,6 @@ class OCRUploadResponse(BaseModel):
     total_files: int
 
 
-# ── Extraction (LLM output — not DB schema) ───────────────────────────────────
-
-
 class ExtractedDetailRow(BaseModel):
     transaction: str | None = None
     pay_amt: str | None = None
@@ -87,15 +79,12 @@ class ExtractedDetailRow(BaseModel):
 class ExtractionWarning(BaseModel):
     """Something the reviewer should check, named rather than narrated.
 
-    The normalizers used to compose the sentence here, which made every warning banner
-    English on two screens that are otherwise bilingual — this process cannot know who is
-    reading. So the finding travels as a code plus the numbers it needs, and the UI writes
-    the sentence in the reader's language (`warningText` in `lib/reviewReasons.ts`).
+    The finding travels as a code plus the numbers it needs, and the UI writes the sentence
+    in the reader's language (`warningText` in `shared/lib/reviewReasons.ts`).
 
-    **A bare string still validates**, becoming `legacy` with the text in `params`. Two
-    reasons it has to: `review_payload` holds the extraction of every document already
-    waiting in a queue, and `approve_document` re-validates it — a parked document must not
-    become unapprovable because the shape moved underneath it.
+    **A bare string still validates**, becoming `legacy` with the text in `params`:
+    `review_payload` holds extractions already waiting in a queue and `approve_document`
+    re-validates them, so a parked document must stay approvable.
     """
 
     code: str
@@ -104,8 +93,7 @@ class ExtractionWarning(BaseModel):
     @field_validator("params", mode="before")
     @classmethod
     def _stringify(cls, v):
-        """Numbers arrive formatted for reading (`"1,234.56"`), but a caller passing a float
-        should not silently produce `{"gap": 10.0}` that the UI prints as `10`."""
+        """Numbers arrive formatted (`"1,234.56"`); a float must not become `{"gap": 10.0}`, which the UI prints as `10`."""
         return {k: str(x) for k, x in (v or {}).items()}
 
 
@@ -165,7 +153,7 @@ class ExtractedCreditCardData(BaseModel):
     @field_validator("warnings", mode="before")
     @classmethod
     def _accept_legacy_warnings(cls, v):
-        """A queue full of documents parked before this shape existed still has to open."""
+        """Documents parked before this shape existed must still open."""
         return [as_warning(w) for w in (v or [])]
 
     @field_validator("bank_code", mode="before")
@@ -191,9 +179,6 @@ class ExtractedCreditCardData(BaseModel):
             if len(digits) == 13 and digits not in out:
                 out.append(digits)
         return out
-
-
-# ── Correction Feedback ───────────────────────────────────────────────────────
 
 
 class CorrectionFeedbackRequest(BaseModel):
@@ -225,8 +210,6 @@ class CorrectionFeedbackBatchResponse(BaseModel):
     saved: int
     skipped: int
 
-
-# ── Bug Report ────────────────────────────────────────────────────────────────
 
 _MAX_SCREENSHOT_B64_LEN = 1_400_000  # ~1 MB binary → ~1.37 MB base64
 

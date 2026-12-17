@@ -86,8 +86,8 @@ def test_siampay_only_line_fee_present():
 def test_lone_pay_amt_treated_as_fee_before_vat():
     # The combined-prompt bug: the LLM drops the footer TOTAL row and misplaces
     # the line fee into pay_amt (shared OUTPUT_RULES "gross sale amount"). A
-    # lone figure is now read as the FEE before VAT, never as a VAT-inclusive
-    # grand total (the old behavior re-derived 24.24/346.23 here — wrong).
+    # lone figure is read as the FEE before VAT, never as a VAT-inclusive
+    # grand total (re-deriving it gave 24.24/346.23 here — wrong).
     ext = _extracted(pay_amt="370.47")
     _normalize_fee_invoice(ext, "PAYPAL")
     r = _row(ext)
@@ -144,8 +144,7 @@ def test_ten_percent_vat_passes_through_as_printed():
 
 
 def test_ten_percent_grand_and_vat_pair():
-    # (grand, vat) at 10% — the single-rate disambiguation used to misread this
-    # as (fee, vat) and fabricate grand = 120.00.
+    # (grand, vat) at 10% — must not be misread as (fee, vat), which fabricates grand = 120.00.
     ext = _extracted(pay_amt="110.00", tax_amt="10.00")
     _normalize_fee_invoice(ext, "KTC")
     r = _row(ext)
@@ -176,7 +175,7 @@ def test_four_distinct_values_finds_reconciling_triple():
     )
 
 
-# ── BAY statement normalization (QA round 2 screenshot numbers) ───────────────
+# BAY statement normalization (QA round 2 screenshot numbers)
 
 
 def _bay_extracted(rows: list[dict]) -> ExtractedCreditCardData:
@@ -286,7 +285,7 @@ def test_bay_existing_row_tax_untouched():
 
 
 def test_bay_mixed_prefilled_and_blank_rows_dont_double_count_vat():
-    # QA regression: one row already has a (correct) tax_amt, the other two are
+    # One row already has a (correct) tax_amt, the other two are
     # blank. total_vat (184.02) must be reduced by the pre-filled 0.95 before
     # being spread across the blank rows — not spread in full on top of it.
     rows = [
@@ -303,7 +302,7 @@ def test_bay_mixed_prefilled_and_blank_rows_dont_double_count_vat():
     assert round(spread, 2) == 184.02  # not 184.02 + 0.95
 
 
-# ── Unified fee-invoice shape: line rows + TOTAL summary row (real doc numbers) ──
+# Unified fee-invoice shape: line rows + TOTAL summary row (real doc numbers)
 # All 4 processors print N fee lines + a footer (Subtotal/VAT/Grand). The prompt
 # emits the footer as a "TOTAL" summary row; the backend spreads its printed VAT
 # across the lines (rate-agnostic) and drops the summary row.
@@ -436,14 +435,11 @@ def test_legacy_single_row_without_summary_still_reconciles():
     assert ext.warnings == []
 
 
-# ── New defects fixed together with the combined-prompt bug ───────────────────
-
-
 def test_ghl_misplaced_line_amount_in_pay_amt():
     # Real GHL doc: no TOTAL row survived at all (combined prompt dropped it),
     # and the lone line figure landed in pay_amt instead of commis_amt. Must
     # reconstruct the printed Subtotal 37,059.56 / VAT 2,594.17 / Grand 39,653.73
-    # — not the old grand-branch's wrong 34,635.10 / 2,424.46.
+    # — not the wrong 34,635.10 / 2,424.46 a grand-based branch derives.
     ext = _bay_extracted([{"transaction": "TRANSACTION FEE 30-05-2026", "pay_amt": "37,059.56"}])
     _normalize_fee_invoice(ext, "GHL")
     assert len(ext.details) == 1
@@ -640,7 +636,7 @@ def test_lone_summary_row_is_not_stripped_to_empty():
     assert ext.warnings == []
 
 
-# ── Plain statement banks (BBL/KBANK/SCB): strip leaked non-card rows ──────────
+# Plain statement banks (BBL/KBANK/SCB): strip leaked non-card rows
 
 
 def test_strip_real_scb_zero_rows_total_wht_and_net_amount():
@@ -709,7 +705,7 @@ def test_strip_real_scb_zero_rows_total_wht_and_net_amount():
     # anchored on NET AMOUNT, which `_is_summary_row` also matches).
     _strip_noncard_rows(ext, "SCB")
     assert [r.transaction for r in ext.details] == ["VSA-INT-P", "VSA-INT", "MCA-INT-P", "MCA-INT"]
-    # Column sums are now the real totals, not double-counted / padded with zeros.
+    # Column sums are the real totals, not double-counted / padded with zeros.
     assert sum(float(r.pay_amt.replace(",", "")) for r in ext.details) == 17950.00
     # Σ lines == the printed TOTAL (17,950.00), so a complete statement says nothing.
     assert ext.warnings == []
@@ -741,12 +737,12 @@ def test_strip_keeps_normal_card_rows_when_no_noncard_row():
     assert len(ext2.details) == 1
 
 
-# ── Hardening: classifier precision, reconciliation, blank lines, negatives ────
+# Hardening: classifier precision, reconciliation, blank lines, negatives
 
 
 def test_subscription_fee_line_not_stripped_as_subtotal():
     # B1: a real fee line named "Sub…" must survive — the anchored subtotal match
-    # no longer swallows it the way the old startswith("SUB") did.
+    # must not swallow it the way a startswith("SUB") would.
     ext = _bay_extracted(
         [
             {"transaction": "Subscription Fee", "commis_amt": "100.00"},
@@ -875,7 +871,7 @@ def test_equal_fee_lines_not_mistaken_for_footer():
 
 
 def test_a_grand_total_label_carrying_the_fee_is_not_a_mismatch():
-    """The GHL document, reduced (M202605-057161, found 2026-09-07).
+    """The GHL document, reduced (M202605-057161).
 
     `_labeled_footer_value` takes the first non-zero column on the row labelled GRAND TOTAL,
     and GHL is the layout whose Net and Commission arrive swapped — so the "grand total" is
@@ -998,13 +994,13 @@ def test_bay_zero_commission_still_fills_net():
     assert _FEE_UNALLOCATED in ext.warnings
 
 
-# ── The line description as a mapping key ─────────────────────────────────────
+# The line description as a mapping key
 #
 # `transaction` is not wording, it is the key `canonical_payment_type` looks the BU's
 # saved GL mapping up by — and the description `build_jv_rows` prints on the JV line.
 # A label carrying the invoice's own date therefore matches nothing next month: the
 # document is suggested again, parked again, and saved again as a rule good for one
-# document. GHL is the real case (2026-09-04 e2e run).
+# document. GHL is the real case.
 
 
 def _labelled(text: str) -> ExtractedCreditCardData:
@@ -1046,9 +1042,9 @@ def test_an_ordinary_card_type_is_left_exactly_as_it_was():
     assert ext.details[0].transaction == "VSA-INT-P"
 
 
-# -- The statement anchor: the printed TOTAL is what catches a short reading -------
+# The statement anchor: the printed TOTAL is what catches a short reading
 #
-# A statement JV sums the same rows into both of its sides (cc_jv.build_jv_rows), so it
+# A statement JV sums the same rows into both of its sides (credit_card.jv.build_jv_rows), so it
 # balances whatever the model returns, and `_review_flags`' per-row `unbalanced` only sees
 # rows that ARE there. Every row below satisfies pay = commis + tax + total on purpose:
 # the printed total is the only thing that can notice one is missing.
@@ -1107,8 +1103,8 @@ def test_the_anchor_is_the_last_summary_row_not_the_first():
 
 
 def test_a_statement_layout_that_returns_no_total_says_so():
-    # The model dropping a mandated TOTAL row is not hypothetical — KBANK_SETTLEMENT did
-    # exactly that until the prompt was reframed. Without this the guard is opt-out.
+    # The model dropping a mandated TOTAL row is not hypothetical (KBANK_SETTLEMENT has done
+    # exactly that). Without this the guard is opt-out.
     ext = _bay_extracted(_OK_ROWS)
     _strip_noncard_rows(ext, "KBANK")
     assert ext.warnings == [_TOTAL_MISSING]
@@ -1148,9 +1144,8 @@ def test_a_total_row_whose_amount_came_back_blank_reads_as_missing():
 
 
 def test_a_summary_row_leaked_into_a_generic_document_is_not_reconciled_against():
-    # Only the ABSENCE of a total used to be gated on the anchor codes; a leaked summary
-    # row was reconciled against whatever it carried, parking generic documents on a
-    # check no layout requested.
+    # A leaked summary row must not be reconciled against whatever it carries: that parks
+    # generic documents on a check no layout requested.
     ext = _bay_extracted([{"transaction": "Fee", "pay_amt": "1,000.00"}, _total_row("5,000.00")])
     _strip_noncard_rows(ext, None)
     assert ext.warnings == []

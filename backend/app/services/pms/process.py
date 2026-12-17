@@ -72,7 +72,7 @@ WAKE_REASONS = (
 _ALREADY_POSTED = -200
 # …and a day with a key its mapping table has no account for with this one, posting nothing.
 _MAPPING_INCOMPLETE = -500
-# …and a date it has no data for with -400 "No Data Found on …" (seen 2026-11-06). -400 also
+# …and a date it has no data for with -400 "No Data Found on …". -400 also
 # means "Configuration is missing", so the words decide, not the code alone.
 _NO_DATA = -400
 # A day with no data yet (the hotel's day is not in Carmen yet) is asked again this often,
@@ -82,7 +82,7 @@ NOT_READY_FOR = timedelta(hours=24)
 # A day the sweep opens itself (decision-log #52, #55) says so in its payload.
 OPENED_BY_SWEEP = "sweep"
 # Yesterday's days are opened from 06:00 ICT, so a day is in the queue before people start
-# work (the user, 2026-11-12). A day not in Carmen by then waits hourly (`NOT_READY_WAIT`).
+# work. A day not in Carmen by then waits hourly (`NOT_READY_WAIT`).
 # ponytail: one fixed hour for every BU; per-BU hours if a hotel closes its day later. A PMS
 # Carmen fetches live (`PartnerApi`) could give a hotel's day before its night audit closed:
 # none posts REVENUE yet; look again when one does (decision-log #55).
@@ -517,7 +517,7 @@ async def _process(claimed) -> str:
                 return await _retry_or_fail(pk, attempts, _refusal(exc, ""), carmen_words(exc))
             # The preview is not what posts. Without it the day parks with no rows, Carmen's
             # engine checks the mapping when it is posted, and its `-500` brings the keys it
-            # lacks into the review (`with_carmen_keys`), as before decision-log #54.
+            # lacks into the review (`with_carmen_keys`).
             logger.warning("[pms] Carmen's preview of %s %s: %s", name, doc_date, exc.detail)
             answer = None
         if words := _no_data(answer):
@@ -781,7 +781,7 @@ async def _wake_for_new_credential() -> int:
     settings from Carmen's menu stores a fresh token too, and the daily token check
     re-proves one after a passing outage. Each moves `carmen_token_verified_at` past the
     day's last attempt, which is the whole test.
-    Without it a day that spent its attempts on an expired token stayed `failed` for good.
+    Without it a day that spent its attempts on an expired token stays `failed` for good.
     """
     async with async_session() as db:
         result = await db.execute(

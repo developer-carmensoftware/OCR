@@ -56,9 +56,6 @@ def _build(**over):
     return build_input_tax_payload(details, **kwargs)[0]
 
 
-# ── The record itself ─────────────────────────────────────────────────────────
-
-
 def test_sums_the_lines_and_derives_the_tax_period_from_the_document_date():
     p, _ = build_input_tax_payload(
         _rows(("1070", "1000", "70"), ("535", "500", "35")),
@@ -79,8 +76,8 @@ def test_sums_the_lines_and_derives_the_tax_period_from_the_document_date():
 
 
 def test_description_renders_like_the_jv_tags_filled_nothing_appended():
-    """The JV's own `render_description` (2026-09-30). This used to append ` - doc_date`
-    itself and post any `{Tag}` raw, so the two records from one statement disagreed."""
+    """The JV's own `render_description` (decision-log #32). It must not append ` - doc_date`
+    itself or post any `{Tag}` raw, or the two records from one statement disagree."""
     assert _build()["InvhDesc"] == "Credit card commission"
     tagged = _build(description="{Bank_Name} fee {Tax_Invoice_No} {Settlement_Date}")
     assert tagged["InvhDesc"] == "KTC fee INV-001 15/01/2026"
@@ -156,7 +153,7 @@ def test_posts_the_profiles_canonical_rate_but_the_documents_own_vat_amount():
     assert p["TaxAmt"] == 70.10  # not recomputed as 7% of net
 
 
-# ── When no record is better than a wrong one ─────────────────────────────────
+# When no record is better than a wrong one
 
 
 def test_no_record_when_the_document_carries_no_vat():
@@ -201,10 +198,9 @@ def test_a_missing_tax_id_is_a_refusal_too_and_says_which_half_is_missing():
     assert p["TaxId"] == "0107536000315"
 
 
-# ── What the reviewer corrected ───────────────────────────────────────────────
 #
 # Two of the refusals above are dead ends for the machine and one field for a human,
-# which is what the review screen's input-tax panel now is.
+# which is what the review screen's input-tax panel is.
 
 
 def test_a_named_vendor_stands_in_for_a_bank_with_no_registry_entry():
@@ -269,9 +265,6 @@ def test_input_tax_sums_are_the_base_and_the_vat():
     assert input_tax_sums(_rows(("1070", "1000", "70"), ("535", "500", "35"))) == (1500.0, 105.0)
 
 
-# ── claim_periods ─────────────────────────────────────────────────────────────
-
-
 def _utc(y, m, d, h=3, mi=0):
     return datetime(y, m, d, h, mi, tzinfo=UTC)
 
@@ -302,9 +295,6 @@ def test_the_claim_window_turns_over_at_thai_midnight_not_utc():
     doc = date(2026, 9, 15)
     assert len(claim_periods(doc, _utc(2027, 3, 31, 16, 59))) == 7
     assert claim_periods(doc, _utc(2027, 3, 31, 17, 0)) == []
-
-
-# ── resolve_tax_profile ───────────────────────────────────────────────────────
 
 
 def test_an_inactive_profile_is_never_selected():

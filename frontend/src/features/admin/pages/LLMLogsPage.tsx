@@ -32,11 +32,9 @@ function getCols(t: ReturnType<typeof useT>['t']): Column<LogRow>[] {
       render: r => fmtDateTime(r.created_at),
     },
     {
-      // Not sortable, and not keyed on `tenant_id` any more. It used to be both: the
-      // cell showed the name while the sort ordered by UUID, so "sort by tenant"
-      // produced an order nobody could explain. The name lives in `tenants`, not in
-      // this partitioned log table, so ordering by it would cost a join on every page
-      // of a 12-month log — and the tenant dropdown above already answers "just this BU".
+      // Not sortable: the cell shows the name but the log table holds only the UUID, and
+      // ordering by name would join `tenants` on every page of a 12-month log. The tenant
+      // dropdown above already answers "just this BU".
       key: 'tenant_name',
       label: t('admin.llmLogs.col.tenant'),
       render: r => r.tenant_name ?? r.tenant_id,
@@ -68,9 +66,6 @@ function getCols(t: ReturnType<typeof useT>['t']): Column<LogRow>[] {
 
 export default function LLMLogsPage() {
   const { t } = useT()
-  // The sort `<select>` that used to sit next to the tenant filter is gone: the column
-  // headers drive the same server-side order, and having both meant two controls
-  // answering one question differently.
   const { params, set, server } = useTableQuery({
     defaultSort: 'created_at',
     filters: { tenant_id: '', from: daysAgo(30), to: today() },

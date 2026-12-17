@@ -1,13 +1,9 @@
 """
 Date parsing helpers for OCR-extracted dates.
 
-LLM prompts (see backend/app/llm/prompts/shared.py) instruct the model to emit
-dates in DD/MM/YYYY format, but real-world output is messier: some banks use
-Thai Buddhist years (2567), some emit ISO format, some use dashes. These
-helpers normalize all variants to a `datetime.date` for DB storage.
-
-The DB stores `DATE`; the API serializes back to DD/MM/YYYY on output to
-preserve the existing frontend contract.
+The prompts (backend/app/llm/prompts/shared.py) ask for DD/MM/YYYY, but output also
+arrives as Thai Buddhist years (2567), ISO, or dashes. These helpers normalize every
+variant to a `datetime.date`; the API serializes back to DD/MM/YYYY.
 """
 
 from __future__ import annotations
@@ -15,8 +11,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
-# Thai Buddhist Era offset: 543 BE = 0 AD. Years >= this threshold are treated
-# as Buddhist and converted to Gregorian (so 2567 → 2024).
+# Years at or above this threshold are Buddhist Era and converted (2567 to 2024).
 _BE_YEAR_THRESHOLD = 2400
 
 
@@ -30,17 +25,15 @@ _INPUT_FORMATS = (
     "%Y-%m-%d",  # 2024-03-15 — ISO
     "%Y/%m/%d",  # 2024/03/15
     "%d.%m.%Y",  # 15.03.2024
-    # 2-digit years — SiamPay prints "27/05/26". Tried AFTER the 4-digit forms so
-    # a full year always wins. strptime %y maps 00–68→2000s, so "26"→2026 (these
-    # issuers use AD 2-digit years, not Buddhist).
+    # 2-digit AD years (SiamPay prints "27/05/26"), tried after the 4-digit forms so a full
+    # year wins; strptime %y maps 00-68 to the 2000s.
     "%d/%m/%y",  # 27/05/26
     "%d-%m-%y",  # 27-05-26
     "%d.%m.%y",  # 27.05.26
 )
 
-# Thai month names (full + abbreviated) → month number. Some issuers (KTC, GHL)
-# print dates as "01 พฤษภาคม 2569"; strptime has no Thai locale, so we replace
-# the month name with a numeric MM before parsing.
+# Thai month names (full + abbreviated). KTC and GHL print "01 พฤษภาคม 2569"; strptime has
+# no Thai locale, so the month name is replaced with MM before parsing.
 _THAI_MONTHS = {
     "มกราคม": 1,
     "ม.ค.": 1,
@@ -79,9 +72,8 @@ _THAI_DATE_RE = re.compile(
 def _normalize_thai_month(s: str) -> str:
     """Turn '01 พฤษภาคม 2569' into '01/05/2569' so _INPUT_FORMATS can parse it.
 
-    Regex-based so it tolerates real-world Thai typography: no space after the
-    abbreviation dot ('31 พ.ค.2569'), a leading 'วันที่' label, and 2-digit
-    Buddhist years ('31 ม.ค. 67' → 2567 BE).
+    Tolerates real Thai typography: no space after the abbreviation dot ('31 พ.ค.2569'),
+    a leading 'วันที่' label, and 2-digit Buddhist years ('31 ม.ค. 67' → 2567 BE).
     """
     m = _THAI_DATE_RE.search(s)
     if not m:
@@ -97,10 +89,8 @@ def parse_doc_date(value: str | date | datetime | None) -> date | None:
     """
     Parse an OCR-extracted date string into a `datetime.date`.
 
-    Accepts the formats listed in `_INPUT_FORMATS`, plus pass-through for
-    existing `date` / `datetime` instances. Returns None on any parse failure
-    rather than raising — OCR is best-effort and a bad date should not block
-    the whole submission.
+    Accepts `_INPUT_FORMATS` plus existing `date` / `datetime` instances. Returns None on
+    failure rather than raising: a bad OCR date must not block the submission.
 
     Thai Buddhist years are auto-converted: 15/03/2567 → date(2024, 3, 15).
     """
@@ -126,11 +116,7 @@ def parse_doc_date(value: str | date | datetime | None) -> date | None:
 
 
 def format_doc_date(value: date | datetime | str | None) -> str | None:
-    """
-    Format a date back to DD/MM/YYYY for API responses.
-    Returns None on None input; passes strings through unchanged for
-    backward compatibility with any legacy data still in transit.
-    """
+    """Format a date as DD/MM/YYYY for API responses; None in gives None, strings pass through."""
     if value is None:
         return None
     if isinstance(value, datetime):

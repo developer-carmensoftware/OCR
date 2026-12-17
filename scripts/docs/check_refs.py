@@ -1,8 +1,12 @@
 """Fail when a comment or doc names a repo file that no longer exists.
 
 A rename leaves every mention of the old name behind, and a reader (or an agent) then
-goes looking for a file that is gone. This checks file *names*, not paths: a mention
-of `services/foo.py` passes if any tracked file is called `foo.py`.
+goes looking for a file that is gone. Two checks:
+
+- File *names* in comments and docs: a mention of `services/foo.py` passes if any
+  tracked file is called `foo.py`, so a moved file with its old path still passes.
+- Relative markdown links: `[x](../../frontend/src/foo.tsx)` must resolve, from the
+  linking doc's folder, to a tracked file or folder. This one catches moved paths.
 
 Run from the repo root: `python scripts/docs/check_refs.py`. Exit 1 lists each stale
 mention as `file:line: name`.
@@ -10,6 +14,7 @@ mention as `file:line: name`.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import subprocess
 import sys
@@ -42,6 +47,7 @@ ALLOWED = {
 }
 
 REF = re.compile(r"(?<![\w/.<*{$-])([A-Za-z0-9_][\w.-]*\.(?:py|tsx?|md|sql|cjs|mjs))(?![\w-])")
+LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 
 def tracked() -> list[str]:
@@ -53,11 +59,7 @@ def stale_mentions(paths: list[str]) -> list[str]:
     names = {PurePosixPath(p).name for p in paths}
     found = []
     for path in paths:
-        if (
-            not path.endswith(SCANNED)
-            or path.startswith(SKIPPED_DIRS)
-            or SKIPPED_FILES.search(path)
-        ):
+        if not path.endswith(SCANNED) or skipped(path):
             continue
         try:
             with open(path, encoding="utf-8", errors="ignore") as fh:
@@ -73,8 +75,38 @@ def stale_mentions(paths: list[str]) -> list[str]:
     return found
 
 
+def skipped(path: str) -> bool:
+    return path.startswith(SKIPPED_DIRS) or bool(SKIPPED_FILES.search(path))
+
+
+def broken_links(paths: list[str]) -> list[str]:
+    known = set(paths) | {str(parent) for p in paths for parent in PurePosixPath(p).parents}
+    found = []
+    for path in paths:
+        if not path.endswith(".md") or skipped(path):
+            continue
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            lines = fh.readlines()
+        in_fence = False
+        for number, line in enumerate(lines, 1):
+            if line.lstrip().startswith("```"):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            for target in LINK.findall(line):
+                target = target.split("#")[0]
+                if not target or ":" in target:  # an anchor in this doc, or a URL
+                    continue
+                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
+                if resolved not in known:
+                    found.append(f"{path}:{number}: link to {target}")
+    return found
+
+
 def main() -> int:
-    found = stale_mentions(tracked())
+    paths = tracked()
+    found = stale_mentions(paths) + broken_links(paths)
     for item in found:
         print(item)
     if found:

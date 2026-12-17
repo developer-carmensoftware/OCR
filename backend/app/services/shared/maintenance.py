@@ -111,9 +111,6 @@ async def is_maintenance(tenant_id: str | None) -> tuple[bool, str]:
         return False, ""
 
 
-# ── Admin read/write ──────────────────────────────────────────────────────────
-
-
 def _iso(dt: datetime | None) -> str | None:
     return dt.astimezone(UTC).isoformat() if dt else None
 

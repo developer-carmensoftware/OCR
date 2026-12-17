@@ -60,7 +60,7 @@ export interface DataTableProps<T = Record<string, unknown>> {
   loading?: boolean
   expandedRowId?: string | null
   renderExpandedRow?: (row: T) => React.ReactNode
-  /** Present = the API sorts and pages. Absent = today's in-browser behaviour. */
+  /** Present = the API sorts and pages. Absent = the browser does. */
   server?: ServerTable
   /** Renders a search box above the table. Server-side when `server` is set. */
   search?: { value: string; onChange: (q: string) => void; placeholder?: string }
@@ -149,13 +149,9 @@ export default function DataTable<T = Record<string, unknown>>({
   search,
   toolbarStart,
 }: DataTableProps<T>) {
-  // The pagination controls and the empty fallback used to be hardcoded English,
-  // so every admin page rendered "‹ Prev / Next › / of" untranslated no matter what
-  // the language toggle said. Fixing it here fixes all 11 callers at once.
   const { t } = useT()
-  // Rows per page is the reader's choice, remembered across tables and sessions. In
-  // server mode `server.limit` is the truth — it is what the rows on screen were fetched
-  // with, and `useTableQuery` seeds it from the same stored preference.
+  // In server mode `server.limit` is the truth: the rows on screen were fetched with it,
+  // and `useTableQuery` seeds it from the same stored preference.
   const [stored, chooseStored] = useRowsPerPage()
   const perPage = pageSize ?? (server ? server.limit : stored)
   const [page, setPage] = useState(0)
@@ -229,8 +225,7 @@ export default function DataTable<T = Record<string, unknown>>({
   }
 
   const handleSort = (key: string) => {
-    // First click follows the column's own grain: amounts and dates open at the top.
-    // Ascending-first meant every "Time" column opened on the oldest row in the range.
+    // First click follows the column's own grain: amounts and dates open newest/largest first.
     const col = columns.find(c => String(c.key) === key)
     const firstAsc = !(col?.defaultDesc || col?.align === 'right')
     const nextAsc = activeSort === key ? !activeAsc : firstAsc
@@ -243,8 +238,7 @@ export default function DataTable<T = Record<string, unknown>>({
     setPage(0)
   }
 
-  // One header for both the loading and the loaded table. Rendering a plainer <th> while
-  // loading gave the skeleton different column widths than the data that replaced it.
+  // One header for loading and loaded, so the skeleton keeps the data's column widths.
   const head = (
     <thead>
       <tr>
@@ -273,11 +267,9 @@ export default function DataTable<T = Record<string, unknown>>({
                   disabled={loading}
                 >
                   {col.label}
-                  {/* always rendered: the arrow used to appear only on the sorted column,
-                      and in an auto-layout table that re-flowed every column per sort click.
-                      Unsorted columns show a dimmed ⇅ — the slot used to be blank, so the
-                      only clue a column could sort at all was a hover state, which a
-                      tablet never produces. */}
+                  {/* Always rendered: an arrow that appears per sort click re-flows an
+                      auto-layout table. Idle columns show a dimmed ⇅ because hover is the
+                      only other sortable cue and a tablet never produces it. */}
                   <span
                     className={`sort-icon${isSorted ? '' : ' sort-icon--idle'}`}
                     aria-hidden="true"

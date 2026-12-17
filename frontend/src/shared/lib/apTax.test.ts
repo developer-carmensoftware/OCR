@@ -75,14 +75,10 @@ describe('syncLineTotals — pin-based Adjust keeps lineTotal = sub + tax', () =
   })
 })
 
-// ── Parity with the backend post-processor ──────────────────────────────────────
-//
 // recalcRow and the Python _compute_line_totals are independent implementations of the
 // same formula. They agree only because _resolve_line_discount normalises discountAmt so
 // that `qty * unitPrice - discountAmt` equals the row's pre-tax amount. If that invariant
-// is ever broken on the backend, these fail — which is the point: before it existed, a
-// per-unit discount column produced backend totals that recalcRow silently disagreed
-// with, so the first edit to any field on such a row moved its amount.
+// is broken on the backend, these fail.
 describe('parity with backend post-process output', () => {
   // The six rows of invoice 66-0023 exactly as postprocess() emits them.
   const backendRows: APLineItem[] = [

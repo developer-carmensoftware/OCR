@@ -89,12 +89,9 @@ export const WITH_DETAIL = new Set(['carmen_rejected', 'duplicate_document'])
  * The one sentence a stopped row says about itself — the queue's cell, and the banner the
  * review dialog opens with.
  *
- * One function, because the two must not drift: a reviewer opening a row is checking the
- * sentence they just read, and a banner that paraphrased it would read as a second,
- * different finding. It was a local helper in QueueRow while only the row used it, and the
- * dialog's own copy is exactly what drifted — it printed `phrase · detail` for every code,
- * which for the two in `WITH_DETAIL` gave every banner a vacuous head ("Already handled ·
- * Already posted to Carmen") and said "Carmen" twice.
+ * One function, because the two must not drift: a banner that paraphrased the cell would
+ * read as a second, different finding. Printing `phrase · detail` for the two codes in
+ * `WITH_DETAIL` would give a vacuous head ("Already handled · Already posted to Carmen").
  *
  * `full` is the one thing the two surfaces genuinely differ on. A cell keeps the detail on
  * its hover title because it has no width for it; the dialog has the width, and a reviewer
@@ -124,15 +121,13 @@ export interface ExtractionWarning {
 /**
  * The sentence for one extraction finding, in the reader's language.
  *
- * The backend used to compose this prose itself, which pinned every warning banner to
- * English on two screens that are otherwise bilingual — a process handling a cron-driven
- * mailbox cannot know who will open the queue. It names the finding now and this writes it.
+ * The backend names the finding and this writes the sentence, because a cron-driven
+ * mailbox process cannot know the language of whoever opens the queue.
  *
  * **A string still renders.** `review_payload` holds the extraction of every document
- * already waiting in a queue, so documents parked before the shape changed carry prose, and
- * they arrive here as `legacy` with the text in `params.text`. An unknown code prints its
- * own name rather than nothing, the same call `stopText` makes: an unfamiliar code is still
- * a lead, a blank banner is not.
+ * waiting in a queue, so older documents carry prose; they arrive here as `legacy` with
+ * the text in `params.text`. An unknown code prints its own name rather than nothing, the
+ * same call `stopText` makes.
  */
 export function warningText(
   warning: ExtractionWarning | string,
@@ -166,8 +161,7 @@ const SETTINGS = { key: 'review.actionOpenSettings' as TKey, href: '/setting' }
  * `email_automation/pipeline.py`), which says nothing about whether anyone can act:
  * `sender_not_allowed` is `skipped` and is one field away from fixed, while
  * `carmen_rejected` is `failed` and there is nothing to press here. Filing the actionable
- * ones under the chip the design doc calls "mostly noise" is how eight `sender_not_allowed`
- * rows cost a day of diagnosis on 2026-08-28.
+ * ones under the chip the design doc calls "mostly noise" hides them.
  *
  * Deliberately absent, because a button would be a lie: `carmen_rejected` (Carmen's own
  * complaint, fixed in Carmen), `duplicate_document` (already posted, nothing owed),
@@ -180,12 +174,9 @@ const SETTINGS = { key: 'review.actionOpenSettings' as TKey, href: '/setting' }
  * opening the document is the stronger action, and it is where the reviewer reads the
  * reason. This map is what the dialog's banner offers beside it.
  *
- * **Every fix is in this app, in this tab** (decision #34, 2026-10-01). The settings these
- * buttons are about — the bank rule, the PDF password, the tax IDs, the switch, the posting
- * token — live on our `#/CreditCardOCR/email-settings`, which Carmen's menu opens; the GL mapping was always
- * ours. Until that date the settings causes opened Carmen's own screen in a new tab, which is
- * why the row and the dialog used to share a helper that picked the tab: with every href now
- * an in-app hash there is nothing left to pick, and both render `href={fix.href}`.
+ * **Settings fixes open Carmen's `/setting` in a new tab; Fix mapping stays in this one**
+ * (decisions #34, #35). The settings screen itself is ours (`#/CreditCardOCR/email-settings`),
+ * but only Carmen's menu hands it a fresh posting token. `fixLinkProps` picks the tab.
  */
 export const FIX: Record<string, { key: TKey; href: string }> = {
   mapping_incomplete: { key: 'review.actionFixMapping', href: '#/CreditCardOCR/mapping' },

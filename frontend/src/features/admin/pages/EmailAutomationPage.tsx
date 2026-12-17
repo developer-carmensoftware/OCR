@@ -35,11 +35,9 @@ import {
 /**
  * What happened to the mail a customer forwarded.
  *
- * `email_documents` was write-only until this page: #/admin/extractions reads
- * `ocr_tasks`, so it sees only documents that got past `consume_document` — every
- * `no_rule_match` and `sender_not_allowed`, which is most of what goes wrong, was
- * invisible; #/admin/jobs reads `job_runs`, which carries no tenant for these jobs.
- * Both questions used to end at a SQL client.
+ * #/admin/extractions reads `ocr_tasks`, so it sees only documents that got past
+ * `consume_document`; every `no_rule_match` and `sender_not_allowed` is visible only
+ * here. #/admin/jobs reads `job_runs`, which carries no tenant for these jobs.
  */
 
 export default function EmailAutomationPage() {
@@ -143,8 +141,7 @@ export default function EmailAutomationPage() {
         </button>
       ),
     },
-    // Nine columns, none of them sortable until now — on a queue whose two real
-    // questions are "what came in last" and "what keeps failing".
+    // The queue's two real questions are "what came in last" and "what keeps failing".
     {
       key: 'created_at',
       label: t('admin.email.col.time'),

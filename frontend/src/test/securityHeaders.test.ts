@@ -49,8 +49,7 @@ describe('security headers', () => {
 
   it('let the admin slip viewer load slips from MinIO, as an image or a framed PDF', () => {
     // FileService hands the backend a presigned MinIO URL; the browser loads the slip from
-    // there, never from the FileService host. Found on QA 2026-10-30: 5 PDF and 6 image
-    // slips, every one from this host — leave it out and no admin can see a slip.
+    // there, never from the FileService host — leave it out and no admin can see a slip.
     expect(directive('img-src')).toContain('https://api-minio.carmenteam.com')
     expect(directive('frame-src')).toContain('https://api-minio.carmenteam.com')
   })

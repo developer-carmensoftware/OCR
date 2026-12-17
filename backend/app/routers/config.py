@@ -61,24 +61,20 @@ async def patch_accounting_config(
 ):
     """Correct the named parts of the config without touching the rest.
 
-    The review screen's write, and PATCH rather than PUT because that is exactly what it
-    does. `PUT /accounting` cannot be used for it: that one replaces every column and every
-    mapping entry, so a partial body wipes the BU's prefix, description and the mappings it
-    did not mention — and two people reviewing the same BU's queue at once is the expected
-    case.
+    The review screen's write. `PUT /accounting` replaces every column and mapping entry,
+    so a partial body would wipe what it did not mention, and two reviewers on one BU's
+    queue is the expected case.
 
-    The dept/account pair is re-checked against Carmen's own `DefaultAccount` list here.
-    The browser filters the dropdown to the allowed set, but a filtered dropdown is a
-    convenience, not a control, and this endpoint is the thing that decides what posts.
+    The dept/account pair is re-checked against Carmen's `DefaultAccount` list here: a
+    filtered dropdown is a convenience, and this endpoint decides what posts.
     """
     pairs = {k: v for k, v in (req.mappings or {}).items() if v.dept and v.acc}
     if pairs:
         try:
             depts_raw = await get_departments(session.carmen_token)
         except CarmenAPIError as exc:
-            # Carmen unreachable is not a reason to refuse a correction the reviewer can
-            # see is right — the JV itself is about to be posted through Carmen anyway,
-            # which is where a genuinely bad pair will be caught.
+            # Carmen unreachable does not block a correction: the JV post goes through
+            # Carmen anyway and catches a bad pair.
             logger.warning("Could not verify dept/account pairs against Carmen: %s", exc)
         else:
             allowed = {

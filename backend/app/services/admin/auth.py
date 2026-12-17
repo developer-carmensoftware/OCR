@@ -31,9 +31,6 @@ class AdminAuthError(Exception):
         self.status_code = status_code
 
 
-# ── Password hashing ─────────────────────────────────────────────────────────
-
-
 def hash_password(plaintext: str) -> str:
     if not plaintext or len(plaintext) < 8:
         raise ValueError("Admin password must be at least 8 characters")
@@ -45,9 +42,6 @@ def verify_password(plaintext: str, hashed: str) -> bool:
         return bcrypt.checkpw(plaintext.encode("utf-8"), hashed.encode("utf-8"))
     except Exception:
         return False
-
-
-# ── Role/permission loading ──────────────────────────────────────────────────
 
 
 async def load_admin_roles_and_perms(
@@ -79,9 +73,6 @@ async def load_admin_roles_and_perms(
     perms: list[str] = sorted({str(row[0]) for row in perms_q.all()})
 
     return role_ids, perms, tenant_scope
-
-
-# ── Login flow ───────────────────────────────────────────────────────────────
 
 
 async def login(

@@ -59,9 +59,9 @@ function readFromLocalStorage(): AccountingConfig | null {
 
 /**
  * @param bankCode The bank whose GL rules to read — the document's own. GL rules are per
- * bank since 20260924000000, and an unscoped read answers with whichever bank the mapping
- * page saved last, so a JV built for one bank's statement took another bank's accounts.
- * Omit only where no mapping is read (header fields and per-bank descriptions).
+ * bank, and an unscoped read answers with whichever bank the mapping page saved last, so a
+ * JV built for one bank's statement would take another bank's accounts. Omit only where no
+ * mapping is read (header fields and per-bank descriptions).
  * @param options.wait The bank is not known yet (a document still loading): read nothing and
  * stay `loading`, rather than send the unscoped read that answers for the wrong bank.
  */

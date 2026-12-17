@@ -21,7 +21,7 @@ CREDITS = "/api/v1/credits"
 CONFIG = "/api/v1/config"
 
 
-# ── Fixtures: one of everything, owned by A; one of everything, owned by B ────
+# Fixtures: one of everything, owned by A; one of everything, owned by B
 
 
 class Rows:
@@ -151,9 +151,6 @@ def sess_b(tenants):
     return session_for(tenants.b, bu="bu-beta", user="user-beta")
 
 
-# ── OCR task ─────────────────────────────────────────────────────────────────
-
-
 def test_a_reads_its_own_task(rows, sess_a):
     with real_client(sess_a) as c:
         r = c.get(f"{CC}/tasks/{rows.a['task']}", headers=AUTH)
@@ -183,7 +180,7 @@ def test_the_task_list_shows_only_the_callers_own(rows, sess_a, sess_b):
     assert "a-statement.pdf" not in b_names
 
 
-# ── Email review queue — the only endpoint that returns line items ───────────
+# Email review queue — the only endpoint that returns line items
 
 
 def test_a_opens_its_own_parked_document(rows, sess_a):
@@ -246,9 +243,6 @@ def test_as_document_is_still_pending_after_bs_attempts(rows, real_engine):
     assert run(_status()) == "pending_review"
 
 
-# ── Credit orders ────────────────────────────────────────────────────────────
-
-
 def test_a_reads_its_own_order(rows, sess_a):
     with real_client(sess_a) as c:
         assert c.get(f"{CREDITS}/orders/{rows.a['order']}", headers=AUTH).status_code == 200
@@ -291,9 +285,6 @@ def test_as_order_is_untouched_after_bs_cancel_attempt(rows, real_engine):
     assert run(_status()) == "in_progress"
 
 
-# ── Notifications ────────────────────────────────────────────────────────────
-
-
 def test_the_bell_shows_only_the_callers_own(rows, sess_a, sess_b):
     with real_client(sess_a) as c:
         a_ids = {n["id"] for n in c.get("/api/v1/notifications", headers=AUTH).json()["data"]}
@@ -318,9 +309,6 @@ def test_b_marking_as_notification_read_does_nothing(rows, sess_b, real_engine):
     assert run(_read_at()) is None, "BU-B marked BU-A's notification as read"
 
 
-# ── Accounting config & vendor mappings ──────────────────────────────────────
-
-
 def test_bs_accounting_config_is_empty_while_as_is_not(sess_a, sess_b):
     with real_client(sess_a) as c:
         a_cfg = c.get(f"{CONFIG}/accounting", headers=AUTH).json()
@@ -343,9 +331,6 @@ def test_the_same_vendor_tax_id_resolves_per_bu(rows, sess_a, sess_b):
     assert b["mapping"] == {"COL_B": "amount"}, b
 
 
-# ── Consent ──────────────────────────────────────────────────────────────────
-
-
 def test_consent_status_is_per_tenant(rows, tenants, sess_a):
     """A has a v2 consent row; C has none. Same version, opposite answers."""
     with real_client(sess_a) as c:
@@ -355,9 +340,6 @@ def test_consent_status_is_per_tenant(rows, tenants, sess_a):
 
     assert a.get("consented") is True, a
     assert cc.get("consented") is False, cc
-
-
-# ── Activity feed (the module landing page) ──────────────────────────────────
 
 
 def test_the_activity_feed_never_carries_another_bus_document(rows, sess_b):
@@ -375,9 +357,6 @@ def test_the_activity_feed_shows_the_callers_own(rows, sess_a):
         r = c.get(f"{CC}/activity?limit=100", headers=AUTH)
     assert r.status_code == 200, r.text
     assert "DOC-A-001" in r.text or "EDOC-A-001" in r.text
-
-
-# ── Empty tenant control ─────────────────────────────────────────────────────
 
 
 def test_a_tenant_that_owns_nothing_sees_nothing(rows, tenants):

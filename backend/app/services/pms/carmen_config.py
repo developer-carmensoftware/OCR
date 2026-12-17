@@ -26,7 +26,7 @@ Pure: no database, no HTTP.
 import json
 from dataclasses import dataclass
 
-# The one section posted (user decision 2026-10-14): a day is one JV.
+# The one section posted: a day is one JV.
 POST_TYPE = "REVENUE"
 # What a mapping row maps its key to; every other column of the table is part of the key.
 _TARGET_COLUMNS = ("DeptCode", "AccCode", "AccDesc")

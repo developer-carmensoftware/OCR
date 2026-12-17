@@ -140,9 +140,7 @@ export default function OrderTable({
   const { t } = useT()
   const [voidOpen, setVoidOpen] = useState(false)
   const q = search.trim().toLowerCase()
-  // Company *and* proforma number: an admin chasing a specific order has the proforma
-  // number in front of them (it is on the slip and in the customer's email), and the
-  // search box used to silently ignore it and answer "no orders".
+  // Company *and* proforma number: that is the number on the slip and in the customer's email.
   const matching = q
     ? orders.filter(o =>
         [companyOf(o), o.proforma_number, o.pack_code].some(v =>

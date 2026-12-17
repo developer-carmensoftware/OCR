@@ -44,9 +44,6 @@ interface Props {
  * which profile it is filed under, and the branch number — the one document field the JV
  * has no use for.
  *
- * A JV and an input-tax record come out of one statement, and until now the review screen
- * only showed the first. The reviewer was agreeing to both.
- *
  * Collapsed by design, which the review screen otherwise refuses (07-human-in-the-loop #9:
  * collapsing made the reviewer work for the answer). The difference is what is behind it:
  * not part of the decision, but a *preview of a second document* derived from figures
@@ -54,15 +51,13 @@ interface Props {
  * collapsed panel still answers the one question it exists to answer.
  *
  * **Vendor, tax ID, tax profile and branch are fields; the period and the amounts are
- * not.** The line between them is not "derived or not" — the vendor and the profile are
- * derived too, and each field starts at what the machine chose. It is whether a reviewer
- * looking at this statement can know better. A registry entry that is missing or stale
- * and a rate no profile declares are dead ends for the machine (both used to skip the
- * record entirely, behind a warning nobody could act on) and one field for a human. The
- * period and the amounts are not judgements: the period is the month the document names,
- * corrected by fixing the document date two fields up, and the amounts are the JV's — a
- * VAT record disagreeing with the journal it is filed beside is the one outcome worse
- * than no record.
+ * not.** The line is whether a reviewer looking at this statement can know better, not
+ * "derived or not": the vendor and the profile are derived too, and each field starts at
+ * what the machine chose. A registry entry that is missing or stale and a rate no profile
+ * declares are dead ends for the machine and one field for a human. The period and the
+ * amounts are not judgements: the period is the month the document names, corrected by
+ * fixing the document date two fields up, and the amounts are the JV's — a VAT record
+ * disagreeing with the journal it is filed beside is the one outcome worse than no record.
  *
  * This does NOT post. `approve_document` files the record server-side under the BU's own
  * credential; the wizard's `InputTaxReconciliation` is the one that submits, and reusing
@@ -134,17 +129,14 @@ export default function InputTaxPanel({
   // identity, so it has to be caught here rather than read off a response. Measured on
   // what will post, so typing the missing half clears the warning.
   //
-  // Trimmed, because a field of spaces is the empty field Carmen rejects for — untrimmed,
-  // one space in either box cleared this warning and unblocked Approve on a record that
-  // would then be thrown away silently. `build_input_tax_payload` trims for the same reason.
+  // Trimmed, because a field of spaces is the empty field Carmen rejects for;
+  // `build_input_tax_payload` trims for the same reason.
   const identityMissing = !vendor.taxId.trim() || !vendor.name.trim()
 
-  // Not a field, and now not in the body either. The month the claim is filed in is a fact
-  // about the statement — a claim filed in a month the document does not name is exactly
-  // the wrong-month error `build_input_tax_payload` refuses to make, and a misread date is
-  // corrected on the document date above. Being the one read-only thing among four fields
-  // made it look like a field that would not take a value, so it moved up to the summary
-  // line, which is where this panel's other facts already live.
+  // Not a field. The month the claim is filed in is a fact about the statement: a claim
+  // filed in a month the document does not name is the wrong-month error
+  // `build_input_tax_payload` refuses to make, and a misread date is corrected on the
+  // document date above.
   const period = (() => {
     const parts = (headerData.DocDate || '').split('/')
     return parts.length === 3 ? `${parts[1]}/${normalizeYearToCE(parts[2])}` : '—'
@@ -160,10 +152,9 @@ export default function InputTaxPanel({
   const nothingToFile = tax.vat <= 0 || tax.net <= 0
 
   // A record with half an identity is one Carmen accepts and then rejects silently, so it
-  // is stopped before it is sent. The wizard's own Submit has blocked on this same pair
-  // since that incident (InputTaxReconciliation.tsx); the review screen showed the warning
-  // and posted anyway. Only while the record will actually be filed — unticking the box is
-  // a real answer, and a document with no VAT was never a problem.
+  // is stopped before it is sent (the wizard's Submit blocks on this same pair in
+  // InputTaxReconciliation.tsx). Only while the record will actually be filed: unticking
+  // the box is a real answer, and a document with no VAT was never a problem.
   const blocked = enabled && !nothingToFile && identityMissing
   useEffect(() => {
     onBlocked(blocked)
@@ -214,25 +205,17 @@ export default function InputTaxPanel({
             </p>
           )}
 
-          {/* **One grid, two rows, four columns that both rows share.**
-              This panel is read, not filled in: it is the whole of the second document an
-              approval files, and the reviewer's job is to take it in. So the eight things
-              stand in four columns that span the panel — identity over the figures it
-              produces — and every label shares a left edge with the one above it.
-              What stood here was two rows sized to their own contents: fields packed left,
-              ending 25rem short of the right edge, and the record line anchored at both
-              edges beneath them. Balanced edges, hollow middle, and the eye had to jump
-              three times to read four numbers. Filling the columns costs nothing here (a
-              wider box holds the same value) and removes every jump.
-              Vendor, Tax ID and Branch are one thing — the vendor's identity — so they run
-              together, and the profile, which is a filing choice rather than a fact about
-              the bank, comes last and sits above the total its rate produced.
-              Each cell is still the dialog's own `.rd-f`, so a field here and a field in the
-              document header are the same object; only the track sizing lives on the grid. */}
+          {/* **One grid, two rows, four columns that both rows share.** This panel is read,
+              not filled in, so the eight things stand in four columns that span the panel,
+              and every label shares a left edge with the one above it. Vendor, Tax ID and
+              Branch are the vendor's identity, so they run together; the profile, a filing
+              choice rather than a fact about the bank, comes last and sits above the total
+              its rate produced. Each cell is the dialog's own `.rd-f`; only the track sizing
+              lives on the grid. */}
           <div className="itx-grid">
-            {/* The bank's registered identity, which is a fact about the bank — until the
-                registry has none, or has one Carmen disagrees with. Then it is two fields
-                and a reviewer who can read the tax invoice in front of them. */}
+            {/* The bank's registered identity, a fact about the bank, until the registry has
+                none or one Carmen disagrees with. Then it is two fields and a reviewer who
+                can read the tax invoice in front of them. */}
             <div className="rd-f">
               <label className="rd-f-label" htmlFor="itx-vendor">
                 {t('review.itxVendor')}
@@ -271,10 +254,9 @@ export default function InputTaxPanel({
                 {t('review.fBranch')}
               </label>
               {/* The value that will file when the document names no branch, shown rather
-                  than left blank: this panel is a preview of a second document, and an
-                  empty box would be a wrong answer about what posts. A placeholder and
-                  not a written value — the reviewer types over it, and nothing claims
-                  the statement said "00000" when it did not. */}
+                  than left blank: this panel previews a second document. A placeholder, not
+                  a written value, so nothing claims the statement said "00000" when it did
+                  not. */}
               <input
                 id="itx-branch"
                 type="text"
@@ -287,16 +269,11 @@ export default function InputTaxPanel({
             </div>
 
             {/* Carmen's own list, through the same picker every other chosen value on this
-                dialog uses — a native `<select>` here was the one control that could not
-                take the screen's field treatment and rendered as the browser's own widget
-                beside three flat boxes.
-                The closed state shows the code alone; the description still names each
-                option in the open list and on hover. Naming a profile is the reviewer's to
-                do — its rate and wording are read back from Carmen's list server-side,
-                never from here.
-                A `<span>` label and not a `<label>`: the picker renders its own input and
-                has no id to point at, so it is named by `aria-label` the way the JV row's
-                two pickers are. */}
+                dialog uses. The closed state shows the code alone; the description names
+                each option in the open list and on hover. The profile's rate and wording
+                are read back from Carmen's list server-side, never from here. A `<span>`
+                label and not a `<label>`: the picker has no id to point at, so it is named
+                by `aria-label` like the JV row's pickers. */}
             <div className="rd-f">
               <span className="rd-f-label">{t('review.itxProfile')}</span>
               <CustomSearchSelect
@@ -312,36 +289,23 @@ export default function InputTaxPanel({
             <div className="itx-rule" />
 
             {/* Everything the record says that nobody types: **the whole of it on one
-                line.**
-
-                Its own grid rather than the four field tracks above. Six cells in four
-                tracks is what made this read as scatter — the first row ended one column
-                short, the second began one column late, and each figure sat under a
-                different edge from the identity above it. Six tracks end that by leaving no
-                second row to misalign against, and the panel is wide enough: three short
-                identity values and three amounts.
+                line**, in its own six-track grid so no figure sits under a different edge
+                from the one above it.
 
                 Left to right it reads as the record does: `InvhTInvNo` / `InvhTInvDt` / the
                 period the claim lands in, then `BfTaxAmt` / `TaxAmt` / `TotalAmt` under
-                Carmen's own column headings — which is what settles `Tax` over `VAT` for the
-                middle one. The reviewer checks that figure against the ERP they are posting
-                to, and a screen that renames it makes them do the matching. All three, not
-                the tax alone; `989.87` says nothing about whether 989.87 is right, while the
-                three together are the record's whole arithmetic.
+                Carmen's own column headings (hence `Tax`, not `VAT`): the reviewer checks
+                that figure against the ERP they are posting to. All three amounts, not the
+                tax alone: together they are the record's whole arithmetic.
 
-                **None of the six is a field, and none looks like one.** The amounts are
-                sums over `details` — the lines `buildJvRows` builds the journal from and
+                **None of the six is a field, and none looks like one.** The amounts are sums
+                over `details` — the lines `buildJvRows` builds the journal from and
                 `applyJvAmount` writes every JV amount edit back into — so they follow the
-                journal above and cannot be typed into here; a VAT record disagreeing with
-                the journal filed beside it is the one outcome worse than no record. The
-                other three are the same kind of thing: the document number and date the JV
-                header carries, and the month they name. Each is corrected by fixing the
-                field it comes from, two panels up. `.itx-fact` is built as `.rd-f` is, so
-                the wash is what tells a value from a field — the rule this screen already
-                runs on. */}
-            {/* `title` on every value, because six tracks make each cell narrow enough that
-                an unusually long invoice number ellipsises. Nothing is lost — the document
-                number and date are also fields in full two panels up. */}
+                journal above and cannot be typed into here. The other three are the document
+                number and date the JV header carries, and the month they name; each is
+                corrected by fixing the field it comes from. `.itx-fact` is built as `.rd-f`
+                is, so the wash is what tells a value from a field. `title` on every value:
+                six tracks make each cell narrow enough that a long invoice number ellipsises. */}
             <div className="itx-facts">
               <span className="itx-fact">
                 <span className="rd-f-label">{t('review.itxTInvNo')}</span>

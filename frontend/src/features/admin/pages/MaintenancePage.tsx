@@ -149,7 +149,6 @@ export default function MaintenancePage() {
         <h2 className="admin-page-title">{t('admin.maintenance.title')}</h2>
       </div>
 
-      {/* System-wide maintenance — always a bounded window */}
       <section className="admin-card" style={{ padding: '1.25rem', marginBottom: '1.5rem' }}>
         <h3 style={{ margin: '0 0 0.25rem' }}>{t('admin.maintenance.globalTitle')}</h3>
         <p style={{ margin: '0 0 1rem', color: 'var(--text-3)' }}>
@@ -229,7 +228,6 @@ export default function MaintenancePage() {
         </div>
       </section>
 
-      {/* Per-tenant */}
       <section className="admin-card" style={{ padding: '1.25rem' }}>
         <h3 style={{ margin: '0 0 0.25rem' }}>{t('admin.maintenance.perTenantTitle')}</h3>
         <p style={{ margin: '0 0 1rem', color: 'var(--text-3)' }}>

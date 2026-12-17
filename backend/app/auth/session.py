@@ -36,8 +36,6 @@ class SessionInfo:
     bu: str = ""  # raw bu code from JWT (display only; tenant_id already encodes it)
 
 
-# ── JWT ──────────────────────────────────────────────────────────────────────
-
 _ALGORITHM = "HS256"
 
 
@@ -75,9 +73,6 @@ def decode_session_jwt(token: str, secret: str) -> dict:
         raise ValueError(str(exc)) from exc
 
 
-# ── Fernet encryption ─────────────────────────────────────────────────────────
-
-
 # `key=None` is the app's own keys (app/utils/crypto.py): encrypt under the primary, decrypt
 # under it or any old key still listed for a rotation. A key passed is that key alone.
 
@@ -101,9 +96,6 @@ def decrypt_carmen_token(ciphertext: str, key: str | None = None) -> str:
         raise ValueError("Carmen token decryption failed — key mismatch or tampered data") from exc
 
 
-# ── Token parsing ─────────────────────────────────────────────────────────────
-
-
 def extract_user_id_from_token(carmen_token: str) -> str:
     """Carmen token format: <hash>|<user_uuid> — returns the UUID portion."""
     parts = carmen_token.split("|", 1)
@@ -112,7 +104,7 @@ def extract_user_id_from_token(carmen_token: str) -> str:
 
 async def revoke_session_by_id(db: AsyncSession, session_id: str) -> bool:
     """Deactivate an OcrSession row by ID. Returns True if found and revoked."""
-    from app.models.orm import OcrSession  # late import avoids circular dependency
+    from app.models.orm import OcrSession  # circular import
 
     result = await db.execute(select(OcrSession).where(OcrSession.id == session_id))
     session = result.scalar_one_or_none()

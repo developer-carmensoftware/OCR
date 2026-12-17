@@ -3,9 +3,10 @@
  *
  * A dirty form with one Save: every control edits a local `draft`, and `save()` sends the
  * whole thing in a single `PUT /settings`, which is a full replace and answers with the new
- * state, so there is no reload-after-write. Bank rules are the exception (2026-10-01): the
- * page edits them in a dialog that saves at once, through `saveRules`. One PUT per editing session rather than one per
- * keystroke also matters: these endpoints are rate-limited to 20/min per IP.
+ * state, so there is no reload-after-write. Bank rules are the exception: the page edits
+ * them in a dialog that saves at once, through `saveRules`. One PUT per editing session
+ * rather than one per keystroke also matters: these endpoints are rate-limited to 20/min
+ * per IP.
  *
  * The draft holds the list fields as **raw text**, exactly as typed. Splitting on every
  * keystroke would eat the separator the user is halfway through typing; `splitList` runs
@@ -195,8 +196,8 @@ export function useEmailSettings(): EmailSettingsController {
     // Carmen's menu mints a fresh token on every open and passes it in the link. It is offered
     // first, so the status read below already describes the outcome: the server keeps a
     // stored credential that still works and takes this one only if that one is refused
-    // (decision-log #45 — on 2026-10-20 a link's token, dead within the hour, had replaced a
-    // working one). Kept on failure: Reload tries again, and nothing else can bring it back.
+    // (decision-log #45: a link's token can be dead within the hour). Kept on failure:
+    // Reload tries again, and nothing else can bring it back.
     const fresh = sessionStorage.getItem(CARMEN_POSTING_TOKEN_KEY)
     let freshError: string | null = null
     if (fresh) {
@@ -277,7 +278,7 @@ export function useEmailSettings(): EmailSettingsController {
 
   /**
    * One rule added, edited, removed or switched, saved at once (the settings page's rule
-   * dialog and row switch, 2026-10-01).
+   * dialog and row switch).
    *
    * `PUT /settings` is a full replace, so a rules save has to send the other fields too, and
    * it sends them **as the server last confirmed them** (`seed`), not as the draft holds them:

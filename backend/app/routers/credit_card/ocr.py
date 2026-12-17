@@ -37,10 +37,8 @@ from app.utils.pdf_utils import ensure_pdf_openable
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/credit-card", tags=["Credit Card OCR"])
 
-# Hard cap on files per extract request. Each file is read fully into memory,
-# gets its own vision-LLM call, and consumes its own document credit — so an
-# unbounded batch is both an OOM vector (N×5 MB on a small instance) and a
-# billing surprise. Beta batches are small; raise if a real use case needs more.
+# Cap on files per extract request: each is read fully into memory, gets its own vision
+# call and its own document credit, so an unbounded batch is an OOM vector and a billing surprise.
 MAX_FILES_PER_EXTRACT = 10
 
 
@@ -57,11 +55,6 @@ def _task_to_dict(task: OCRTask) -> dict:
     }
 
 
-# ═══════════════════════════════════════════════════
-# POST /api/v1/credit-card/extract
-# ═══════════════════════════════════════════════════
-
-
 @router.post("/extract", response_model=list[ExtractedCreditCardData])
 async def extract_card(
     request: Request,
@@ -74,8 +67,7 @@ async def extract_card(
 ):
     """Stateless extraction — reads files, calls LLM, returns JSON. Does NOT write to DB.
 
-    DB sessions are scoped tightly (Phase 2 + correction hints + Phase 4) so that
-    no connection from the pool is held during the long-running LLM call in Phase 3.
+    DB sessions are scoped tightly so no pooled connection is held during the LLM call.
     """
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded")
@@ -95,26 +87,23 @@ async def extract_card(
         ip_address=get_client_ip(request),
     )
 
-    # Phase 1: validate + read all files into memory (no DB / credit held). PDFs are
-    # opened here so an encrypted/corrupt PDF fails BEFORE consume_document() — a
-    # locked file must not burn a document credit (see app/exceptions.py mapping).
+    # Phase 1: validate + read all files into memory. PDFs are opened here so an
+    # encrypted/corrupt PDF fails BEFORE consume_document(): a locked file must not burn a credit.
     file_data: list[tuple[str, bytes]] = []
     for upload_file in files:
         file_bytes, effective_name = await file_service.validate_and_read(upload_file)
         await ensure_pdf_openable(file_bytes, effective_name, pdf_password)
         file_data.append((effective_name, file_bytes))
 
-    # Access gate before any charge: if an admin disabled this module for the tenant,
-    # 403 here so no credit is consumed (same pre-charge placement as the PDF check).
+    # Before any charge, so a disabled module costs nothing.
     await assert_module_enabled(Module.CREDIT_CARD_OCR)
 
-    # Charge one document credit per file — each file gets its own extraction and
-    # LLM call, so a 30-file batch must cost 30, not 1. The whole batch draws from a
-    # single credit tier (no cross-tier splitting); refund_document reverses per file.
+    # One credit per file (each gets its own LLM call). The batch draws from a single
+    # tier; refund_document reverses per file.
     charged = await consume_document(increment=len(file_data))
 
-    # Phase 2: short-lived DB session — fetch hints + create task rows, then release.
-    # If this fails, nothing succeeded yet → always refund.
+    # Phase 2: short-lived DB session for hints + task rows. A failure here means no LLM
+    # call ran, so always refund.
     try:
         task_records: list[tuple[str, bytes, str]] = []
         async with async_session() as db:
@@ -126,8 +115,7 @@ async def extract_card(
                     module_id=Module.CREDIT_CARD_OCR,
                     original_filename=filename,
                     carmen_user_id=session.carmen_user_id,
-                    # One document per file here (pages don't matter for a card statement).
-                    # None means consume_document failed open and nothing was taken.
+                    # One per file, pages do not matter; 0 when consume_document failed open.
                     charged_docs=1 if charged else 0,
                 )
                 task_records.append((filename, file_bytes, str(task.id)))
@@ -136,9 +124,8 @@ async def extract_card(
         await refund_document(charged, increment=len(file_data))
         raise
 
-    # Phase 3 & 4: process each file in parallel with task status tracking.
-    # Use return_exceptions so partial success is visible — refund only when
-    # every file failed (partial success = user got value, credit is earned).
+    # Phases 3 and 4: extract each file in parallel; return_exceptions keeps partial
+    # success visible.
     async def process_single_task(
         filename: str, file_bytes: bytes, task_id: str
     ) -> ExtractedCreditCardData:
@@ -168,18 +155,11 @@ async def extract_card(
     )
     errors = [r for r in raw if isinstance(r, BaseException)]
     if errors:
-        # Refund exactly the files that failed (each was charged its own credit),
-        # then surface the first error. Files that extracted successfully keep their
-        # charge — the user got value from them.
+        # Refund exactly the failed files, then surface the first error.
         await refund_document(charged, increment=len(errors))
         raise errors[0]
 
     return [r for r in raw if not isinstance(r, BaseException)]
-
-
-# ═══════════════════════════════════════════════════
-# GET /api/v1/credit-card/tasks
-# ═══════════════════════════════════════════════════
 
 
 @router.get("/tasks")
@@ -192,11 +172,6 @@ async def list_tasks(
 ):
     tasks, total = await ocr_service.get_all_tasks(db, status=status, limit=limit, offset=offset)
     return JSONResponse(content={"total": total, "tasks": [_task_to_dict(t) for t in tasks]})
-
-
-# ═══════════════════════════════════════════════════
-# GET /api/v1/credit-card/tasks/{task_id}
-# ═══════════════════════════════════════════════════
 
 
 @router.get("/tasks/{task_id}")

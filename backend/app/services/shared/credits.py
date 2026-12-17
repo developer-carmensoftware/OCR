@@ -49,8 +49,7 @@ logger = logging.getLogger(__name__)
 ANNUAL_DISCOUNT = Decimal("0.10")
 
 # What a brand-new tenant is given, once, when their tenant row is created.
-# This is the free trial: 30 documents that never expire (was the LIFETIME/CALLS
-# quota rule until migration 20260813000100 folded it into the balance).
+# This is the free trial: 30 documents that never expire.
 SIGNUP_GRANT_CREDITS = 30
 
 
@@ -269,10 +268,7 @@ async def refund_document(charged: str | None, increment: int = 1) -> None:
                 if charged == "subscription":
                     await _refund_subscription(db, tenant_id, increment)
                 elif charged == "free":
-                    # Only reachable for a request the pre-merge code charged mid-deploy.
-                    # Nothing to give back: the free-quota counter it incremented no
-                    # longer gates anything (migration 20260813000100 retired the rule),
-                    # so the tenant is already whole.
+                    # No free-quota counter gates anything any more: nothing to give back.
                     logger.info("refund_document: legacy 'free' charge — nothing to reverse")
                 elif charged == "credit":
                     await grant_credits(
@@ -312,9 +308,8 @@ async def grant_credits(
     ValidationError if the result would be negative.
     """
     # `credits_purchased` means money received, so a signup grant must not touch it:
-    # purchased credits are a prepaid liability and given ones are not, and the two
-    # became indistinguishable in `balance` the moment the free trial moved in here.
-    # The ledger reason stays the only place that distinction lives.
+    # purchased credits are a prepaid liability and given ones are not, and `balance`
+    # cannot tell them apart. The ledger reason is the only place that distinction lives.
     purchased_delta = 0 if reason == CreditLedgerReason.SIGNUP_GRANT else max(0, amount)
     consumed_delta = max(0, -amount)
     stmt = (
@@ -458,9 +453,7 @@ async def get_ledger(
 ) -> tuple[list[CreditLedger], int]:
     """Audit history of credit changes for a tenant, newest first.
 
-    Paged and counted rather than capped: this used to return a flat newest-100 with no
-    date filter and nothing saying there was more, so a tenant's 101st ledger entry was
-    unreachable from the admin UI — on the one table that exists to be audited.
+    Paged and counted rather than capped, so every entry of the audited table is reachable.
     """
     q = select(CreditLedger).where(CreditLedger.tenant_id == tenant_id)
     if from_date:
@@ -484,17 +477,12 @@ async def get_ledger(
     return await paginate(db, q, lq.limit, lq.offset)
 
 
-# ── Subscriptions ─────────────────────────────────────────────────────────────
-
-
 async def active_subscription(db: AsyncSession, tenant_id: str) -> TenantSubscription | None:
     """
     The tenant's current in-window active subscription, or None.
 
-    Single source of truth for "does this tenant have a live plan?" — used both
-    by the purchase guard (Option A blocks a new subscription while one is active)
-    and the /usage display. Window-based on purpose: a future-dated/queued row
-    (Option B) is correctly ignored until its window opens.
+    Single source of truth for "does this tenant have a live plan?". Window-based on
+    purpose: a future-dated row is ignored until its window opens.
     """
     return (
         await db.execute(
@@ -594,9 +582,8 @@ async def get_active_subscription(tenant_id: str) -> TenantSubscription | None:
 async def get_usage(tenant_id: str) -> tuple[int, TenantSubscription | None]:
     """The two pools `consume_document()` charges, for GET /auth/usage, on ONE session.
 
-    That is one pool checkout instead of two, and a checkout is the expensive part: measured, the
-    server sees two BEGIN/ROLLBACK pairs per checkout (one pair is the pre-ping) around the one query.
-    Each half keeps its own fail-soft, as `get_credit_balance` and `get_active_subscription` do:
+    One pool checkout instead of two: a checkout is the expensive part (the server sees two
+    BEGIN/ROLLBACK pairs per checkout, one being the pre-ping). Each half keeps its own fail-soft, as `get_credit_balance` and `get_active_subscription` do:
     a failed read gives 0 / None for that half only. A failed statement aborts the transaction,
     so the session is rolled back before the other half runs.
     """
@@ -638,11 +625,10 @@ async def activate_subscription(
     per-month doc_allowance and resets docs_used each month via cycle_start (see
     _try_consume_subscription). This is the only place period math lives.
 
-    Supersedes any existing active row first. There is no purchase guard any more (removed
-    in PR #219 — downgrade and annual->monthly are the buyer's call now), so an existing
-    active row is the common case, not an edge case: this is what makes a plan switch a
-    switch rather than a second concurrent subscription. `uq_tenant_subscriptions_one_active`
-    is the actual backstop if this ever races.
+    Supersedes any existing active row first: there is no purchase guard, so an existing
+    active row is the common case, and this is what makes a plan switch a switch rather
+    than a second concurrent subscription. `uq_tenant_subscriptions_one_active` is the
+    backstop if this ever races.
     """
     term = "1 year" if billing_period == "annual" else "1 month"
     await db.execute(

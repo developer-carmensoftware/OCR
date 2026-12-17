@@ -1,7 +1,7 @@
 """Resolving a session from the JWT's `sid` (app/auth/dependencies.py).
 
 On a cache miss the lookup is ONE statement: `UPDATE ocr_sessions SET last_used_at = now() ... RETURNING
-carmen_token_encrypted`. It used to be a SELECT in one session and, straight after, the throttled UPDATE
+carmen_token_encrypted`. It is one session, not a SELECT in one and, straight after, the throttled UPDATE
 in another: two pool checkouts for something that happens once per cache expiry per session.
 """
 

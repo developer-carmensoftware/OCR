@@ -1,6 +1,4 @@
-# AI OCR Bank Receipt Backend
-
-# ── Windows WMI hang guard ──────────────────────────────────────────────
+# Windows WMI hang guard.
 # Python 3.12's platform.machine()/uname() query WMI (Win32_OperatingSystem)
 # at import time. SQLAlchemy calls platform.machine() on import
 # (util/compat.py), so a hung/corrupt WMI repository freezes every entrypoint

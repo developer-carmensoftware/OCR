@@ -4,22 +4,13 @@
 `approve_document` posts what it returns, so it is the whole of "what reaches the customer's
 books" on the human-approves path — which is the DEFAULT path, since auto_post starts false.
 
-Rewritten 2026-09-22 for decision #3 (docs/email-automation/06-decision-log.md #29): the
-credit-side payment-type mapping this feature used to own (`ar_reconcile_mappings`, its own
-table with its own `_get_mappings`/`mappings_dict(list[ARMappingItem])`) folded into
-`bu_accounting_mapping_entries` — the same table `get_accounting_config` already read for
-the three fixed debit legs. `jv_for_document` now makes exactly one query for mapping data
-(`get_accounting_config`, one merged dict) instead of two (its own mapping table, then the
-credit-card one). Everything that assumed two separate stores — `_get_mappings`, the
-`ARSettingsOut.mappings` field, `ARReconcileMapping.is_active`, the clearing-account
-prefill, the bank selector's own `SUPPORTED_BANKS`/`RECONCILABLE_BANKS` — is gone with it;
-tests that only existed to pin those are deleted below rather than adapted, since the thing
-they proved no longer exists to prove.
+`bu_accounting_mapping_entries` is the one store for a settlement report's credit-side
+payment-type mapping and the three fixed debit legs (decision-log #29), so `jv_for_document`
+makes exactly one query for mapping data (`get_accounting_config`, one merged dict).
 
-Updated 2026-09-29: whether a bank reconciles is read off its email rule
-(`email_ingest_settings.rules`, written by Carmen's settings API) — `_rules()` below. Its
-Detail/Summary grouping is still an `ar_reconcile_settings` row saved from the mapping page
-— `_row()`. `enabled` on that row is no longer read or written.
+Whether a bank reconciles is read off its email rule (`email_ingest_settings.rules`, written by
+Carmen's settings API, decision-log #31); see `_rules()` below. Its Detail/Summary grouping is an
+`ar_reconcile_settings` row saved from the mapping page; see `_row()`.
 """
 
 from types import SimpleNamespace
@@ -45,7 +36,7 @@ def _rules(**over):
 
 
 def _row(post_type=PostType.SUMMARY, **over):
-    """An `ar_reconcile_settings` row — only `post_type` is read any more."""
+    """An `ar_reconcile_settings` row — only `post_type` is read."""
     return SimpleNamespace(
         **{"tenant_id": TENANT, "bank_code": "KBANK", "post_type": post_type, **over}
     )
@@ -91,7 +82,7 @@ EXTRACTED = {
 
 def _entry(field_type, dept="GEN", acc="9001", is_custom=False, source=None):
     """One `BUAccountingMappingEntry` row — the single table commission/tax/net and a
-    settlement report's credit-side keys share since decision #3. `source` is carried
+    settlement report's credit-side keys share (decision-log #29). `source` is carried
     for completeness; the JV builder never reads it (plain string lookup only)."""
     return SimpleNamespace(
         field_type=field_type, dept_code=dept, acc_code=acc, is_custom=is_custom, source=source
@@ -119,8 +110,7 @@ def _config(entries, bank_descriptions=None):
     the pre-migration no-bank entries (none here) — what a bank-scoped
     `get_accounting_config` (`_get_config`, then `_get_entries` twice) reads. Pass the
     merged list `_fixed_entries() + _summary_entries()` (or a subset) since both live in
-    the one table now. `bank_descriptions` is this same row's JV-wording field (Ticket D,
-    2026-09-22) — a settlement JV's description now resolves from here too."""
+    the one table now. `bank_descriptions` is this same row's JV-wording field (decision-log #30) — a settlement JV's description resolves from here too."""
     cfg = SimpleNamespace(
         id=9,
         bank_code=None,
@@ -139,13 +129,10 @@ def _no_config():
     return ([],)
 
 
-# ── jv_for_document ───────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_jv_for_document_builds_the_entry_the_reviewer_approves():
-    # The description now resolves from the same bank_descriptions field the
-    # fee-invoice path reads (Ticket D, 2026-09-22) — not a settlement-only template.
+    # The description resolves from the same bank_descriptions field the
+    # fee-invoice path reads (decision-log #30) — not a settlement-only template.
     db = _db(
         [_rules()],
         [_row()],
@@ -176,7 +163,7 @@ async def test_jv_for_document_builds_the_entry_the_reviewer_approves():
 @pytest.mark.asyncio
 async def test_jv_for_document_description_with_no_tag_has_no_date():
     """A saved description with no template tag posts exactly as saved — the
-    ` - doc_date` suffix it used to get on its own went away 2026-09-30, the same for
+    no ` - doc_date` suffix is appended on its own (decision-log #32), the same for
     this settlement JV as for the fee-invoice path."""
     db = _db(
         [_rules()],
@@ -278,14 +265,10 @@ async def test_jv_for_document_with_no_accounting_config_row_leaves_everything_u
     assert sorted(out.unmapped) == ["JCB", "MC", "VS", "commission", "net", "tax"]
 
 
-# ── mappings_dict ─────────────────────────────────────────────────────────────
 #
-# Reshaped 2026-09-22: this used to take `list[ARMappingItem]` (this feature's own
-# mapping rows, with an `is_active` flag `BUAccountingMappingEntry` has no equivalent
-# of). It now takes `dict[str, FieldMapping]` — the same shape
-# `AccountingConfigResponse.mappings` already is — because `/preview` sends the merged
-# mapping page's whole live state through it, not a post-type-scoped list of this
-# feature's own rows.
+# Takes `dict[str, FieldMapping]`, the same shape `AccountingConfigResponse.mappings` is,
+# because `/preview` sends the merged mapping page's whole live state through it, not a
+# post-type-scoped list of this feature's own rows.
 
 
 def test_mappings_dict_converts_field_mappings_to_plain_dicts():
@@ -297,9 +280,6 @@ def test_mappings_dict_converts_field_mappings_to_plain_dicts():
         "VS": {"dept": "GEN", "acc": "1021001"},
         "MC": {"dept": "", "acc": ""},
     }
-
-
-# ── get_settings ──────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -334,12 +314,10 @@ async def test_get_settings_reports_no_settlement_layout_for_a_bank_that_has_non
     assert out.has_settlement_layout is False
 
 
-# ── get_settlement_grouping ───────────────────────────────────────────────────
 #
-# Replaces the deleted SUPPORTED_BANKS / RECONCILABLE_BANKS constants and the bank
-# selector they fed (decision #8) — the merged mapping page uses its own bank list
-# (constants/banks.ts, the same one the credit-card wizard always had) and reads this
-# only to decide whether its Settlement card renders for the bank currently selected.
+# The merged mapping page uses its own bank list (constants/banks.ts, the same one the
+# credit-card wizard has) and reads this only to decide whether its Settlement card renders
+# for the bank currently selected (decision-log #29).
 
 
 @pytest.mark.asyncio
@@ -372,9 +350,6 @@ async def test_a_switched_on_bank_whose_grouping_was_never_saved_groups_by_detai
     db = _db([], [_rules()], ["first_token"])
     out = await svc.get_settings(db, TENANT, "KBANK")
     assert out.enabled is True and out.post_type == PostType.DETAIL
-
-
-# ── save_settings ─────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -422,7 +397,7 @@ def _parked(total_row=None, details=None, doc_no="X"):
 
 class TestLatestRealSample:
     """Reads whatever this tenant's most recently parked report actually has, `total_row`
-    included when it is `None` — a document parked before decision #28 (2026-09-18) never
+    included when it is `None` — a document parked before decision-log #28 never
     got one. Whether that is usable is the caller's call: `/sample-payment-types` wants the
     payment types regardless, `/preview` wants a balanceable example and falls back to its
     own hardcoded sample when this one has no anchor (see test_ar_reconcile_api.py)."""

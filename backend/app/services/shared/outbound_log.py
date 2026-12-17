@@ -5,7 +5,7 @@ Proves that data only leaves via approved destinations:
   openrouter.ai  — LLM vision + suggestion calls
   *.carmenwork.com — Carmen ERP proxy calls
 
-Writes are buffered and flushed every 10s (via main.py background task) so a
+Writes are buffered and flushed every 10s (via the lifecycle.py background task) so a
 burst of LLM/Carmen calls doesn't translate to a 1:1 burst of DB INSERTs.
 """
 
@@ -21,9 +21,7 @@ from app.models.orm import OutboundCallLog
 
 logger = logging.getLogger(__name__)
 
-# ── Buffered write queue ──────────────────────────────────────────────────────
-# Under 16 concurrent LLM calls, every call wrote 1 row + commit. The buffer
-# coalesces these into a single batch insert every 10s.
+# The buffer coalesces concurrent calls into one batch insert per flush instead of a row + commit each.
 _OUTBOUND_BUFFER: list[dict] = []
 _FLUSH_SIZE = 500  # also flush immediately when buffer reaches this size
 # Hard cap so a DB outage doesn't OOM the worker — drop oldest rows instead.

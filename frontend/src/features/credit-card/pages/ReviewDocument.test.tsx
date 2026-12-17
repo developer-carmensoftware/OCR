@@ -210,11 +210,10 @@ beforeEach(() => {
 describe('the screen', () => {
   it('builds the JV from the AI suggestion when the BU has no stored config', async () => {
     // The state a BU that has never opened the mapping page actually parks in: nothing
-    // stored, and ingest's AI fill carried on the ledger row instead (decision #25, which
-    // stopped a guess becoming the BU's rule before a human read it). `useAccountingConfig`
-    // reports an empty config as `null`, and JvEditor used to stop there — the reviewer got
-    // *no accounting configuration yet* and *There is nothing to post* on a document the AI
-    // had mapped completely (seen on carmencloud, 2026-09-07).
+    // stored, and ingest's AI fill carried on the ledger row instead (decision #25).
+    // `useAccountingConfig` reports an empty config as `null`, and JvEditor must not stop
+    // there: *no accounting configuration yet* and *There is nothing to post* on a document
+    // the AI had mapped completely is the failure this guards.
     storedConfig = null
     vi.mocked(api.getPending).mockResolvedValue(
       detail({
@@ -326,12 +325,12 @@ describe('the screen', () => {
   })
 
   it('previews the prefix and description exactly as the JV will carry them', async () => {
-    // The description box holds THIS BANK's own wording, like the wizard's config editor —
-    // and since 2026-09-30 that is all there is: a stale BU-wide `description` in the stored
-    // config must not surface, not even as the placeholder (decision-log #33).
+    // The description box holds THIS BANK's own wording, like the wizard's config editor,
+    // and that is all there is: a stale BU-wide `description` in the stored config must not
+    // surface, not even as the placeholder (decision-log #33).
     //
-    // The field holds the TEXT; nothing is appended on post (no auto date since
-    // 2026-09-30), so no " - <doc date>" tail may appear beside it.
+    // The field holds the TEXT; nothing is appended on post (no auto date), so no
+    // " - <doc date>" tail may appear beside it.
     storedConfig = { ...storedConfig, filePrefix: 'JV', description: 'Card settlement' }
     vi.mocked(api.getPending).mockResolvedValue(detail())
     mount()
@@ -392,8 +391,8 @@ describe('the screen', () => {
 
   it('writes the numbers into the mismatch sentence', async () => {
     // The figures are the whole point of this one: the printed grand total is consumed by
-    // `_normalize_fee_invoice` and reaches no other part of the screen, which is why the
-    // sentence used to read as a contradiction of the JV's own "Balanced".
+    // `_normalize_fee_invoice` and reaches no other part of the screen, so the sentence
+    // would otherwise read as a contradiction of the JV's own "Balanced".
     vi.mocked(api.getPending).mockResolvedValue(
       detail({
         extracted: {
@@ -413,8 +412,8 @@ describe('the screen', () => {
   })
 
   it('writes the KBank tax summary disagreement as a sentence, not its code', async () => {
-    // A code with no `warn.*` entry prints its own name — what the 2026-10-20 demo dry run
-    // showed for a settlement report whose CSV VAT did not match.
+    // A code with no `warn.*` entry prints its own name (as a settlement report whose CSV
+    // VAT did not match did in the demo dry run).
     vi.mocked(api.getPending).mockResolvedValue(
       detail({
         extracted: {
@@ -430,10 +429,10 @@ describe('the screen', () => {
   })
 
   it('previews the description of the bank on the row, not the BU-wide one', async () => {
-    // `JvHeaderCard` was the one reader still taking the bare browser detection where its
-    // siblings take the resolved code. `bank_name: 'KTC'` detects nothing — the keyword
-    // list wants "KRUNGTHAI CARD" — so the header previewed the BU-wide wording while
-    // approve wrote the edit under the per-bank key. Two answers for one document.
+    // `JvHeaderCard` must take the resolved code like its siblings, not the bare browser
+    // detection: `bank_name: 'KTC'` detects nothing (the keyword list wants "KRUNGTHAI
+    // CARD"), so the header would preview the BU-wide wording while approve wrote the edit
+    // under the per-bank key.
     storedConfig = {
       ...storedConfig,
       filePrefix: 'JV',
@@ -463,8 +462,7 @@ describe('the input tax record', () => {
   it('names its amounts the way Carmen will once they post', async () => {
     // Net Amount / Tax / Total are Carmen's column headings for BfTaxAmt / TaxAmt /
     // TotalAmt, and 30.00 + 2.10 = 32.10 is the record's whole arithmetic. A reviewer
-    // checks these against the ERP they are posting to; renaming the middle one 'VAT'
-    // makes them do the matching themselves.
+    // checks these against the ERP they are posting to, so the middle one is not 'VAT'.
     vi.mocked(api.getPending).mockResolvedValue(detail())
     mount()
     await screen.findByDisplayValue('INV-001')
@@ -561,8 +559,8 @@ describe('the input tax record', () => {
 
   it('follows the profile the reviewer picked without restating its rate', async () => {
     // Naming a profile answers the question the rate lookup asks. The figures state the
-    // amounts and nothing about the rate — that is the profile's, and its code sits in the
-    // row below them, so the old 'VAT 2.10 at 7%' said it twice.
+    // amounts and nothing about the rate: that is the profile's, and its code sits in the
+    // row below them.
     vi.mocked(api.getPending).mockResolvedValue(detail())
     vi.mocked(api.approveDocument).mockResolvedValue({ jv_no: 'JV-1', tax_note: null })
     mount()
@@ -582,8 +580,8 @@ describe('the input tax record', () => {
   })
 
   it('states the totals once, on the journal that produces them', async () => {
-    // A summary strip used to sit above: Gross was the JV's credit total and Commission /
-    // VAT / Net were three of its debit rows. Four numbers, every one already on screen.
+    // No summary strip above the JV: its Gross was the JV's credit total and Commission /
+    // VAT / Net were three of its debit rows, every one already on screen.
     vi.mocked(api.getPending).mockResolvedValue(detail())
     mount()
     await screen.findByDisplayValue('INV-001')
@@ -650,7 +648,7 @@ describe('mapping in place', () => {
   })
 
   it("shows the AI's own pick in the picker, not an empty one", async () => {
-    // Ingest stopped writing its suggestion to the BU's config, so the codes travel on the
+    // Ingest does not write its suggestion to the BU's config, so the codes travel on the
     // ledger row instead. Without seeding them here the reviewer opens a document whose
     // pickers are blank and the AI's work is simply gone.
     vi.mocked(api.getPending).mockResolvedValue(
@@ -860,8 +858,8 @@ describe('approving', () => {
   })
 
   it('edits only the text, keeping the fields attached after it', async () => {
-    // 2026-09-30: a token typed in a box breaks with one backspace and posts verbatim, so
-    // the box holds the text and the fields are named under it — picked on the Mapping page.
+    // A token typed in a box breaks with one backspace and posts verbatim, so the box holds
+    // the text and the fields are named under it, picked on the Mapping page.
     storedConfig = {
       ...storedConfig,
       filePrefix: 'JV',
@@ -893,10 +891,9 @@ describe('approving', () => {
   })
 
   it("saves the AI's suggestion even when the reviewer changed nothing", async () => {
-    // This is the whole of "confirmed once per payment type". Ingest no longer writes its
-    // own guess, so if approving an untouched suggestion saved nothing, the next document
-    // carrying that payment type would be suggested and parked all over again — and the
-    // reviewer's click would have meant nothing beyond this one JV.
+    // This is the whole of "confirmed once per payment type". Ingest does not write its own
+    // guess, so if approving an untouched suggestion saved nothing, the next document
+    // carrying that payment type would be suggested and parked all over again.
     vi.mocked(api.getPending).mockResolvedValue(
       detail({
         flags: ['mapping_guessed'],
@@ -1037,8 +1034,7 @@ describe('approving', () => {
 
   it('cannot be approved while the input-tax record has half an identity', async () => {
     // Carmen accepts a record with `TaxId: ""` and rejects it silently afterwards, which is
-    // a VAT claim nobody finds out was lost. The wizard's Submit has blocked on this pair
-    // since that incident; this screen showed the same warning and posted anyway.
+    // a VAT claim nobody finds out was lost. The wizard's Submit blocks on this pair too.
     vi.mocked(api.getPending).mockResolvedValue(
       detail({ bank_code: null, extracted: { ...EXTRACTED, bank_name: 'Unlisted Issuer Ltd' } })
     )
@@ -1055,9 +1051,9 @@ describe('approving', () => {
   })
 
   it('files against the ledger row even when the payload re-detects another bank', async () => {
-    // Ingest resolves the bank from the document itself (2026-09-03) — re-guessing it here
-    // put a weaker reading of the same payload ahead of that answer. `bank_company_name`
-    // detects BBL; the row says KTC, and KTC's registered identity is what must show.
+    // Ingest resolves the bank from the document itself; re-guessing it here would put a
+    // weaker reading of the same payload ahead of that answer. `bank_company_name` detects
+    // BBL; the row says KTC, and KTC's registered identity is what must show.
     vi.mocked(api.getPending).mockResolvedValue(
       detail({ extracted: { ...EXTRACTED, bank_company_name: 'ธนาคารกรุงเทพ จำกัด (มหาชน)' } })
     )
@@ -1068,10 +1064,9 @@ describe('approving', () => {
   })
 
   it('reads the vendor identity off the ledger row when the payload does not name the bank', async () => {
-    // `bank_name: 'KTC'` detects nothing — the keyword list wants "KRUNGTHAI CARD" — but the
-    // row ingest wrote knows the code. Without that fallback the panel took a bare '' and a
-    // bank with a perfectly good registry entry filed with no vendor at all, which the
-    // identity block above would then have refused for every such document.
+    // `bank_name: 'KTC'` detects nothing (the keyword list wants "KRUNGTHAI CARD") but the
+    // row ingest wrote knows the code. Without that fallback the panel would take a bare ''
+    // and file with no vendor at all for a bank with a perfectly good registry entry.
     vi.mocked(api.getPending).mockResolvedValue(detail())
     mount()
     await screen.findByDisplayValue('INV-001')
@@ -1128,7 +1123,7 @@ describe('leaving', () => {
 
   it('asks before throwing away work the reviewer has done', async () => {
     // Escape and a click on the page behind are the two cheapest gestures on the screen,
-    // and both used to discard corrected amounts and re-mapped accounts without a word.
+    // and both must not discard corrected amounts and re-mapped accounts without a word.
     vi.mocked(api.getPending).mockResolvedValue(detail())
     mount()
     fireEvent.change(await screen.findByDisplayValue('INV-001'), { target: { value: 'INV-999' } })
@@ -1164,11 +1159,11 @@ describe('leaving', () => {
 
 // ── AR reconciliation ─────────────────────────────────────────────────────────
 //
-// A settlement report is reviewed in the same JvEditor as a fee invoice (2026-10-05). The
-// browser builds its JV with `buildJvRows`' settlement branch — the grouping and the total
-// row are the only differences — and approve rebuilds the same rows server-side from what
-// this screen sends. So these pin what is particular to it: the legs it groups into, where
-// an edited debit leg goes (the total row), and what approve sends back.
+// A settlement report is reviewed in the same JvEditor as a fee invoice. The browser builds
+// its JV with `buildJvRows`' settlement branch (the grouping and the total row are the only
+// differences) and approve rebuilds the same rows server-side from what this screen sends.
+// So these pin what is particular to it: the legs it groups into, where an edited debit leg
+// goes (the total row), and what approve sends back.
 
 const AR_LINES = [
   { transaction: 'VS INTER UP PREM', pay_amt: '15,000.00', commis_amt: '', tax_amt: '', total: '' },
@@ -1186,7 +1181,7 @@ const TOTAL_ROW = {
 }
 
 /** What the server says about the bank: it has an active settlement rule, and how it
- *  groups. Its rows are not what the screen shows any more. */
+ *  groups. Its rows are not what the screen shows. */
 const AR_JV = {
   rows: [],
   description: '',
@@ -1537,8 +1532,8 @@ describe('the mapping page', () => {
 })
 
 describe('typing an amount on the JV, key by key', () => {
-  // The field used to show `fmt(value)` on every keystroke, so a real person typing "1200"
-  // got "1.00": the unit tests above set whole values with one change event and never saw it.
+  // Showing `fmt(value)` on every keystroke would turn a typed "1200" into "1.00"; the unit
+  // tests above set whole values with one change event and never see it.
   // Each step below is one keystroke — the value the browser would hand the field next.
   const type = (el: HTMLElement, keys: string) => {
     let typed = ''

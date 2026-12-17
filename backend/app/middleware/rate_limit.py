@@ -31,9 +31,8 @@ _LIMITS: dict[str, tuple[int, int]] = {
     "default": (120, 60),
 }
 
-# Skip rate limiting for non-API paths and health probes. /api/v1/health is the
-# platform health check (render.yaml healthCheckPath) — it must not consume the
-# caller's default bucket, and a keep-warm ping hits it on a fixed schedule.
+# Non-API paths and health probes are skipped: /api/v1/health is the platform health
+# check and a keep-warm ping hits it on a schedule, so it must not consume a bucket.
 _SKIP_PREFIXES = (
     "/docs",
     "/redoc",
@@ -56,10 +55,9 @@ def _client_ip(request: Request) -> str:
     return get_client_ip(request) or "unknown"
 
 
-# Periodically sweep dead keys (IPs that haven't been seen in a while) so the
-# dict doesn't grow unbounded across months of operation.
-_SWEEP_INTERVAL_SECONDS = 300.0  # every 5 minutes
-_KEY_TTL_SECONDS = 3600.0  # drop keys whose last request was >1h ago
+# Sweep keys not seen for _KEY_TTL_SECONDS so the dict does not grow without bound.
+_SWEEP_INTERVAL_SECONDS = 300.0
+_KEY_TTL_SECONDS = 3600.0
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):

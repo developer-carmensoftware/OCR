@@ -2,11 +2,11 @@
 extracted at all.
 
 Routing is the `+tag` in the address the mail was **delivered to**
-(`email_ingest_service.tag_from_recipients` → `email_settings_service.resolve_by_tag`),
+(`email_automation.imap.tag_from_recipients` → `email_automation.ingest_settings.resolve_by_tag`),
 read from the envelope before anything is extracted. The tax ID printed on the document
 is a second, independent check (`foreign_tax_id`) applied afterwards.
 
-`match_rules` still identifies a bank rather than a BU, but it is no longer only a hint:
+`match_rules` still identifies a bank rather than a BU, but it is also a gate:
 an attachment no rule claims is never sent to the LLM.
 """
 
@@ -55,9 +55,6 @@ def _db(rows=(), one=None):
     return db
 
 
-# ── tag_from_recipients — the envelope, never `To:` ────────────────────────────
-
-
 def test_the_tag_is_read_from_delivered_to():
     assert tag_from_recipients(["AIAGENT+a1b2c3d4@carmensoftware.com"]) == "a1b2c3d4"
 
@@ -95,7 +92,7 @@ def test_another_domains_plus_address_is_not_our_tag():
 @pytest.mark.parametrize(
     "value",
     [
-        # Routed live to the BU owning the tag before the regex had edges (2026-09-24 QA, F-3).
+        # Must not route to the BU owning the tag (F-3).
         "AIAGENT+a1b2c3d4@carmensoftware.com.evil.test",
         "for <AIAGENT+a1b2c3d4@carmensoftware.com.evil.test>; Wed, 6 Aug 2026 09:00:00 -0700",
         "AIAGENT+a1b2c3d4@carmensoftware.com-evil.test",
@@ -127,10 +124,10 @@ def test_no_delivery_headers_at_all_yields_no_tag():
     assert tag_from_recipients([]) is None
 
 
-# ── _recipients — which headers the tag may come from ──────────────────────────
+# _recipients — which headers the tag may come from
 #
-# The shapes below are copied from real deliveries measured against the dev mailbox on
-# 2026-08-06, because the assumption underneath this whole feature turned out to be
+# The shapes below are copied from real deliveries measured against the dev mailbox,
+# because the assumption underneath this whole feature turned out to be
 # wrong in one of them.
 
 
@@ -208,7 +205,7 @@ def test_a_delivery_header_wins_over_a_received_clause():
     assert tag_from_recipients(imap._recipients(msg)) == "a1b2c3d4"
 
 
-# ── auth_verdict — measurement of who really sent the mail ─────────────────────
+# auth_verdict — measurement of who really sent the mail
 
 
 def test_the_verdict_is_read_from_our_own_mx_header():
@@ -242,9 +239,6 @@ def test_no_header_is_no_verdict():
     assert imap.auth_verdict(_msg("From: a@b.com\n")) is None
 
 
-# ── resolve_by_tag ─────────────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_the_tag_resolves_to_its_owner():
     row = _row("bu-a")
@@ -269,9 +263,6 @@ async def test_a_switched_off_bu_still_resolves_here():
     assert await es.resolve_by_tag(db, "a1b2c3d4") is row
     where = str(db.execute.await_args.args[0]).split("WHERE", 1)[1]
     assert "enabled" not in where  # the column is still selected, just not filtered on
-
-
-# ── foreign_tax_id — verification, not routing ─────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -311,7 +302,7 @@ async def test_a_disabled_bus_registered_number_still_counts_as_a_conflict():
     assert "WHERE" not in str(db.execute.await_args.args[0])  # every row, not just enabled
 
 
-# ── gmail_confirm_code — the one message we want that carries no document ──────
+# gmail_confirm_code — the one message we want that carries no document
 
 _CONFIRM_SUBJECT = "(#123456789) Gmail Forwarding Confirmation - Receive Mail from x@y.com"
 
@@ -341,8 +332,6 @@ def test_missing_sender_or_subject_is_not_a_crash():
     assert gmail_confirm_code("", "") is None
     assert gmail_confirm_code(None, None) is None  # type: ignore[arg-type]
 
-
-# ── sender_allowed — the optional owner-address layer ─────────────────────────
 
 # From + To + Cc comma-joined, exactly as `fetch_pending` builds `people`, per arrival mode.
 _AUTO = '"KTC" <no-reply@ktc.co.th>, accounting@hotelgroup.com'
@@ -382,7 +371,7 @@ def test_sender_allowed(owners, people, allowed):
 
 
 def test_people_addresses_names_what_a_refused_mail_carried():
-    """The header shapes of the 2026-08-28 incident, as `fetch_pending` concatenates them.
+    """The header shapes of a real incident, as `fetch_pending` concatenates them.
 
     A BU had registered `acounting@hotelgroup.com` for a mailbox spelled
     `accounting@hotelgroup.com`, and every document it forwarded was skipped with a
@@ -404,7 +393,7 @@ def test_people_addresses_names_what_a_refused_mail_carried():
     assert imap.people_addresses("") == []
 
 
-# ── match_rules — a bank hint that is now also a hard gate ─────────────────────
+# match_rules — a bank hint that is also a hard gate
 
 RULES = [
     {
@@ -433,7 +422,7 @@ def _codes(sender, filename, rules=RULES):
 
 
 def test_a_sender_hit_does_not_bypass_a_filename_miss():
-    """The bug the old early-return would have reintroduced.
+    """An early return here would reintroduce a bug.
 
     Mail from KTC's address carrying a file only the GHL rule names must stop, not be
     scanned as KTC.
@@ -490,7 +479,7 @@ def test_a_rule_with_no_patterns_matches_nothing():
     assert match_rules([{"bank_code": "KTC", "is_active": True}], "x@y.com", "a.pdf") == []
 
 
-# ── KBANK: a toggle, not a pattern list (decision-log #37) ────────────────────
+# KBANK: a toggle, not a pattern list (decision-log #37)
 #
 # The KBANK rule reads its commission tax invoice when off and one merchant's settlement
 # report when on, and while it exists no other rule may claim either file — an "Other"
@@ -506,7 +495,7 @@ OTHER_PDF = {"bank_code": None, "filename_patterns": [".pdf"], "is_active": True
 def _kbank(on: bool, merchant: str | None = "451005282039001", **over) -> dict:
     return {
         "bank_code": "KBANK",
-        # Stored by hand before the toggle existed; never read for KBANK any more.
+        # Stored by hand before the toggle existed; never read for KBANK.
         "filename_patterns": ["KB1P554V2", "E-TAX"],
         "is_active": True,
         "doc_type": "ar_reconcile" if on else "fee_invoice",

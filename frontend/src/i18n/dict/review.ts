@@ -101,13 +101,10 @@ export const en = {
   // fine. It is also the sentence auto-post acts on: an empty flag list is what posts
   // unattended, so the words the reader sees and the rule the pipeline runs are the same.
   'review.reasonClean': 'Ready to post',
-  // One pair per chip. A single sentence used to serve three of them, which is how an empty
-  // Posted chip came to say "All clear" — it has not posted anything; that is not all clear.
+  // One pair per chip: a shared sentence would let an empty Posted chip say "All clear".
   //
-  // No second person, and each must stay true whether or not this BU reviews before posting.
-  // The old one could not: "…appear here for approval" describes, to a BU that switched
-  // review off, the exact thing it stopped doing. None of these names forwarding or
-  // approval, so none of them can go stale that way.
+  // No second person, and each must stay true whether or not this BU reviews before posting,
+  // so none of them names forwarding or approval.
   //
   // The ingest address is deliberately absent — it belongs to the settings screen
   // (#/CreditCardOCR/email-settings), not to a line in an empty state.
@@ -122,14 +119,14 @@ export const en = {
   'review.emptyUnpostedBody': 'Documents that were read but did not post appear here.',
   'review.emptyAllTitle': 'No documents yet',
   'review.emptyAllBody': 'Every document this module has looked at appears here.',
-  // The only route the page does not already offer. Since `all` became a chip, a BU can be
-  // told "nothing here" while holding a hundred rows it has no way to reach.
+  // The only route the page does not already offer: a BU can be told "nothing here" while
+  // holding a hundred rows it has no way to reach.
   'review.viewAllActivity': 'View all activity',
   'review.errorTitle': 'Could not load the queue',
   'review.errorBody': 'The list could not be fetched. Nothing has been lost - try again.',
   'review.retry': 'Try again',
-  // "Document status" no longer describes the whole strip — `Today` is a window over every
-  // status rather than one of them — so the group is named for what it does instead.
+  // Named for what it does: `Today` is a window over every status, so "Document status"
+  // would not describe the whole strip.
   'review.tabsLabel': 'Filter documents',
   // Everything since midnight, whatever came of it. The one chip that answers "what has the
   // robot been doing", which no status can.

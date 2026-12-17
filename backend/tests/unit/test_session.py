@@ -24,9 +24,6 @@ SECRET = "test-jwt-secret-strong-enough-for-tests"
 FERNET_KEY = Fernet.generate_key().decode()
 
 
-# ── JWT ───────────────────────────────────────────────────────────────────────
-
-
 def _make_jwt(**kwargs) -> str:
     defaults = dict(
         session_id="sid-001",
@@ -109,9 +106,6 @@ class TestDecodeSessionJwt:
             decode_session_jwt("not.a.jwt", SECRET)
 
 
-# ── Fernet ────────────────────────────────────────────────────────────────────
-
-
 class TestEncryptDecryptCarmenToken:
     def test_roundtrip(self):
         plaintext = "abc123|user-uuid-here"
@@ -146,9 +140,6 @@ class TestEncryptDecryptCarmenToken:
         plaintext = "token|uuid-ไทย"
         cipher = encrypt_carmen_token(plaintext, FERNET_KEY)
         assert decrypt_carmen_token(cipher, FERNET_KEY) == plaintext
-
-
-# ── extract_user_id_from_token ────────────────────────────────────────────────
 
 
 class TestExtractUserIdFromToken:
