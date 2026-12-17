@@ -9,9 +9,8 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import CustomSearchSelect from '@/shared/components/common/CustomSearchSelect'
-// The row shape and its stacked form live here. Imported by the component that renders it
-// rather than left to whichever sibling happens to be mounted — that assumption is the bug
-// this file's own header records.
+// The row shape and its stacked form live here, imported by the component that renders it
+// rather than left to whichever sibling happens to be mounted.
 import '@/styles/components/mapping-row.css'
 import { useT } from '@/i18n/LanguageContext'
 import { glFieldLabel } from '@/features/credit-card/lib/glFieldLabels'

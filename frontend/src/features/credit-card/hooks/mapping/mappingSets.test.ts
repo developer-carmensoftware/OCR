@@ -3,9 +3,9 @@ import { buildMappingSets, type FeeInvoiceSource } from './mappingSets'
 import type { SettlementMappingHook } from './useSettlementMapping'
 
 /**
- * Which lists a bank gets, and that one code is only ever in one of them. The duplicate
- * this guards against was real: settlement keys also landed in the fee-invoice list, so
- * the old modal showed them twice and counted them in the wrong total.
+ * Which lists a bank gets, and that one code is only ever in one of them: settlement keys
+ * must not also land in the fee-invoice list, where they would show twice and be counted in
+ * the wrong total.
  */
 
 function fee(over: Partial<FeeInvoiceSource> = {}): FeeInvoiceSource {
@@ -136,7 +136,7 @@ describe('buildMappingSets', () => {
 
     m.cancel()
     expect(f.cancelAmountSelection).toHaveBeenCalled()
-    // The old modal reverted only the fee-invoice edits; settlement edits survived Cancel.
+    // Cancel reverts settlement edits as well as the fee-invoice ones.
     expect(s.restore).toHaveBeenCalled()
 
     m.done()

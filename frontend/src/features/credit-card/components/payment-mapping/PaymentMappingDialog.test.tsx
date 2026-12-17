@@ -218,7 +218,7 @@ describe('PaymentMappingDialog', () => {
     expect(screen.queryByRole('tablist')).toBeNull()
     expect(screen.getByText('KBANK · Settlement report · Summary')).toBeInTheDocument()
     expect(screen.getByText('1 / 3 mapped')).toBeInTheDocument()
-    // One AI button — the old modal had one per list, and nobody knew which did what.
+    // One AI button, not one per list.
     expect(screen.getAllByRole('button', { name: /AI Suggest/ })).toHaveLength(1)
     expect(screen.getByRole('status')).toHaveTextContent('2 payment types need an account')
   })
@@ -493,8 +493,8 @@ describe('PaymentMappingDialog', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('Select MC'))
   })
 
-  // `aria-modal` says the page behind is out of reach; without a trap, Tab walked straight
-  // out to it, and a closed dialog left focus on <body>.
+  // `aria-modal` says the page behind is out of reach; without a trap, Tab would walk
+  // straight out to it, and a closed dialog would leave focus on <body>.
   it('keeps Tab inside the dialog, both ways', () => {
     renderDialog(REMOVABLE)
     const dialog = screen.getByRole('dialog')
