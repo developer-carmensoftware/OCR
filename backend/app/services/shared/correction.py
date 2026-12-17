@@ -25,9 +25,8 @@ ERROR_RATE_THRESHOLD = 0.10  # 10% — only hint if error rate exceeds this
 TTL_DAYS = 90
 MIN_CARDS = 10  # need at least this many submitted docs for meaningful ratio
 
-# Hints are derived from 90-day aggregates — they change very slowly. The two
-# COUNT queries used to run on every /extract; cache per (tenant, bank) so
-# we hit the DB at most once per _HINTS_CACHE_TTL seconds.
+# Hints come from 90-day aggregates and change slowly: cache per (tenant, bank) so
+# /extract hits the DB at most once per _HINTS_CACHE_TTL seconds.
 _HINTS_CACHE_TTL = 600.0  # 10 minutes
 _HINTS_CACHE: dict[tuple[str, str], tuple[dict[str, str], float]] = {}
 
