@@ -3672,3 +3672,18 @@ async def test_a_session_with_no_display_name_still_records_the_id():
     assert row.reviewed_by == "u-1"
     assert row.reviewed_by_name is None
     assert row.status == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_release_retries_before_giving_up_on_the_claim():
+    """One transient DB error must not leave the claim behind: a row that stays reads
+    'already handled' for ever and the held document is lost."""
+    row = object()
+    db = AsyncMock()
+    db.get = AsyncMock(side_effect=[RuntimeError("db down"), row])
+    db.delete = AsyncMock()
+    db.commit = AsyncMock()
+    with _patch_sessions(_session_factory(db)):
+        await ledger._release(uuid4())
+    db.delete.assert_awaited_once_with(row)
+    db.commit.assert_awaited_once()

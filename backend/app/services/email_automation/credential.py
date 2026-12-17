@@ -31,9 +31,6 @@ from app.services.email_automation.ingest_settings import get_settings
 logger = logging.getLogger(__name__)
 
 
-# ── Secrets, read back only inside the ingest pipeline ────────────────────────
-
-
 def _decrypt(value: str | None) -> str | None:
     if not value:
         return None
@@ -47,11 +44,9 @@ def _decrypt(value: str | None) -> str | None:
 def rule_passwords(row: EmailIngestSettings) -> list[str]:
     """This BU's own active-rule PDF passwords.
 
-    One BU's, never pooled across tenants — the tag names the owner before the file is
-    opened, so there is no longer any reason to try a stranger's password on a
-    stranger's file. Still every rule's rather than only the matched one's: the bank
-    may be ambiguous when two rules name the filename, and these are all the same
-    customer's passwords with a handful at most (§2.3).
+    One BU's, never pooled across tenants: the tag names the owner before the file is
+    opened. Every rule's rather than only the matched one's, because the bank may be
+    ambiguous when two rules name the filename (§2.3).
     """
     out = []
     for rule in row.rules or []:
@@ -88,9 +83,6 @@ async def posting_target(db: AsyncSession, row: EmailIngestSettings) -> tuple[st
     return token or "", uri
 
 
-# ── The posting credential (contract §2.6) ────────────────────────────────────
-
-
 def fingerprint(token: str) -> str:
     """First 8 hex of sha256 — names a credential in support without revealing it."""
     return hashlib.sha256(token.encode()).hexdigest()[:8]
@@ -103,10 +95,9 @@ async def verify_token(token: str, carmen_uri: str) -> None:
     liveness signal available. Called at save time (the customer finds out on their own
     screen) and from the daily health check (we find out before the customer does).
 
-    "Carmen's token has no expiry" is what this file used to say. It is not true: on
-    2026-08-28 a token that posted successfully at 09:21 UTC was refused at 09:35, with
-    nothing changed on our side. Treat liveness as something that lapses at any moment,
-    which is why `mark_token_unverified` exists for the posts that discover it first.
+    Liveness lapses at any moment: on 2026-08-28 a token that posted at 09:21 UTC was
+    refused at 09:35, with nothing changed on our side. That is why `mark_token_unverified`
+    exists for the posts that discover it first.
     """
     from app.context import current_carmen_uri
     from app.services.shared.carmen import CarmenAPIError, get_departments
@@ -263,8 +254,8 @@ async def sweep_token_health(db: AsyncSession) -> dict:
 
     Nothing tells us a token has expired or been revoked on Carmen's side — without this
     the first symptom is a customer's document failing to post at 3am, which is exactly
-    what happened on 2026-08-28 while this sweep had an endpoint and no schedule (it now
-    runs daily; see `20260828000000_email_token_health_cron.sql`). Clearing `verified_at`
+    what happened on 2026-08-28, before `20260828000000_email_token_health_cron.sql`
+    scheduled it daily. Clearing `verified_at`
     on a refusal is deliberate: the credential may come back, so we record "unproven"
     rather than deleting something we cannot re-obtain.
 
