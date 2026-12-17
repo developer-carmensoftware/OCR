@@ -1,34 +1,23 @@
-"""Credit-card JV builder — server-side twin of frontend/src/lib/ccJv.ts.
+"""Credit-card JV builder — server-side twin of frontend/src/features/credit-card/lib/ccJv.ts.
 
 The wizard builds its JV in the browser because a human is reviewing it there.
 Email automation has no browser, so the same two steps live here: detail rows +
 accounting config → JV rows → the Carmen `gljv` body.
 
-Kept deliberately in step with ccJv.ts + useOcrSubmission.ts. If the consolidated
-layout changes there, change it here — test_cc_jv.py pins the arithmetic, and
-`contracts/cc-jv.contract.json` pins this body so the two can no longer drift
-silently: each side is asserted against that one file, so changing a field here
-reddens THIS suite (and changing ccJv.ts reddens the frontend one). The fix is to
-change both implementations, not to edit the contract to match one of them.
+Kept in step with ccJv.ts + useOcrSubmission.ts: test_cc_jv.py pins the arithmetic, and
+`contracts/cc-jv.contract.json` pins this body, each side asserted against that one file.
+Change both implementations, never the contract to match one of them.
 
-Also the settlement-report builder for Detailed Credit Card AR Reconciliation
-(formerly app/services/ar_reconcile_jv.py, folded in here 2026-09-22). Decision #28
-(docs/email-automation/06-decision-log.md) made a settlement JV's debit side identical
-to a fee invoice's — both read the BU's commission/tax/net mapping, from the same
-dict — which left the two builders differing in exactly two places: where the debit
-figures come from (`total_row`, a single anchor row a settlement report prints, vs
-summed across every `details` row — a document-layout fact, not a feature) and how the
-credit side groups (`group_key`'s Detail/Summary split — a user option). Everything
-else — the payload shape, the balance check, the description template — was already
-one implementation reached from two call sites. `build_jv_rows`'s `total_row=` and
-`grouping=` keyword arguments are that fact and that option, spelled out; their
-defaults reproduce the original fee-invoice behaviour exactly, which is what lets
-`test_contract_fixture` below keep pinning the browser twin unchanged.
+Also the settlement-report builder for Detailed Credit Card AR Reconciliation. A settlement
+JV's debit side is a fee invoice's (decision-log #28: both read the BU's commission/tax/net
+mapping), so the builders differ in two places only: where the debit figures come from
+(`total_row`, the single anchor row a settlement report prints, vs summed across `details`)
+and how the credit side groups (`group_key`'s Detail/Summary split — a user option). These
+are `build_jv_rows`'s `total_row=` and `grouping=` arguments; their defaults reproduce the
+fee-invoice behaviour that `test_contract_fixture` pins.
 
-The browser twin (ccJv.ts) covers only the default branch. A settlement report has no
-wizard path — email ingest is its only poster (decision #4) — so nothing on the
-frontend ever needs the `grouping` branch to exist, and ccJv.ts stays exactly as it
-was before this merge.
+ccJv.ts covers only the default branch: a settlement report has no wizard path, email
+ingest being its only poster.
 """
 
 from __future__ import annotations
@@ -54,29 +43,23 @@ BANK_SOURCE_MAP: dict[str, str] = {
     "SIAMPAY": "AICCSPAY",
 }
 
-# Same three fixed field types the accounting-config service uses; everything else in
-# `mappings` is a payment type (splitMappings in useAccountingConfig.ts) — including,
-# since the settlement-report merge, a settlement report's own credit-side keys. They
-# all live in the same dict now (bu_accounting_mapping_entries), distinguished only by
-# an informational `source` column the JV builder never reads.
+# The accounting-config service's three fixed field types; everything else in `mappings` is a
+# payment type (splitMappings in useAccountingConfig.ts), including a settlement report's own
+# credit-side keys (bu_accounting_mapping_entries; its `source` column is never read here).
 _FIXED_TYPES = ("commission", "tax", "net")
 
-# Rounding floor for the double-entry check a settlement JV runs (`is_balanced`). NFR
-# §9.4 says tolerance 0.00, and this is how that is spelled once floats are involved:
-# anything at or under half a satang is the representation, anything above it is a
-# real imbalance.
+# Rounding floor for `is_balanced`. NFR §9.4 says tolerance 0.00; with floats, at or under
+# half a satang is representation and anything above is a real imbalance.
 BALANCE_EPSILON = 0.005
 
 
 def _fold(text: str) -> str:
     """Drop the differences the extractor invents, keep the ones that carry meaning.
 
-    Thai vowel and tone marks are separate combining code points, so a model that
-    misses one produces a string that is visually near-identical but compares
-    unequal ('ค่าบริการ' vs 'คาบริการ'). Those marks, spacing and case are folded
-    away; letters and DIGITS are not — this BU really has both
-    '04-4100-03 SiamPay …' and '04-4100-04 SiamPay …', which are different payment
-    types one character apart, and no amount of OCR noise may merge them.
+    Thai vowel and tone marks are separate combining code points, so a model that misses one
+    produces a near-identical string that compares unequal ('ค่าบริการ' vs 'คาบริการ'). Those
+    marks, spacing and case are folded away; letters and DIGITS are not: a real BU has both
+    '04-4100-03 SiamPay …' and '04-4100-04 SiamPay …', which must never merge.
     """
     text = unicodedata.normalize("NFC", text)
     text = "".join(c for c in text if unicodedata.category(c) != "Mn")
@@ -86,11 +69,9 @@ def _fold(text: str) -> str:
 def canonical_payment_type(pay_type: str, mappings: dict[str, Any]) -> str:
     """The saved mapping key `pay_type` refers to, or `pay_type` unchanged.
 
-    An exact hit always wins. Only when there is none do we retry on the folded
-    form, so a dropped vowel mark does not park a document whose payment type the
-    BU mapped months ago. Ambiguity is never resolved by guessing: if the folded
-    form matches more than one saved key the original is returned and the document
-    parks, which is the safe direction to fail on a money path.
+    An exact hit wins; otherwise retry on the folded form. If the folded form matches more
+    than one saved key the original is returned and the document parks: the safe direction
+    on a money path.
     """
     if pay_type in mappings:
         return pay_type
@@ -117,13 +98,11 @@ def group_key(payment_type: str, post_type: str) -> str:
     """The mapping key a printed settlement-report payment type resolves to.
 
     Detail keeps the label as printed. Summary takes its first token, which is how KBANK
-    writes the scheme: `VS INTER UP PREM` → `VS`, `MC INTER UP PREM` → `MC`, `JCB PREM`
-    → `JCB`. A scheme nobody has seen before (`AMEX PREM` → `AMEX`) therefore becomes its
-    own unmapped key and parks the document rather than quietly joining another group.
+    writes the scheme: `VS INTER UP PREM` → `VS`, `JCB PREM` → `JCB`. An unseen scheme
+    (`AMEX PREM` → `AMEX`) becomes its own unmapped key and parks the document.
 
-    The one algorithm every settlement layout uses today — `banks.settlement_grouping`
-    marks *whether* a bank has one, not *which* rule, so there is nothing here to
-    dispatch on until a second bank needs a different fold.
+    One algorithm for every settlement layout today: `banks.settlement_grouping` marks
+    whether a bank has one, not which rule.
     """
     label = (payment_type or "").strip()
     if post_type != PostType.SUMMARY:
@@ -143,35 +122,26 @@ def build_jv_rows(
 
     Two independent branches, selected by whether a `grouping` function is given:
 
-    **Fee invoice (`grouping=None`, the consolidated layout — the only one any bank
-    uses, GROUP_DEBIT_BY_TRANSACTION=false):** one credit leg per detail row, matched
-    to a saved mapping key via `canonical_payment_type` (fold-tolerant); the three
-    debit legs sum `commis_amt` / `tax_amt` / `total` across every row. Σdebit ==
-    Σcredit as long as every line satisfies pay = commission + tax + net, which the
-    extractor guarantees.
+    **Fee invoice (`grouping=None`):** one credit leg per detail row, matched to a saved
+    mapping key via `canonical_payment_type` (fold-tolerant); the three debit legs sum
+    `commis_amt` / `tax_amt` / `total` across every row. Σdebit == Σcredit as long as every
+    line satisfies pay = commission + tax + net, which the extractor guarantees.
 
     **Settlement report (`grouping` given, e.g. `lambda label: group_key(label,
-    post_type)`):** one credit leg per *grouped* scheme (Detail keeps each printed
-    label, Summary folds them — see `group_key`), looked up by plain dict key with no
-    fold-matching (a settlement report's vocabulary is small and BU-curated, unlike a
-    fee invoice's free-text transaction description). The three debit legs read
-    `total_row`'s COMM AMT / VAT AMT / NET AMT instead of summing `details` — a
-    settlement report's per-payment-type rows print those three columns as dashes
-    (`_normalize_ar_settlement` in `credit_card/postprocess.py` is where the anchor is read
-    and kept as `extracted.total_row`). `total_row=None` (the anchor was missing or
-    unreadable) posts zero on all three; `_normalize_ar_settlement` already warned, so
-    the document is parked before this matters, but the arithmetic itself never
-    guesses a figure that was not printed. A group whose total is negative (a refund
-    or chargeback settling on the same report, FRD §8 case 5) swaps sides and posts
-    its absolute value, so the entry stays a reclassification in the right direction
-    instead of a negative credit Carmen would reject. Each credit leg's description is
-    the payment type or group alone — no `Tax Inv.# <doc_no> - ` prefix since
-    2026-09-29; the document number is already on the JV header.
+    post_type)`):** one credit leg per grouped scheme (see `group_key`), looked up by plain
+    dict key with no fold-matching (a small, BU-curated vocabulary). The three debit legs
+    read `total_row`'s COMM AMT / VAT AMT / NET AMT instead of summing `details`: the
+    per-payment-type rows print those columns as dashes (`_normalize_ar_settlement` in
+    `credit_card/postprocess.py` reads the anchor into `extracted.total_row`).
+    `total_row=None` posts zero on all three and never guesses a figure that was not
+    printed; `_normalize_ar_settlement` already warned, so the document parks first. A
+    group whose total is negative (a refund or chargeback, FRD §8 case 5) swaps sides and
+    posts its absolute value instead of a negative credit Carmen would reject. A credit
+    leg's description is the payment type or group alone.
 
-    Every leg carries a `key` — the group it posts under, empty on all three debit
-    legs since none of them is a printed payment type. The review screen joins printed
-    lines back to legs on this rather than re-deriving the grouping from `desc`
-    (`JvEditor.tsx`).
+    Every leg carries a `key`, the group it posts under (empty on the three debit legs). The
+    review screen joins printed lines back to legs on it rather than re-deriving the grouping
+    from `desc` (`JvEditor.tsx`).
     """
     fixed = {k: mappings.get(k, {}) for k in _FIXED_TYPES}
 
@@ -192,8 +162,8 @@ def build_jv_rows(
             amt = num(d.pay_amt)
             if not amt:
                 continue
-            # The canonical key is also the description: it is the wording the BU
-            # curated, so a misread does not reach their books as a typo.
+            # The canonical key is the description: the BU's curated wording, so a misread
+            # does not reach their books.
             pay_type = canonical_payment_type(d.transaction or "UNKNOWN", payment)
             rows.append(leg(payment.get(pay_type, {}), pay_type, 0.0, amt))
         if not rows:
@@ -216,14 +186,11 @@ def build_jv_rows(
         return []
 
     def anchor_amt(field: str) -> float:
-        # ponytail: posted straight into "debit" with no sign flip for a negative
-        # figure — matches the fee-invoice branch's own commission/tax/net legs above,
-        # which have the same gap today. A settlement day negative enough to print a
-        # negative COMM/VAT/NET would need the same fix in both branches at once; out
-        # of scope here.
+        # ponytail: posted straight into "debit" with no sign flip for a negative figure,
+        # as the fee-invoice branch does; a negative COMM/VAT/NET needs the fix in both
+        # branches at once.
         return r2(num(getattr(total_row, field, None))) if total_row is not None else 0.0
 
-    # Credit legs first, the three fixed debit legs last — same order as the fee-invoice branch.
     rows = []
     for key, raw in grouped.items():
         cfg = mappings.get(key) or {}
@@ -255,15 +222,12 @@ def unmapped_payment_types(
     account, plus the three fixed buckets, checked unconditionally.
 
     An LLM-guessed mapping must never post by itself (CARMEN_INTEGRATION.md §4), so a
-    non-empty result here parks the document instead of posting it — the same rule for
-    both branches below, which is why one function covers them.
+    non-empty result parks the document.
 
-    `grouping=None` (fee invoice) resolves each row through `canonical_payment_type`'s
-    fold-tolerant match; a `grouping` function (settlement report) resolves it through
-    plain dict lookup on the grouped key instead — see `build_jv_rows`'s docstring for
-    why the two differ. The three fixed keys are a structural requirement of every JV
-    this builder produces, not something that only matters when a row happens to be
-    non-zero, so both branches check them the same way.
+    `grouping=None` (fee invoice) resolves through `canonical_payment_type`'s fold-tolerant
+    match; a `grouping` function (settlement report) through plain dict lookup — see
+    `build_jv_rows`. The three fixed keys are required of every JV, so both branches check
+    them.
     """
     missing: list[str] = []
     for d in details:
@@ -284,13 +248,10 @@ def unmapped_payment_types(
 def is_balanced(rows: list[dict]) -> bool:
     """Σ debit vs Σ credit.
 
-    For a settlement report this is a real check, not a tautology: since decision #28
-    (2026-09-18) the debit side comes from `total_row` — the report's own anchor row —
-    while the credit side comes from grouping the report's per-payment-type rows, two
-    independent readings of the same page that can genuinely disagree. Before that, the
-    debit leg was derived from the sum of the very credit rows it was compared against,
-    which could never return False for this builder's own output. `_review_flags`'
-    `ar_unbalanced` and `approve_document`'s own gate both read this now.
+    For a settlement report this is a real check (decision-log #28): the debit side comes
+    from `total_row`, the report's anchor row, the credit side from grouping its
+    per-payment-type rows — two independent readings of one page that can disagree.
+    `_review_flags`' `ar_unbalanced` and `approve_document`'s gate both read this.
     """
     debit = sum(r["debit"] for r in rows)
     credit = sum(r["credit"] for r in rows)
@@ -308,8 +269,7 @@ def render_jv_description(
     bank_name: str | None,
 ) -> str:
     """Fill a JV description template's three tags. An unset tag renders empty, not as
-    itself. Callers holding a saved description go through `render_description` below,
-    which only renames the arguments to the document's own field names."""
+    itself. `render_description` renames the arguments to the document's field names."""
     out = template or ""
     for tag, value in zip(_TEMPLATE_TAGS, (settlement_date, tax_invoice_no, bank_name)):
         out = out.replace(tag, value or "")
@@ -326,11 +286,8 @@ def render_description(
     """The one rendering every JV and input-tax description shares — fee invoice,
     settlement, wizard and email alike.
 
-    The saved value is the whole sentence: its tags are filled and nothing is added.
-    Until 2026-09-30 a value with no tag had ` - doc_date` appended on its own, a rule
-    the settings screen never showed; now the date is there only where the BU put
-    `{Settlement_Date}`. Deliberately not migrated — a description saved before then
-    posts without the date until its BU inserts the tag.
+    The saved value is the whole sentence: its tags are filled and nothing is added, so the
+    date appears only where the BU put `{Settlement_Date}` (decision-log #32).
     """
     return render_jv_description(
         base or "", settlement_date=doc_date, tax_invoice_no=doc_no, bank_name=bank_name
@@ -344,10 +301,8 @@ def resolve_jv_description(
     doc_date: str | None,
     doc_no: str | None,
 ) -> str:
-    """`render_description` starting from this bank's own saved wording
-    (`description_for`) rather than a caller-supplied string — what
-    `build_gljv_payload` falls back to, and what a settlement JV resolves to now that
-    it reads the same field the fee-invoice path always has (Ticket D, 2026-09-22)."""
+    """`render_description` starting from this bank's own saved wording (`description_for`)
+    rather than a caller-supplied string; `build_gljv_payload` falls back to it."""
     from app.services.credit_card.accounting_config import description_for
 
     return render_description(
@@ -366,10 +321,9 @@ def build_gljv_payload(
 ) -> dict:
     """JV rows + accounting config → the exact body useOcrSubmission.ts posts.
 
-    `description` overrides the config-derived wording — a caller that already rendered
-    its own (e.g. `credit_card.ar_reconcile.jv_for_document`, whose result the review screen
-    displays and must match exactly) passes it here rather than letting this function
-    re-derive it. Every other caller leaves it `None` and gets `resolve_jv_description`.
+    `description` overrides the config-derived wording for a caller that already rendered
+    its own (`credit_card.ar_reconcile.jv_for_document`, which the review screen displays and
+    must match). Every other caller leaves it `None`.
     """
     if description is None:
         description = resolve_jv_description(config, bank_code, doc_date=doc_date, doc_no=doc_no)
@@ -379,7 +333,7 @@ def build_gljv_payload(
         "JvhDate": _jvh_date(doc_date),
         "Prefix": config.file_prefix or "",
         "JvhNo": "Auto",
-        # Source follows the scanned bank (single authority), config only as fallback.
+        # Source follows the scanned bank; config is the fallback.
         "JvhSource": (BANK_SOURCE_MAP.get(bank_code or "") or config.file_source or ""),
         "Status": "Draft",
         "Description": description,

@@ -35,11 +35,8 @@ export interface ReviewQueueController {
 
 /**
  * The activity page's data, in one hook: `listActivity` returns the window AND the chip
- * counts, refetched whenever the filter, size or offset moves.
- *
- * There used to be a second call, `getReviewStatus`, whose only reader was the email
- * forwarding pitch. That screen is gone, and so is the call — whether a BU has scanned
- * anything at all is `counts.all`, which this one already answers.
+ * counts, refetched whenever the filter, size or offset moves. Whether a BU has scanned
+ * anything at all is `counts.all`.
  */
 export function useReviewQueue(
   limit: number,
@@ -82,17 +79,12 @@ export function useReviewQueue(
       .then(page => {
         if (!alive) return
 
-        // **The opening chip, settled from the counts rather than guessed at.**
-        //
-        // Review first, because the work is what the page is for. But a BU that scans by
-        // hand, or posts without review, has nothing there ever — landing it on "All clear"
-        // every morning is a page with nothing to read, so an empty Review hands over to
-        // the log.
-        //
-        // It costs one extra request and only when Review is empty: every chip's count
-        // arrives with this first response. Nothing is painted on the way past — `hopped`
-        // holds `loading` on, so the reader never sees an empty table flash before the one
-        // they land on.
+        // **The opening chip, settled from the counts rather than guessed at.** Review
+        // first, because the work is what the page is for; but a BU that scans by hand, or
+        // posts without review, never has anything there, so an empty Review hands over to
+        // the log. It costs one extra request, only when Review is empty (every chip's count
+        // arrives with this first response). `hopped` holds `loading` on, so no empty table
+        // flashes before the one the reader lands on.
         if (!landed.current) {
           landed.current = true
           if (!page.counts.review) {
