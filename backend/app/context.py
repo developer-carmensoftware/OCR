@@ -19,8 +19,6 @@ current_carmen_uri: ContextVar[str] = ContextVar("current_carmen_uri", default="
 # Set by route handlers once the target document is known.
 current_document_ref: ContextVar[str] = ContextVar("current_document_ref", default="")
 
-current_scheduler_tenant: ContextVar[str] = ContextVar("current_scheduler_tenant", default="")
-
 # Set by PerformanceMiddleware per request.
 current_request_id: ContextVar[str] = ContextVar("current_request_id", default="")
 

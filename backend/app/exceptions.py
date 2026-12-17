@@ -74,19 +74,10 @@ class ConflictError(RuntimeError):
     """Resource is in a state that conflicts with the requested action. → 409"""
 
 
-class RateLimitExceeded(RuntimeError):
-    """Business unit has exceeded its LLM call quota. → 429"""
-
-    def __init__(self, bu_name: str, limit: int):
-        self.bu_name = bu_name
-        self.limit = limit
-        super().__init__(f"BU '{bu_name}' has exceeded its monthly quota of {limit} LLM calls.")
-
-
 class InsufficientCredits(RuntimeError):
     """Subscription allowance spent (or absent) and the credit balance is empty. → 402
 
-    Distinct from RateLimitExceeded (429): the tenant should buy documents, not slow down.
+    Distinct from RequestRateLimitExceeded (429): the tenant should buy documents, not slow down.
     """
 
     def __init__(self, tenant_id: str):
@@ -98,10 +89,7 @@ class InsufficientCredits(RuntimeError):
 
 
 class RequestRateLimitExceeded(RuntimeError):
-    """Caller has exceeded per-IP request rate limit. → 429
-
-    Distinct from RateLimitExceeded (tenant quota) — this is short-window IP throttling.
-    """
+    """Caller has exceeded per-IP request rate limit. → 429"""
 
     def __init__(
         self, message: str = "Too many requests — please slow down.", retry_after: int = 60
@@ -113,8 +101,7 @@ class RequestRateLimitExceeded(RuntimeError):
 class LLMCapacityError(RuntimeError):
     """All LLM key slots stayed saturated past llm_max_queue_wait_seconds. → 429 + Retry-After
 
-    Distinct from RequestRateLimitExceeded (per-IP) and RateLimitExceeded (tenant quota):
-    the LLM concurrency pool itself is full.
+    Distinct from RequestRateLimitExceeded (per-IP): the LLM concurrency pool itself is full.
     """
 
     def __init__(self, retry_after: int = 5):

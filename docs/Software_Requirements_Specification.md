@@ -106,7 +106,7 @@ flowchart LR
     CR_R -->|delegate| Svc_L
     ADM_R -->|read/write| DB
     CorrSvc -->|query credit_cards + correction_feedback| DB
-    Svc_L -->|call_text_llm / get_client| LLM_L
+    Svc_L -->|call_vision_llm / call_text_llm| LLM_L
     LLM_L -->|LLM Call| OpenRouter
     Svc_L -->|read/write| DB
 ```
@@ -199,12 +199,12 @@ sequenceDiagram
     Svc->>Prompts: get_ocr_prompt(bank_code, hints)
     Note right of Prompts: hints appended as CORRECTION NOTES<br/>if any field error_rate > 10%
     Prompts-->>Svc: bank-specific prompt + optional hints
-    Svc->>Client: get_client()
-    Client-->>Svc: AsyncOpenAI instance
-    Svc->>LLM: vision call with base64 image + prompt
+    Svc->>Client: call_vision_llm(image, prompt)
+    Client->>LLM: vision call with base64 image + prompt
     activate LLM
-    LLM-->>Svc: JSON Structured Data
+    LLM-->>Client: JSON Structured Data
     deactivate LLM
+    Client-->>Svc: JSON Structured Data
     Note right of Svc: fee-invoice banks (KTC/GHL/PAYPAL/SIAMPAY):<br/>_normalize_fee_invoice() spreads VAT per line
     Svc-->>Router: ExtractedCreditCardData (+warnings)
     deactivate Svc

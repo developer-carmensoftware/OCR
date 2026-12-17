@@ -137,8 +137,8 @@ class ExtractedCreditCardData(BaseModel):
         None,
         description=(
             "The settlement report's own 'TOTAL BY MERCHANT ID' row, consumed out of "
-            "`details` by `_normalize_ar_settlement`. `cc_jv.build_jv_rows`'s grouping "
-            "branch reads its three fixed debit legs (commission/VAT/net) from here, "
+            "`details` by `_normalize_ar_settlement`. `credit_card.jv.build_jv_rows`'s "
+            "grouping branch reads its three fixed debit legs (commission/VAT/net) from here, "
             "since a settlement report's per-payment-type rows print those columns as "
             "dashes."
         ),

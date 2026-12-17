@@ -341,11 +341,6 @@ async def _with_retry(coro_factory, label: str):
 _OPENROUTER_OUTBOUND_URL = f"{settings.openrouter_base_url}/chat/completions"
 
 
-def get_client() -> AsyncOpenAI:
-    """The first pooled key's cached client, for callers importing from app.llm."""
-    return _get_pool()[0].client
-
-
 def _strip_code_fences(text: str) -> str:
     """Remove ```json / ``` wrappers that some models add around JSON output."""
     if not text.startswith("```"):
