@@ -11,7 +11,7 @@ several of these is that the AR path meets exactly the same gates, charge and le
 the path that was already there.
 
 Updated 2026-09-22 for decision #3: `_ar_mappings` (a query against the now-archived
-`ar_reconcile_mappings` table) is gone from `email_ingest_service.py`, so there is nothing
+`ar_reconcile_mappings` table) is gone from the pipeline, so there is nothing
 left to mock it with. The settlement report's credit-side keys live in
 `bu_accounting_mapping_entries` now, the same dict `config.mappings` already supplied for
 the three fixed debit legs — so every fixture below that used to pass a separate `maps=`
@@ -473,7 +473,7 @@ async def test_an_unmapped_scheme_parks_instead_of_posting():
     # extraction says so.
     assert row.review_payload["doc_type"] == "ar_reconcile"
     # No AI suggestion on this path, unchanged by decision #3 — see the module-level
-    # docstring and `email_ingest_service.py`'s own comment at this branch.
+    # docstring and `email_automation/pipeline.py`'s own comment at this branch.
     p.suggest.assert_not_called()
 
 

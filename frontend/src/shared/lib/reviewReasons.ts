@@ -163,7 +163,7 @@ const SETTINGS = { key: 'review.actionOpenSettings' as TKey, href: '/setting' }
  *
  * **Keyed on `reason_code`, not on `status`.** The skipped/failed split is about whether a
  * credit was charged (`status = "skipped" if charged is None else "failed"` in
- * `email_ingest_service.py`), which says nothing about whether anyone can act:
+ * `email_automation/pipeline.py`), which says nothing about whether anyone can act:
  * `sender_not_allowed` is `skipped` and is one field away from fixed, while
  * `carmen_rejected` is `failed` and there is nothing to press here. Filing the actionable
  * ones under the chip the design doc calls "mostly noise" is how eight `sender_not_allowed`

@@ -157,7 +157,7 @@ def build_jv_rows(
     fee invoice's free-text transaction description). The three debit legs read
     `total_row`'s COMM AMT / VAT AMT / NET AMT instead of summing `details` — a
     settlement report's per-payment-type rows print those three columns as dashes
-    (`_normalize_ar_settlement` in credit_card_service.py is where the anchor is read
+    (`_normalize_ar_settlement` in `credit_card/postprocess.py` is where the anchor is read
     and kept as `extracted.total_row`). `total_row=None` (the anchor was missing or
     unreadable) posts zero on all three; `_normalize_ar_settlement` already warned, so
     the document is parked before this matters, but the arithmetic itself never
@@ -171,7 +171,7 @@ def build_jv_rows(
     Every leg carries a `key` — the group it posts under, empty on all three debit
     legs since none of them is a printed payment type. The review screen joins printed
     lines back to legs on this rather than re-deriving the grouping from `desc`
-    (`ARReviewPane.tsx`).
+    (`JvEditor.tsx`).
     """
     fixed = {k: mappings.get(k, {}) for k in _FIXED_TYPES}
 
@@ -256,8 +256,7 @@ def unmapped_payment_types(
 
     An LLM-guessed mapping must never post by itself (CARMEN_INTEGRATION.md §4), so a
     non-empty result here parks the document instead of posting it — the same rule for
-    both branches below, which is why one function covers them (merged from
-    `unmapped_ar_types` in the pre-2026-09-22 `ar_reconcile_jv.py`).
+    both branches below, which is why one function covers them.
 
     `grouping=None` (fee invoice) resolves each row through `canonical_payment_type`'s
     fold-tolerant match; a `grouping` function (settlement report) resolves it through

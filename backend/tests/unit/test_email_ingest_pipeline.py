@@ -4,8 +4,8 @@ and the `_claim` dedupe ledger.
 
 Every collaborator (extraction, GL config, Carmen posting, credit consume/refund,
 task creation) is monkeypatched at the name it is imported under in
-email_ingest_service — the same style as test_carmen_proxy.py's `_patch_service`.
-Only `_claim`/`_finish` (the ledger read/write) and the pure JV math in cc_jv.py
+the email_automation modules — the same style as test_carmen_proxy.py's `_patch_service`.
+Only `_claim`/`_finish` (the ledger read/write) and the pure JV math in credit_card/jv.py
 run for real, against a hand-built fake AsyncSession that stores/returns the
 actual EmailDocument ORM instances in memory (no schema, no real DB).
 
@@ -1970,7 +1970,7 @@ def test_a_bank_zip_is_expanded_into_the_documents_inside_it():
 
 def test_a_csv_inside_the_zip_is_a_sidecar_not_a_document():
     """The CSV from the real delivery above: never a document, never ledgered, never
-    counted against the attachment cap — `email_ingest_service.py` is the only reader,
+    counted against the attachment cap — `email_automation/ingest.py` is the only reader,
     via `kbank_tax_summary.parse`."""
     blob = _zip(
         [

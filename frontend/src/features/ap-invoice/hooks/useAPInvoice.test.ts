@@ -1,10 +1,7 @@
 /**
- * Characterization tests for useAPInvoice's own orchestration logic — the composition
- * glue that was, until now, the one hook in hooks/ap-invoice/ with no test file at all
- * (useAPExtraction, useAPSubmission, useAPValidation, apTax, apGroup all already have
- * one). This exists so the upcoming split of this file (see
- * codebase-refactor-recursive-scroll.md, Phase 6) can be checked byte-for-byte against
- * current behavior instead of against a re-reading of the source.
+ * Characterization tests for useAPInvoice's own orchestration logic, the composition
+ * glue around useAPExtraction, useAPSubmission, useAPValidation, apTax and apGroup.
+ * A split of this hook can be checked against these instead of a re-reading of the source.
  *
  * Scope deliberately excludes re-testing math that already has its own suite
  * (validation.adjustField's proportional-distribution branch, recalcRow's formula,

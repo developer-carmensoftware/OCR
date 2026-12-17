@@ -29,7 +29,7 @@ const REASON_KEY: Record<string, TKey> = {
   carmen_rejected: 'notif.reason.carmenRejected',
   carmen_unauthorized: 'notif.reason.carmenUnauthorized',
   // The three the customer fixes in Email Settings rather than in Carmen —
-  // `NOTIFIABLE_SKIPS` in email_ingest_service.py.
+  // `NOTIFIABLE_SKIPS` in email_automation/ledger.py.
   wrong_pdf_password: 'notif.reason.wrongPdfPassword',
   sender_not_allowed: 'notif.reason.senderNotAllowed',
   unsupported_attachment: 'notif.reason.unsupportedAttachment',

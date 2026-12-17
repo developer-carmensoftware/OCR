@@ -622,7 +622,7 @@ Retention runs **inside Postgres** (pg_cron + pg_partman) — no Python retentio
 | Log tables (`llm_usage_logs`, `performance_logs`, `outbound_call_logs`) | pg_partman drops partitions older than 12 months (nightly `partman-maintain`) |
 | `audit_logs` | pg_partman, 24-month retention (compliance) |
 
-**Business analytics** (`daily_model_cost`, `monthly_usage_summary`) are kept indefinitely; raw log deletion does not affect cost/usage visibility. The Python `retention_service.py` remains only for on-demand admin backfill/purge.
+**Business analytics** (`daily_model_cost`, `monthly_usage_summary`) are kept indefinitely; raw log deletion does not affect cost/usage visibility.
 
 ### Legal retention context (Thai law)
 
@@ -692,7 +692,7 @@ Still pending:
 | Feature | Depends on |
 |---|---|
 | MFA enforcement (TOTP verify + token re-issue) | `admin_users.mfa_secret` ✅ |
-| Prompt CMS service (`prompt_service.py`) | `prompt_templates` table ✅ |
+| Prompt CMS service | `prompt_templates` table ✅ |
 | Feature flag service | `feature_flags` table ✅ |
 | Config service with hot-reload | `system_configs` table ✅ |
 | API key auth middleware | `api_keys` table ✅ |

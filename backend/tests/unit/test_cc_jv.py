@@ -1,5 +1,6 @@
 """
-Unit tests for cc_jv.py — the Python twin of frontend/src/lib/ccJv.ts, used by
+Unit tests for services/credit_card/jv.py, the Python twin of
+frontend/src/features/credit-card/lib/ccJv.ts, used by
 email automation (no browser, no human review) to build the same JV a wizard
 user would build by hand. Cases mirror frontend/src/lib/ccJv.test.ts so the two
 implementations stay provably in sync.

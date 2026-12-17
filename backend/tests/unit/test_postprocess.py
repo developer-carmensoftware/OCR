@@ -1,5 +1,5 @@
 """
-Unit tests for ap_invoice_postprocess_service.py
+Unit tests for services/ap_invoice/postprocess.py
 Pure Python — no DB, no LLM, no mocking needed.
 """
 

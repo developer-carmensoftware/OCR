@@ -3,7 +3,7 @@ AP Vendor History Service — fetch + use vendor's prior invoice line items
 from Carmen to (a) bypass LLM for descriptions seen before and (b) inject
 few-shot examples for the LLM when bypass misses.
 
-Cache pattern mirrors `correction_service.py`: plain dict keyed by
+Cache pattern mirrors `services/shared/correction.py`: plain dict keyed by
 (tenant_id, vn_code) with monotonic-time TTL.
 """
 

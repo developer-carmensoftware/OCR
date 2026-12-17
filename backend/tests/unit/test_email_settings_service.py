@@ -2,7 +2,7 @@
 Unit tests for services/email_settings_service.py — the store behind
 PUT/GET /api/v1/carmen/settings (CARMEN_INTEGRATION.md §2.2/§2.3).
 
-Mocks db.execute per-call via side_effect (matching the credit_service.py test
+Mocks db.execute per-call via side_effect (matching test_credit_service.py's
 style), since save_settings issues a small, fixed sequence of queries depending
 on the scenario: bank TINs (only when tax_ids are sent) → active bank codes (only
 when rules are sent) → cross-tenant conflict check → get_settings. Tag allocation

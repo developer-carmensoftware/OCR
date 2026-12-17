@@ -176,7 +176,7 @@ describe('NotificationBell — email automation rows', () => {
 })
 
 // Blocked/failed rows collapse per reason since 2026-09-23 (notify_collapsed in
-// email_ingest_service.py): a `count` and no `document_id`, so there is no single
+// services/shared/notification.py): a `count` and no `document_id`, so there is no single
 // document left to open a dialog for.
 describe('NotificationBell — collapsed blocked/failed rows', () => {
   const blockedRow: BellItem = {

@@ -501,7 +501,7 @@ function blankRows(
   return out
 }
 
-/** `VS INTER UP PREM` → `VS`. Mirrors `group_key` in cc_jv.py, and only for seeding the
+/** `VS INTER UP PREM` → `VS`. Mirrors `group_key` in services/credit_card/jv.py, and only for seeding the
  *  Summary rows — the server regroups from the document itself when posting. */
 function firstToken(code: string): string {
   const trimmed = code.trim()

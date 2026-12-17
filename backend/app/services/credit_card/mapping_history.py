@@ -7,7 +7,7 @@ Source: Carmen `/spGetListJvBySource/{source}` (prior JV detail lines). Each lin
 normalized-description equality and count frequency across prior JVs.
 
 The local `mapping_history` table is no longer used — Carmen is the source of truth.
-Cache pattern mirrors `ap_vendor_history_service.py`: plain dict keyed by
+Cache pattern mirrors `ap_invoice/vendor_history.py`: plain dict keyed by
 (tenant_id, source) with monotonic-time TTL.
 """
 

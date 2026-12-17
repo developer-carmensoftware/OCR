@@ -50,6 +50,12 @@ jobs:
       - name: Format check (ruff)
         run: ruff format --check app/ tests/
 
+      # A rename leaves every mention of the old file name behind. Fails on a comment or
+      # doc that names a file no longer in the repo (allowlist in the script).
+      - name: Stale file references
+        working-directory: .
+        run: python scripts/docs/check_refs.py
+
       # The strict-module list lives in pyproject.toml's [[tool.mypy.overrides]] — do
       # NOT re-list paths here. A hand-written list drifted from pyproject and ended up
       # pointing at app/tools/, which no longer exists; continue-on-error hid the
