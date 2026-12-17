@@ -3,7 +3,7 @@
 **Database:** PostgreSQL 17.6 via Supabase (region: ap-southeast-1, project: ycykjisvvrrbgeiirqre)
 **Driver:** `asyncpg` (via SQLAlchemy 2.x async), Supavisor session-mode pooler port 5432, `statement_cache_size=0`
 **ORM:** SQLAlchemy 2.x async (`backend/app/models/`)
-**Migrations:** Supabase CLI, `supabase/migrations/*.sql` (31 files: 8-file greenfield baseline + incremental billing/AR migrations). Apply with `supabase db push`.
+**Migrations:** Supabase CLI, `supabase/migrations/*.sql` (an 8-file greenfield baseline + incremental migrations since). Apply with `supabase db push`.
 **Schema reset:** `DROP SCHEMA public CASCADE` in Supabase SQL Editor, then `supabase db push`
 
 ---
@@ -541,11 +541,11 @@ Boolean toggles with gradual rollout.
 `20260813000100` moved every tenant's unused free documents into `tenant_credits`
 and soft-deleted the rules, so nothing reads or writes these tables any more; they
 are kept for one release as history and then dropped. Documents are charged by
-`credit_service.consume_document()`. See **Billing & Credits** below.
+`consume_document()` (`services/shared/credits.py`). See **Billing & Credits** below.
 
 The one survivor of that module is `assert_module_enabled()`, which gates a scan on
 `tenant_modules` and never touched quotas in the first place. It moved to
-`services/module_gate.py` on 2026-08-18, because the old `quota_service` name described an
+`services/shared/module_gate.py` on 2026-08-18, because the old `quota_service` name described an
 engine that no longer exists.
 
 ---
@@ -589,7 +589,7 @@ Schema is owned by **Supabase CLI** migrations in `supabase/migrations/*.sql`, a
 deleted in the Supabase-native cutover. Migration files are timestamp-prefixed and applied
 in lexical order; never edit or reorder an already-applied file.
 
-31 files: an 8-file greenfield baseline (2026-06-15) plus incremental migrations since. The baseline:
+An 8-file greenfield baseline (2026-06-15) plus incremental migrations since. The baseline:
 
 ```text
 20260615000000_v1_baseline.sql          -- all plain tables (identity → analytics)
@@ -646,16 +646,25 @@ All scheduled work runs **inside Postgres** via pg_cron (UTC). Two classes: pure
 | `daily-model-cost` | 01:22 daily | SQL `fn_build_daily_model_cost()` |
 | `monthly-summary` | 01:32, 1st of month | SQL `fn_build_monthly_summary()` |
 | `anomaly-detection` | 01:40 daily | pg_net → `POST /api/v1/admin/anomaly/run` |
+| `anomaly-alerts-purge` | 03:15 daily | SQL `fn_purge_resolved_alerts()` |
+| `cron-history-purge` | 03:40 daily | SQL `fn_purge_cron_history()` |
 | `session-purge` | 19:00 daily (= 02:00 ICT) | SQL `fn_purge_inactive_sessions()` |
 | `partman-maintain` | 02:23 daily | `partman.run_maintenance_proc()` |
-| `pricing-sync` | every 8 h | pg_net → `POST /api/v1/admin/pricing/sync` |
-| `hold-expired-orders` | hourly | SQL `fn_hold_expired_orders()` — 14-day proforma window |
+| `keep-warm` | every 10 min | pg_net → `GET /api/v1/health` |
+| `hold-expired-orders` | hourly (:07) | SQL `fn_hold_expired_orders()` — 14-day proforma window |
 | `lapse-subscriptions` | 00:12 daily | SQL `fn_lapse_expired_subscriptions()` |
-| `email-ingest` | **not scheduled yet** | pg_net → `POST /api/v1/carmen/email-ingest/run` — target `*/10 * * * *` |
-| `email-token-health` | **not scheduled yet** | pg_net → `POST /api/v1/carmen/email-ingest/health` — target `15 2 * * *` |
+| `email-ingest` | every 10 min | pg_net → `POST /api/v1/carmen/email-ingest/run` |
+| `email-confirm` | every minute | pg_net → `POST /api/v1/carmen/email-ingest/confirmations` |
+| `email-token-health` | 02:15 daily | pg_net → `POST /api/v1/carmen/email-ingest/health` |
+| `email-mailbox-purge` | 04:00 daily | pg_net → `POST /api/v1/carmen/email-ingest/purge` |
+| `email-documents-purge` | 03:50 daily | SQL `fn_purge_email_documents()` |
+| `scrub-old-filenames` | 04:20 daily | SQL `fn_scrub_old_filenames()` |
+| `pms-process` | every 10 min | pg_net → `POST /api/v1/pms/process/run` |
+| `pms-events-scrub` | 03:55 daily | SQL `fn_scrub_old_pms_events()` |
 
-The two email jobs are built and tested but have no `cron.schedule` call in any migration,
-so in production, nothing polls the ingest mailbox until one is added. Ready-to-run SQL and the
+This is the set the migrations leave scheduled, replayed in order (`pricing-sync` was
+unscheduled by `20261123000000_unschedule_pricing_sync.sql`). The live list is
+`select jobname, schedule from cron.job`. The email jobs' SQL and the
 10-minute-not-5 reasoning: [`docs/email-automation/05-operations.md`](email-automation/05-operations.md#scheduling).
 
 ---

@@ -32,7 +32,7 @@
 ### DB ไม่ได้ (`/readyz` fail)
 
 1. เปิด **Supabase dashboard → project → Database health**
-2. เช็คจำนวน connection เพราะ Supavisor session mode มี connection cap ต่ำ (pool ฝั่งแอปตั้งไว้เล็ก 8+8, ดู CLAUDE.md) ถ้าเต็มจะเจอ `EMAXCONNSESSION`
+2. เช็คจำนวน connection เพราะ Supavisor session mode มี connection cap ต่ำ (pool ฝั่งแอปตั้งไว้เล็ก 5+5, ดู CLAUDE.md) ถ้าเต็มจะเจอ `EMAXCONNSESSION`
 3. เช็ค [status.supabase.com](https://status.supabase.com)
 
 ### Extract ช้า / error แต่ระบบอื่นปกติ
