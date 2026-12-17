@@ -18,10 +18,8 @@ from .deps import require_permission
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# llm_usage_logs is retained 12 months anyway (pg_partman), so nothing wider than
-# a quarter was ever fully meaningful for "this tenant's recent module usage" — and
-# an unbounded/very wide range here was a genuine unbounded-query risk (no LIMIT on
-# the per-tenant-per-module aggregate).
+# Bounds the per-tenant-per-module aggregate, which has no LIMIT (llm_usage_logs is
+# retained 12 months via pg_partman).
 _MAX_DATE_RANGE_DAYS = 92
 
 

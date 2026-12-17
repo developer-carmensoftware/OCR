@@ -161,7 +161,7 @@ async def run_processing(_: object = Depends(require_maintenance_auth)):
     return await process.run_pms_processing()
 
 
-# ── A parked day's review (CA-119) ──────────────────────────────────────────────────
+# A parked day's review (CA-119)
 
 
 @router.get("/days/{day_id}", response_model=PmsDayOut)

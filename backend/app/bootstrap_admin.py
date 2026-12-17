@@ -76,7 +76,7 @@ async def _bootstrap(reset_password: bool) -> None:
         db.add(admin)
         await db.flush()
 
-        # Assign global super_admin role (tenant_id="" means global).
+        # tenant_id="" means global.
         role_grant = AdminUserRole(
             user_id=admin.id,
             role_id="super_admin",

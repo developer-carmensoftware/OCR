@@ -100,8 +100,7 @@ def create_app(lifespan=None) -> FastAPI:
     app.add_middleware(PerformanceMiddleware)
 
     origins = [o.strip() for o in settings.allowed_origins.split(",") if o.strip()]
-    # Never reflect credentials when the origin set is effectively open ("*" in the
-    # list, or a wildcard regex) — that combination lets any site make credentialed calls.
+    # Never allow credentials when the origin set is effectively open ("*" or a wildcard regex).
     _allow_credentials = "*" not in origins and not is_wildcard_origin_regex(
         settings.allowed_origin_regex
     )
@@ -135,8 +134,7 @@ def create_app(lifespan=None) -> FastAPI:
             # HTTPException carries its own status; typed exceptions use the map.
             code = getattr(exc, "status_code", None) if status is None else status
             code = code or 500
-            # Expected client errors (4xx) are routine — log quietly, no stack trace.
-            # Server-side faults (5xx) keep the full traceback.
+            # 4xx is routine: no stack trace. 5xx keeps the traceback.
             if code >= 500:
                 logger.error(
                     "Handled %s: %s %s\n%s",
@@ -157,11 +155,9 @@ def create_app(lifespan=None) -> FastAPI:
 
         return handler
 
-    # Register a specific handler per typed exception so it is resolved by the
-    # inner ExceptionMiddleware (matched by MRO — subclasses fall through to the
-    # nearest registered ancestor, e.g. PdfPasswordRequired → ValidationError).
-    # This keeps the exception from propagating through the BaseHTTPMiddleware
-    # stack and being re-raised/duplicated in the server log.
+    # One handler per typed exception, resolved by the inner ExceptionMiddleware (MRO
+    # match: PdfPasswordRequired falls to ValidationError). Keeps the exception from
+    # propagating through the BaseHTTPMiddleware stack and logging twice.
     for exc_type, status in _EXCEPTION_STATUS:
         if exc_type is HTTPException:
             # Let FastAPI's built-in handler format HTTPException (bare detail +

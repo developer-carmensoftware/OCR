@@ -4,15 +4,13 @@
   PUT   /api/v1/ar-reconcile/settings             → save its Detail/Summary grouping
   POST  /api/v1/ar-reconcile/preview              → the JV this configuration would build
 
-Whether a bank reconciles at all is not here (2026-09-29): it is the bank's email rule
-(`doc_type: ar_reconcile`), set through the Settings API. GET reports it read-only.
+Whether a bank reconciles at all is its email rule (`doc_type: ar_reconcile`, decision-log
+#31), set through the Settings API; GET reports it read-only.
 
-The payment-type mapping is not part of this API (decision #3, 2026-09-22) — it lives in
-`bu_accounting_mapping_entries`, read and written through `/api/v1/config/accounting`
-alongside commission/tax/net. There is also deliberately no `/suggest` here: AI Auto-Map
-calls the existing `POST /api/v1/credit-card/mapping/suggest-payment-types`, which takes
-the payment types and Carmen's account/department lists in the body and knows nothing
-about which feature asked — so it works unchanged, and brings its history-bypass with it.
+The payment-type mapping is not part of this API (decision-log #29): it lives in
+`bu_accounting_mapping_entries`, via `/api/v1/config/accounting`. There is no `/suggest`
+here: AI Auto-Map calls `POST /api/v1/credit-card/mapping/suggest-payment-types`, which
+takes the payment types and Carmen's lists in the body.
 """
 
 import logging
@@ -39,10 +37,8 @@ from app.services.credit_card.jv import unmapped_payment_types as _unmapped
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/ar-reconcile", tags=["AR Reconcile"])
 
-# Fallback only, for a tenant that has never had a settlement report parked for review
-# (`svc.latest_real_sample` returns None) — taken from a real KB1P554V2 report (settlement
-# 21/07/2026, Σ THB AMT 25,091.00) rather than invented labels, since even the fallback's
-# job is to show what a real bank's schemes look like once grouped.
+# Fallback for a tenant with no parked settlement report (`svc.latest_real_sample` is
+# None): a real KB1P554V2 report (settlement 21/07/2026, sum THB AMT 25,091.00).
 _SAMPLE_DOC_NO = "210726E00035291"
 _SAMPLE_DOC_DATE = "21/07/2026"
 _SAMPLE_ROWS = (
@@ -54,8 +50,7 @@ _SAMPLE_ROWS = (
     ("MC INTER UP PREM", "2,375.00"),
     ("JCB PREM", "300.00"),
 )
-# The same report's own TOTAL BY MERCHANT ID row — Σ THB AMT above (25,091.00) =
-# COMM AMT + VAT AMT + NET AMT here, same self-consistency a real document has to pass.
+# The same report's TOTAL BY MERCHANT ID row: THB AMT above = COMM AMT + VAT AMT + NET AMT.
 _SAMPLE_TOTAL_ROW = {
     "transaction": "TOTAL BY MERCHANT ID",
     "pay_amt": "25,091.00",
@@ -82,7 +77,7 @@ async def save_settings(
 ):
     req.bank_code = req.bank_code.upper()
     if await svc.get_settlement_grouping(db, req.bank_code) is None:
-        # Nothing reads a grouping for a bank no settlement report can arrive from.
+        # No grouping is read for a bank no settlement report arrives from.
         raise ValidationError(f"{req.bank_code} has no settlement-report layout configured yet")
     await svc.save_settings(db, session.tenant_id, req)
     return {"ok": True}
@@ -96,25 +91,18 @@ async def preview(
 ):
     """The JV the current (unsaved) screen state would build, over a worked example.
 
-    Takes the screen's state rather than reading the saved row so the panel tracks edits
-    as they are made — seeing Detail collapse into three lines while flipping the toggle,
-    or the description update as the BU types, is the reason this is a panel and not a
-    modal behind a button. `req.mappings` is the merged mapping page's *whole* live dict
-    (commission/tax/net, every fee-invoice payment type, this bank's settlement rows) and
-    `req.jv_description_template` is whatever the page's one Description field currently
-    holds (Ticket D, 2026-09-22 — no longer settlement-only) — no separate
-    accounting-config read needed, since the page already holds everything this
-    arithmetic needs in memory. `render_description` renders it exactly as posting does:
-    tags filled, nothing appended (no auto date since 2026-09-30).
+    Takes the screen's unsaved state so the panel tracks edits live. `req.mappings` is the
+    mapping page's whole live dict (commission/tax/net, every fee-invoice payment type,
+    this bank's settlement rows) and `req.jv_description_template` the page's one
+    Description field (decision-log #30), so no accounting-config read is needed.
+    `render_description` renders it as posting does: tags filled, nothing appended
+    (decision-log #32).
 
-    The example itself is this tenant's own most recently parked report for this bank
-    when it has one (`svc.latest_real_sample`) — real labels, not invented ones, because
-    the point is showing what THIS bank's schemes look like once grouped. Falls back to
-    the built-in KBANK sample when a tenant has never had one parked, and also when the
-    real one has no `total_row`: a document parked before decision #28 (2026-09-18) never
-    got one, and previewing it would show the three debit legs stuck at zero — a real
-    document that can never balance is a worse example than the hardcoded one that always
-    can, and it is a document a person cannot fix from this screen anyway.
+    The example is this tenant's most recently parked report for this bank
+    (`svc.latest_real_sample`), so it shows the labels THIS bank prints. It falls back to
+    the built-in KBANK sample when none is parked, and when the real one has no
+    `total_row` (parked before decision-log #28): its debit legs would sit at zero and
+    never balance.
     """
     real = await svc.latest_real_sample(db, session.tenant_id, req.bank_code)
     sample_rows, doc_no, doc_date, total_row_data = (
@@ -157,15 +145,10 @@ async def sample_payment_types(
     """The rows a BU starts from before it has mapped anything — its own, or none.
 
     Only this tenant's most recently parked report for this bank
-    (`svc.latest_real_sample`): the real payment types their own documents print. A tenant
-    that has never had one parked gets an empty list, and the table says so
-    (`ar.mappingEmpty`: "Add the payment types this bank prints, or wait for the first
-    report").
-
-    It used to fall back to `_SAMPLE_ROWS` so the table never opened empty. That seeded
-    editable rows the reviewer then *saved* — a mapping keyed to a vocabulary no document
-    of theirs had printed, which is worse than an empty table honestly labelled. The
-    fallback still serves `/preview`, where it is a worked example the panel marks as one.
+    (`svc.latest_real_sample`). With none parked the list is empty and the table says so
+    (`ar.mappingEmpty`): seeding `_SAMPLE_ROWS` would let a reviewer save a mapping keyed
+    to a vocabulary none of their documents printed. The sample still serves `/preview`,
+    marked as an example.
     """
     real = await svc.latest_real_sample(db, session.tenant_id, bank_code.upper())
     rows = real[0] if real else ()

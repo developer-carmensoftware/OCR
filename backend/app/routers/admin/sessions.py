@@ -22,9 +22,8 @@ router = APIRouter()
 
 @router.get("/sessions")
 async def list_sessions(
-    # Sessions are scrubbed to is_active=false after an hour and retained 90 days
-    # (fn_purge_inactive_sessions), so this list is login history, not just live state.
-    # Defaulting to active_only would show at most the last hour of it.
+    # Sessions go inactive after an hour but are retained 90 days
+    # (fn_purge_inactive_sessions): this is login history, so active_only is not the default.
     active_only: bool = Query(False),
     tenant_id: str | None = Query(None),
     from_date: datetime | None = Query(None, alias="from"),
@@ -39,8 +38,7 @@ async def list_sessions(
         q = q.where(OcrSession.tenant_id == tid)
     if active_only:
         q = q.where(OcrSession.is_active == True)  # noqa: E712
-    # On created_at, not last_used_at: the reader picking a range means "who logged in
-    # that week", and last_used_at moves every time a session is touched.
+    # created_at, not last_used_at: a range means "who logged in that week".
     if from_date:
         q = q.where(OcrSession.created_at >= from_date)
     if to_date:
@@ -59,8 +57,7 @@ async def list_sessions(
         default_sort="last_used_at",
         searchable=(OcrSession.username, OcrSession.carmen_user_id),
     )
-    # Counted off the unlimited statement — `len(rows)` here meant the login history
-    # page could never say how much of it there was.
+    # Counted off the unlimited statement.
     rows, total = await paginate(db, q, lq.limit, lq.offset)
     names = await tenant_name_map(db, [r.tenant_id for r in rows])
     return {

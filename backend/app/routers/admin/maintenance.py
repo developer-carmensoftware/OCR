@@ -119,9 +119,6 @@ async def get_pricing_list(
     return {"count": len(data), "data": data}
 
 
-# ── Maintenance mode (global + per-tenant kill switch) ──────────────────────────
-
-
 @router.get("/maintenance")
 async def get_maintenance(
     db: AsyncSession = Depends(get_db),
