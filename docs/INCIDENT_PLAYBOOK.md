@@ -14,9 +14,9 @@
 
 **เปิด browser ไปที่ backend URL (Render):**
 
-- `https://<backend>/livez` — ไม่ตอบ = process ตาย / service down
-- `https://<backend>/readyz` — `/livez` ตอบแต่อันนี้ไม่ตอบ = ต่อ DB ไม่ได้
-- `https://<backend>/api/v1/health` — endpoint เดียวกับที่ uptime monitor ใช้
+- `https://<backend>/livez` ไม่ตอบ = process ตาย / service down
+- `https://<backend>/readyz` ถ้า `/livez` ตอบแต่อันนี้ไม่ตอบ = ต่อ DB ไม่ได้
+- `https://<backend>/api/v1/health` เป็น endpoint เดียวกับที่ uptime monitor ใช้
 
 ---
 
@@ -25,25 +25,25 @@
 ### Backend ตาย / ไม่ตอบ
 
 1. เปิด **Render dashboard → carmen-ocr-backend → Logs** ดู error ล่าสุด
-2. ดู **Events / Deploys** — ล่มหลัง deploy ล่าสุดหรือไม่?
-3. Free tier: service sleep หลังไม่มี traffic ~15 นาที — request แรกช้า (cold start) ไม่ใช่ incident
-4. เช็ค [status.render.com](https://status.render.com) — อาจเป็นฝั่ง Render เอง
+2. ดู **Events / Deploys** ว่าล่มหลัง deploy ล่าสุดหรือไม่
+3. Free tier: service sleep หลังไม่มี traffic ~15 นาที request แรกจึงช้า (cold start) ไม่ใช่ incident
+4. เช็ค [status.render.com](https://status.render.com) เพราะอาจเป็นฝั่ง Render เอง
 
 ### DB ไม่ได้ (`/readyz` fail)
 
 1. เปิด **Supabase dashboard → project → Database health**
-2. เช็คจำนวน connection — Supavisor session mode มี connection cap ต่ำ (pool ฝั่งแอปตั้งไว้เล็ก 8+8, ดู CLAUDE.md) ถ้าเต็มจะเจอ `EMAXCONNSESSION`
+2. เช็คจำนวน connection เพราะ Supavisor session mode มี connection cap ต่ำ (pool ฝั่งแอปตั้งไว้เล็ก 5+5, ดู CLAUDE.md) ถ้าเต็มจะเจอ `EMAXCONNSESSION`
 3. เช็ค [status.supabase.com](https://status.supabase.com)
 
 ### Extract ช้า / error แต่ระบบอื่นปกติ
 
-1. เช็ค [status.openrouter.ai](https://status.openrouter.ai) — LLM upstream คือ bottleneck หลัก (ดู LOAD_TEST_REPORT_V2)
+1. เช็ค [status.openrouter.ai](https://status.openrouter.ai) เพราะ LLM upstream คือ bottleneck หลัก (ดู LOAD_TEST_REPORT_V2)
 2. ดู `llm_usage_logs` / Render logs ว่า error มาจาก OpenRouter (429/5xx) หรือโค้ดเรา
 3. HTTP 429 + `Retry-After` จากระบบเรา = LLM capacity valve ทำงานตามออกแบบ ไม่ใช่ bug
 
 ### Frontend เปิดไม่ขึ้น
 
-1. เปิด **Vercel dashboard → Deployments** — deployment ล่าสุด fail หรือไม่ → Rollback ได้จากหน้าเดียวกัน
+1. เปิด **Vercel dashboard → Deployments** ว่า deployment ล่าสุด fail หรือไม่ ถ้า fail กด Rollback ได้จากหน้าเดียวกัน
 2. ถ้า frontend ขึ้นแต่ API call fail ทุกอัน → กลับไปเช็ค backend (ข้อบน) + CORS (`ALLOWED_ORIGINS` บน Render ต้องมี origin ของ frontend)
 
 ---
@@ -57,11 +57,11 @@ Render dashboard → **Manual Deploy → "Restart service"** (หรือ "Clea
 ### กรณี: พังหลัง deploy ล่าสุด
 
 Render dashboard → **Deploys → เลือก deploy ก่อนหน้า → Rollback**
-⚠️ ถ้า deploy นั้นมี migration ใหม่ (`supabase/migrations/`) rollback โค้ดอย่างเดียวอาจไม่พอ — ดูว่า migration เป็น additive (ปกติปลอดภัย) หรือเปลี่ยนโครงสร้างที่โค้ดเก่าไม่รู้จัก
+⚠️ ถ้า deploy นั้นมี migration ใหม่ (`supabase/migrations/`) rollback โค้ดอย่างเดียวอาจไม่พอ ให้ดูว่า migration เป็น additive (ปกติปลอดภัย) หรือเปลี่ยนโครงสร้างที่โค้ดเก่าไม่รู้จัก
 
 ### กรณี: Supabase ล่ม
 
-รอฝั่ง Supabase กู้ (ดู status page) — ระบบเราไม่มี failover DB
+รอฝั่ง Supabase กู้ (ดู status page) ระบบเราไม่มี failover DB
 ระหว่างนั้นแจ้งลูกค้าตามข้อ 5
 
 ### กรณี: DB เสียหาย → Restore
@@ -92,8 +92,8 @@ GET https://<backend>/readyz   → {"status":"ok"}
 
 ## Restore — กู้คืนฐานข้อมูล (Supabase)
 
-> ระบบ **ไม่มี file storage** — รูปเอกสารไม่ถูกเก็บ มีแค่ DB เท่านั้นที่ต้องกู้
-> Carmen ERP เป็น source of truth ของข้อมูลบัญชีที่ submit แล้ว — ข้อมูลใน DB เราเป็น metadata/config เป็นหลัก
+> ระบบ **ไม่มี file storage** รูปเอกสารไม่ถูกเก็บ มีแค่ DB เท่านั้นที่ต้องกู้
+> Carmen ERP เป็น source of truth ของข้อมูลบัญชีที่ submit แล้ว ส่วนข้อมูลใน DB เราเป็น metadata/config เป็นหลัก
 
 ### Schema (โครงสร้าง)
 
@@ -107,7 +107,7 @@ supabase db push
 
 ### Data (ข้อมูล)
 
-1. **Supabase dashboard → Database → Backups** — restore จาก backup อัตโนมัติของ Supabase (ความถี่/ย้อนหลังขึ้นกับ plan ของ project)
+1. **Supabase dashboard → Database → Backups**: restore จาก backup อัตโนมัติของ Supabase (ความถี่/ย้อนหลังขึ้นกับ plan ของ project)
 2. สำรองเอง (แนะนำก่อนทำอะไรเสี่ยง):
 
    ```bash

@@ -1,9 +1,9 @@
 # Database Design — Carmen AI Hub
 
 **Database:** PostgreSQL 17.6 via Supabase (region: ap-southeast-1, project: ycykjisvvrrbgeiirqre)
-**Driver:** `asyncpg` (via SQLAlchemy 2.x async) — Supavisor session-mode pooler port 5432, `statement_cache_size=0`
+**Driver:** `asyncpg` (via SQLAlchemy 2.x async), Supavisor session-mode pooler port 5432, `statement_cache_size=0`
 **ORM:** SQLAlchemy 2.x async (`backend/app/models/`)
-**Migrations:** Supabase CLI — `supabase/migrations/*.sql` (31 files: 8-file greenfield baseline + incremental billing/AR migrations). Apply with `supabase db push`.
+**Migrations:** Supabase CLI, `supabase/migrations/*.sql` (an 8-file greenfield baseline + incremental migrations since). Apply with `supabase db push`.
 **Schema reset:** `DROP SCHEMA public CASCADE` in Supabase SQL Editor, then `supabase db push`
 
 ---
@@ -58,7 +58,7 @@
 
 ## 2. Column Mixins
 
-All models inherit from these mixins — SQLAlchemy copies columns per table (no shared state).
+All models inherit from these mixins. SQLAlchemy copies the columns into each table, so no state is shared.
 
 ```python
 class TimestampMixin:
@@ -98,7 +98,7 @@ WHERE deleted_at IS NULL   -- always filter
 
 Soft-deletable tables with a unique constraint use **partial unique indexes** (`WHERE deleted_at IS NULL`) instead of plain `UniqueConstraint` to allow re-creation after soft-deletion.
 
-Log tables (`llm_usage_logs`, `audit_logs`, `performance_logs`, `outbound_call_logs`) are append-only — deleted via **retention policy** only, never soft-deleted.
+Log tables (`llm_usage_logs`, `audit_logs`, `performance_logs`, `outbound_call_logs`) are append-only. The **retention policy** is the only thing that deletes them, and they are never soft-deleted.
 
 ### Creator identity (WriterMixin.created_by)
 
@@ -107,7 +107,7 @@ Log tables (`llm_usage_logs`, `audit_logs`, `performance_logs`, `outbound_call_l
 | Control plane (banks, prompts, configs) | `admin_user_id` UUID |
 | Data plane (credit_cards, ap_invoices) | `carmen_user_id` UUID from Carmen ERP |
 
-The ORM `carmen_user_id` column (explicit on each data-plane model) stores the Carmen ERP user who performed the action. `created_by` stores the writer identity (same person, different column for clarity).
+The ORM `carmen_user_id` column (explicit on each data-plane model) stores the Carmen ERP user who performed the action. `created_by` stores the writer identity. It is the same person in a separate column.
 
 ---
 
@@ -120,16 +120,16 @@ Tenant (host = 'ostin.carmenwork.com', bu_code = 'OSTIN-HQ')   ← 1 row per (ho
 
 A tenant is a **composite of (host, bu_code)**. The same Carmen instance with two
 different BUs produces two distinct `tenants.id` UUIDs, so quotas, configs, and
-data are isolated per-BU automatically — every data-plane row carries only a
+data are isolated per BU automatically. Every data-plane row carries only a
 single `tenant_id` FK, no separate `business_unit_id`.
 
 **Tenant resolution at login** (`routers/auth.py`):
 1. Parse `carmen_uri` → extract `host`; read `bu` from request body.
-2. `UPSERT INTO tenants (host, bu_code, name)` → get `tenant_id`.
-3. Embed `tid` in JWT → subsequent requests read from JWT (no DB lookup).
-   `bu` is also carried in the JWT for display only — not used for filtering.
+2. `UPSERT INTO tenants (host, bu_code, name)` returns `tenant_id`.
+3. Embed `tid` in the JWT. Later requests read it from the JWT with no DB lookup.
+   `bu` is also carried in the JWT for display only. It is not used for filtering.
 
-**No raw `host`/`bu` strings anywhere in Data Plane** — every data-plane row foreign-keys to `tenants.id`.
+**No raw `host`/`bu` strings anywhere in Data Plane.** Every data-plane row foreign-keys to `tenants.id`.
 
 ---
 
@@ -144,7 +144,7 @@ single `tenant_id` FK, no separate `business_unit_id`.
 | Natural string key | Reference: `banks.code` (`BBL`), `modules.id` (`credit_card_ocr`), `roles.id`, `permissions.id` |
 | Composite | Junctions: `role_permissions(role_id, permission_id)`, `tenant_modules(tenant_id, module_id)`, `quota_usage(quota_id, period_key)` |
 
-**Important:** Always pass `uuid.uuid4()` (not `str(uuid.uuid4())`) when creating ORM objects with UUID PKs. SQLAlchemy uses the PK as a sentinel in `INSERT ... RETURNING` — a `str` won't match the `uuid.UUID` returned by asyncpg, causing a `InvalidRequestError`.
+**Important:** Always pass `uuid.uuid4()` (not `str(uuid.uuid4())`) when creating ORM objects with UUID PKs. SQLAlchemy uses the PK as a sentinel in `INSERT ... RETURNING`. A `str` does not match the `uuid.UUID` that asyncpg returns, and SQLAlchemy raises `InvalidRequestError`.
 
 ---
 
@@ -165,16 +165,16 @@ Parent job record for every uploaded file.
 
 Relationships: `→ credit_cards` (1:1), `→ ap_invoices` (1:1)
 
-`charged_docs` is the **only** per-scan record of cost: a subscription-funded scan writes no
-`credit_ledger` row at all (just `tenant_subscriptions.docs_used += N`), and a credit-funded one
-sets `ledger.ref` to the *filename* — the charge happens before `create_task`, so there is no task
-id to reference yet. Count documents with `SUM(charged_docs)`, never `COUNT(*)`.
+`charged_docs` is the **only** per-scan record of cost. A subscription-funded scan writes no
+`credit_ledger` row at all (just `tenant_subscriptions.docs_used += N`). A credit-funded scan
+sets `ledger.ref` to the *filename*, because the charge happens before `create_task` and there is
+no task id to reference yet. Count documents with `SUM(charged_docs)`, never `COUNT(*)`.
 
 **Do not net out failed tasks.** `status <> 'failed'` was once a usable proxy for "net of
-refunds", but it no longer is: a refund follows the *vision call*, not the outcome. A task can be
-`failed` and still fully charged — a duplicate, a mismatched tax ID, an incomplete GL mapping and
-a Carmen refusal are all decisions taken about a document that was read successfully (email
-ingest states this explicitly as its **refund boundary**; see
+refunds", but it no longer is: a refund follows the *vision call*, and the outcome does not
+matter. A task can be `failed` and still fully charged. A duplicate, a mismatched tax ID, an
+incomplete GL mapping and a Carmen refusal are all decisions taken about a document that was read
+successfully (email ingest states this explicitly as its **refund boundary**; see
 [`docs/email-automation/04-data-model.md`](email-automation/04-data-model.md#reason_code-taxonomy)).
 Only a task whose extraction never produced a result is refunded, and nothing on `ocr_tasks`
 distinguishes that from the others. For a true net figure, subtract the refund rows in
@@ -204,7 +204,7 @@ Extracted header data from a credit card bank statement.
 
 **1:1 with `ocr_tasks`** enforced by partial unique index `uq_credit_cards_task (task_id) WHERE deleted_at IS NULL`.
 
-**Line items are NOT persisted** — like AP invoices, credit-card transactions follow the
+**Line items are NOT persisted.** Like AP invoices, credit-card transactions follow the
 extract-display-only pattern (Carmen ERP is source of truth). They are returned transiently
 in the API response (`CreditCardTransactionSchema`) and never written to the DB.
 
@@ -212,7 +212,7 @@ in the API response (`CreditCardTransactionSchema`) and never written to the DB.
 
 ### `ap_invoices`
 
-Metadata of an AP Invoice OCR job. **Line items are NOT stored** — Carmen ERP is source of truth.
+Metadata of an AP Invoice OCR job. **Line items are NOT stored.** Carmen ERP is the source of truth.
 
 | Key columns | Notes |
 |---|---|
@@ -238,7 +238,7 @@ User corrections of LLM-extracted fields → drives `shared/correction.py` which
 | `value_embedding` | `extensions.vector(1536)` — HNSW cosine index for nearest-neighbour prompt hints (NULL until embedded) |
 | `carmen_user_id` | who corrected |
 
-Partial unique index (active only): `(tenant_id, bank_code, doc_no, field_name) WHERE deleted_at IS NULL` — `bank_code` is in scope because `doc_no` is not unique across banks. The upsert in `shared/correction.py` matches this index via index inference (not `ON CONSTRAINT`, which cannot target a partial unique index).
+Partial unique index (active only): `(tenant_id, bank_code, doc_no, field_name) WHERE deleted_at IS NULL`. `bank_code` is in scope because `doc_no` is not unique across banks. The upsert in `shared/correction.py` matches this index via index inference (not `ON CONSTRAINT`, which cannot target a partial unique index).
 HNSW index: `(value_embedding extensions.vector_cosine_ops) WHERE value_embedding IS NOT NULL`
 
 **Error rate formula** (`shared/correction.py`):
@@ -259,10 +259,10 @@ Active Carmen ERP user session.
 | `is_active` | False = revoked (explicit logout, admin revoke, or the nightly scrub) |
 | `last_used_at` | Updated each request |
 
-**Session lifecycle:** the JWT's own `exp` ends the session. A Carmen 401 does **not** —
+**Session lifecycle:** the JWT's own `exp` ends the session. A Carmen 401 does **not**.
 Carmen's token is a separate 30-minute clock that expires mid-wizard on its own schedule,
 so an upstream 401 is not evidence our session is dead (`carmen_service._on_response`).
-**Cleanup:** `fn_purge_inactive_sessions()`, nightly pg_cron (19:00 UTC = 02:00 ICT) — blanks
+**Cleanup:** `fn_purge_inactive_sessions()`, nightly pg_cron (19:00 UTC = 02:00 ICT). It blanks
 the credential and sets `is_active = false` at `created_at + SESSION_TTL_HOURS` (8 h; the
 interval is hardcoded in the migration and must be changed with the env var), deletes the row
 at 90 days (the row is kept as the only `carmen_user_id → username` mapping in the schema).
@@ -284,7 +284,7 @@ endpoint exists (`POST /api/v1/feedback/bug-report`): no screen sends one yet, a
 
 ### `email_ingest_settings`
 
-One row per BU — what Carmen wrote through `PUT /api/v1/carmen/settings`. `tenant_id` is
+One row per BU, holding what Carmen wrote through `PUT /api/v1/carmen/settings`. `tenant_id` is
 the primary key (1:1 with `tenants`).
 
 | Key columns | Notes |
@@ -300,7 +300,7 @@ nullability changed twice: [`docs/email-automation/04-data-model.md`](email-auto
 
 ### `email_documents`
 
-The seen-message ledger for Email Automation — one row per `(message, attachment)` ever
+The seen-message ledger for Email Automation. It has one row per `(message, attachment)` ever
 looked at by the ingest job, whether or not it was ever charged.
 
 | Key columns | Notes |
@@ -310,7 +310,7 @@ looked at by the ingest job, whether or not it was ever charged.
 | `reason_code` | Stable failure/skip identifier — see the taxonomy in the linked doc |
 | `attempts` | Always `1` today — no retry sweep exists |
 
-Unique on `(tenant_id, message_id, attachment)` — **this index is the dedupe**, checked
+Unique on `(tenant_id, message_id, attachment)`. **This index is the dedupe**, checked
 before anything is opened or extracted. Full `reason_code` taxonomy (which are charged,
 which refund) and why this table exists separately from `ocr_tasks`:
 [`docs/email-automation/04-data-model.md`](email-automation/04-data-model.md#email_documents).
@@ -319,7 +319,7 @@ which refund) and why this table exists separately from `ocr_tasks`:
 
 ## 6. Observability Tables
 
-**Partitioned monthly** by `pg_partman` (`PARTITION BY RANGE (created_at)`). `tenant_id` is `VARCHAR(36)` + index — no FK (high-volume append-only). PK is composite `(id BIGINT GENERATED ALWAYS, created_at)` — partition key must be in every unique index. Integrity enforced at application layer.
+**Partitioned monthly** by `pg_partman` (`PARTITION BY RANGE (created_at)`). `tenant_id` is `VARCHAR(36)` + index, with no FK (high-volume append-only). PK is composite `(id BIGINT GENERATED ALWAYS, created_at)` because the partition key must be in every unique index. The application layer enforces integrity.
 
 **Retention (automatic):** pg_partman drops aged partitions nightly via pg_cron:
 - `llm_usage_logs`, `performance_logs`, `outbound_call_logs`: 12 months
@@ -356,7 +356,7 @@ Immutable event log. Append-only.
 | `target_type`, `target_id` | For admin config changes |
 | `before_value`, `after_value` | JSON diff for control-plane changes |
 
-**Rule:** Either `admin_user_id` or `carmen_user_id` is set — never both, never neither.
+**Rule:** Either `admin_user_id` or `carmen_user_id` is set. Never both, never neither.
 
 ### `performance_logs`
 
@@ -439,16 +439,16 @@ Partial unique index: `(host, bu_code) WHERE deleted_at IS NULL`.
 ### Admin RBAC
 
 #### `admin_users`
-Hub staff — separate from Carmen ERP users.
+Hub staff, separate from Carmen ERP users.
 
 **Security:** `password_hash` (bcrypt/argon2), `mfa_secret` (TOTP), `locked_until` (brute-force lockout).
-**First admin:** Created via `bootstrap CLI` — never seeded in migrations.
+**First admin:** Created via `bootstrap CLI`, never seeded in migrations.
 
 #### `roles`
 Pre-seeded: `super_admin`, `admin`, `viewer` (all `is_system = True`)
 
 #### `permissions`
-Format: `{resource}:{action}` — e.g., `banks:write`, `prompts:publish`
+Format: `{resource}:{action}`, for example `banks:write`, `prompts:publish`
 
 Resources: `tenants`, `banks`, `prompts`, `api_keys`, `admin_users`, `roles`, `configs`, `flags`, `quotas`, `modules`, `alerts`, `audit`
 
@@ -457,7 +457,7 @@ Actions: `read`, `write`, `delete`, `publish`, `revoke`, `acknowledge`
 #### `admin_user_roles`
 Optional tenant scope: `tenant_id = ''` (empty) = global; `tenant_id = uuid` = scoped to one tenant.
 
-**No FK on `tenant_id`** — `''` is a sentinel that has no matching `tenants` row, so a FK would be unenforceable. App layer validates the UUID case before insert.
+**No FK on `tenant_id`.** `''` is a sentinel that has no matching `tenants` row, so a FK would be unenforceable. App layer validates the UUID case before insert.
 
 ---
 
@@ -541,33 +541,33 @@ Boolean toggles with gradual rollout.
 `20260813000100` moved every tenant's unused free documents into `tenant_credits`
 and soft-deleted the rules, so nothing reads or writes these tables any more; they
 are kept for one release as history and then dropped. Documents are charged by
-`credit_service.consume_document()` — see **Billing & Credits** below.
+`consume_document()` (`services/shared/credits.py`). See **Billing & Credits** below.
 
 The one survivor of that module is `assert_module_enabled()`, which gates a scan on
 `tenant_modules` and never touched quotas in the first place. It moved to
-`services/module_gate.py` on 2026-08-18 — the old `quota_service` name described an
+`services/shared/module_gate.py` on 2026-08-18, because the old `quota_service` name described an
 engine that no longer exists.
 
 ---
 
 ### Billing & Credits
 
-How consumption is funded: a scan is charged to the active **subscription** allowance first (monthly, use-it-or-lose-it), then to the persistent **credit balance** (never expires). *How much* a scan costs is per-module: credit card charges one document per file, AP invoice one per page sent to the LLM (`billable_pages()`, max 5) — a `credit_ledger` row of `delta = -3` for a single AP task is a 3-page invoice, not a bug. A new tenant is granted 30 credits at tenant creation (`credit_ledger.reason = 'signup_grant'`) — that grant is the free trial; there is no third pool. Purchases go through the pricing page → proforma → bank-transfer slip → admin approval flow (see [Billing_Purchase_Flow.md](./Billing_Purchase_Flow.md)). ORM: `backend/app/models/billing.py`.
+How consumption is funded: a scan is charged to the active **subscription** allowance first (monthly, use-it-or-lose-it), then to the persistent **credit balance** (never expires). *How much* a scan costs is per-module: credit card charges one document per file, AP invoice one per page sent to the LLM (`billable_pages()`, max 5). A `credit_ledger` row of `delta = -3` for a single AP task is a 3-page invoice, not a bug. A new tenant is granted 30 credits at tenant creation (`credit_ledger.reason = 'signup_grant'`). That grant is the free trial, and there is no third pool. Purchases go through the pricing page → proforma → bank-transfer slip → admin approval flow (see [Billing_Purchase_Flow.md](./Billing_Purchase_Flow.md)). ORM: `backend/app/models/billing.py`.
 
 #### `credit_packs`
-Purchasable catalog (CMS-editable like banks). `kind` = `subscription` (monthly document tier: `sub_starter`, `sub_growth`, `sub_pro`) or `topup` (one-time non-expiring credits). The 30 free documents a new tenant starts with are NOT a pack — they are a `signup_grant` ledger row.
+Purchasable catalog (CMS-editable like banks). `kind` = `subscription` (monthly document tier: `sub_starter`, `sub_growth`, `sub_pro`) or `topup` (one-time non-expiring credits). The 30 free documents a new tenant starts with are NOT a pack. They are a `signup_grant` ledger row.
 
 #### `tenant_credits` / `credit_ledger`
-`tenant_credits` is the runtime top-up balance (one row per tenant). `credit_ledger` is the append-only audit of every balance change — `delta`, `balance_after`, `reason` (`topup` / `consumption` / `admin_adjust` / `refund`), `ref` (task/order id).
+`tenant_credits` is the runtime top-up balance (one row per tenant). `credit_ledger` is the append-only audit of every balance change: `delta`, `balance_after`, `reason` (`topup` / `consumption` / `admin_adjust` / `refund`), `ref` (task/order id).
 
 #### `credit_orders`
-One purchase order. `status`: `in_progress → paid → complete`, or `void` (rejected), or `on_hold` (set by the hourly `fn_hold_expired_orders` sweep when the 14-day proforma window passes without an admin decision — parked, not force-voided). Key columns: `billing_period` (`monthly`/`annual`), `proration_credit_thb`, `slip_object_key`/`slip_uploaded_at` (payment slip), `carmen_ar_posted_at`/`carmen_ar_ref` (Carmen AR posting).
+One purchase order. `status`: `in_progress → paid → complete`, or `void` (rejected), or `on_hold` (set by the hourly `fn_hold_expired_orders` sweep when the 14-day proforma window passes without an admin decision, so the order is parked and not force-voided). Key columns: `billing_period` (`monthly`/`annual`), `proration_credit_thb`, `slip_object_key`/`slip_uploaded_at` (payment slip), `carmen_ar_posted_at`/`carmen_ar_ref` (Carmen AR posting).
 
-Partial unique index `uq_credit_orders_one_open_per_tenant (tenant_id) WHERE status='in_progress' AND deleted_at IS NULL` — one open order at a time.
+Partial unique index `uq_credit_orders_one_open_per_tenant (tenant_id) WHERE status='in_progress' AND deleted_at IS NULL` allows one open order at a time.
 
 #### `billing_documents`
-Immutable proforma / tax-invoice snapshot per order (`doc_type`), with full buyer+seller snapshots and VAT breakdown. `number` (e.g. `PF-202606-0001`, `IV-202606-0001`) comes from `document_sequences`. Frontend renders/prints as HTML — no server-side PDF.
-The contact person — `buyer_contact_name`, `buyer_tel`, `buyer_email` — is `text` encrypted at
+Immutable proforma / tax-invoice snapshot per order (`doc_type`), with full buyer+seller snapshots and VAT breakdown. `number` (e.g. `PF-202606-0001`, `IV-202606-0001`) comes from `document_sequences`. The frontend renders and prints it as HTML, with no server-side PDF.
+The contact person columns `buyer_contact_name`, `buyer_tel` and `buyer_email` are `text` encrypted at
 rest (`EncryptedText`, decision-log #49). The company fields stay plain: they are not personal
 data, and `ar_customer_profiles` matches and searches on them.
 
@@ -578,7 +578,7 @@ The tenant's document-allowance window. `status`: `active` / `lapsed` / `superse
 Unique buyer companies (tax-id + branch) mapped to Carmen AR codes for AR posting.
 
 #### `document_sequences`
-Gapless per-`(scope, period_key)` counter for document numbers — atomic `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`.
+Gapless per-`(scope, period_key)` counter for document numbers, advanced atomically with `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`.
 
 ---
 
@@ -589,7 +589,7 @@ Schema is owned by **Supabase CLI** migrations in `supabase/migrations/*.sql`, a
 deleted in the Supabase-native cutover. Migration files are timestamp-prefixed and applied
 in lexical order; never edit or reorder an already-applied file.
 
-31 files: an 8-file greenfield baseline (2026-06-15) plus incremental migrations since. The baseline:
+An 8-file greenfield baseline (2026-06-15) plus incremental migrations since. The baseline:
 
 ```text
 20260615000000_v1_baseline.sql          -- all plain tables (identity → analytics)
@@ -614,7 +614,7 @@ Everything after the baseline is incremental: billing/subscription tables + bill
 
 ## 10. Retention
 
-Retention runs **inside Postgres** (pg_cron + pg_partman) — no Python retention loop.
+Retention runs **inside Postgres** (pg_cron + pg_partman). There is no Python retention loop.
 
 | Table | Action |
 |---|---|
@@ -632,13 +632,13 @@ Retention runs **inside Postgres** (pg_cron + pg_partman) — no Python retentio
 | พ.ร.บ.การบัญชี 2543 ม.14 — บัญชี+เอกสารประกอบ | 5 ปี นับแต่ปิดบัญชี |
 | PDPA — ข้อมูลส่วนบุคคล | เก็บเท่าที่จำเป็น ต้องลบเมื่อไม่ใช้ |
 
-Business tables (`ocr_tasks`, `credit_cards`, `ap_invoices`) have **no automatic deletion** — Carmen ERP is the source of truth for accounting records; rows here are metadata kept under the 5-year accounting-law horizon. Uploaded images are never stored, so there is no file retention concern.
+Business tables (`ocr_tasks`, `credit_cards`, `ap_invoices`) have **no automatic deletion**. Carmen ERP is the source of truth for accounting records; rows here are metadata kept under the 5-year accounting-law horizon. Uploaded images are never stored, so there is no file retention concern.
 
 ---
 
 ## 11. Background Jobs (pg_cron)
 
-All scheduled work runs **inside Postgres** via pg_cron (UTC). Two classes: pure-SQL functions, and pg_net HTTP callbacks into FastAPI (authorized with the vault `internal_job_token`; app must set `system_configs['app.base_url']`). The only Python loop left is `_perf_flush_loop` (`app/lifecycle.py`) — flushes buffered performance/audit/outbound logs every 10 s.
+All scheduled work runs **inside Postgres** via pg_cron (UTC). Two classes: pure-SQL functions, and pg_net HTTP callbacks into FastAPI (authorized with the vault `internal_job_token`; app must set `system_configs['app.base_url']`). The only Python loop left is `_perf_flush_loop` (`app/lifecycle.py`), which flushes buffered performance/audit/outbound logs every 10 s.
 
 | Job | Schedule (UTC) | Mechanism |
 |---|---|---|
@@ -646,16 +646,25 @@ All scheduled work runs **inside Postgres** via pg_cron (UTC). Two classes: pure
 | `daily-model-cost` | 01:22 daily | SQL `fn_build_daily_model_cost()` |
 | `monthly-summary` | 01:32, 1st of month | SQL `fn_build_monthly_summary()` |
 | `anomaly-detection` | 01:40 daily | pg_net → `POST /api/v1/admin/anomaly/run` |
+| `anomaly-alerts-purge` | 03:15 daily | SQL `fn_purge_resolved_alerts()` |
+| `cron-history-purge` | 03:40 daily | SQL `fn_purge_cron_history()` |
 | `session-purge` | 19:00 daily (= 02:00 ICT) | SQL `fn_purge_inactive_sessions()` |
 | `partman-maintain` | 02:23 daily | `partman.run_maintenance_proc()` |
-| `pricing-sync` | every 8 h | pg_net → `POST /api/v1/admin/pricing/sync` |
-| `hold-expired-orders` | hourly | SQL `fn_hold_expired_orders()` — 14-day proforma window |
+| `keep-warm` | every 10 min | pg_net → `GET /api/v1/health` |
+| `hold-expired-orders` | hourly (:07) | SQL `fn_hold_expired_orders()` — 14-day proforma window |
 | `lapse-subscriptions` | 00:12 daily | SQL `fn_lapse_expired_subscriptions()` |
-| `email-ingest` | **not scheduled yet** | pg_net → `POST /api/v1/carmen/email-ingest/run` — target `*/10 * * * *` |
-| `email-token-health` | **not scheduled yet** | pg_net → `POST /api/v1/carmen/email-ingest/health` — target `15 2 * * *` |
+| `email-ingest` | every 10 min | pg_net → `POST /api/v1/carmen/email-ingest/run` |
+| `email-confirm` | every minute | pg_net → `POST /api/v1/carmen/email-ingest/confirmations` |
+| `email-token-health` | 02:15 daily | pg_net → `POST /api/v1/carmen/email-ingest/health` |
+| `email-mailbox-purge` | 04:00 daily | pg_net → `POST /api/v1/carmen/email-ingest/purge` |
+| `email-documents-purge` | 03:50 daily | SQL `fn_purge_email_documents()` |
+| `scrub-old-filenames` | 04:20 daily | SQL `fn_scrub_old_filenames()` |
+| `pms-process` | every 10 min | pg_net → `POST /api/v1/pms/process/run` |
+| `pms-events-scrub` | 03:55 daily | SQL `fn_scrub_old_pms_events()` |
 
-The two email jobs are built and tested but have no `cron.schedule` call in any migration —
-in production, nothing polls the ingest mailbox until one is added. Ready-to-run SQL and the
+This is the set the migrations leave scheduled, replayed in order (`pricing-sync` was
+unscheduled by `20261123000000_unschedule_pricing_sync.sql`). The live list is
+`select jobname, schedule from cron.job`. The email jobs' SQL and the
 10-minute-not-5 reasoning: [`docs/email-automation/05-operations.md`](email-automation/05-operations.md#scheduling).
 
 ---
@@ -685,7 +694,7 @@ in production, nothing polls the ingest mailbox until one is added. Ready-to-run
 
 ## 14. What's Planned (Not Yet Built)
 
-Built since this list was written: admin auth flow (`routers/admin/auth.py` + `services/admin/auth.py` — email/password; TOTP MFA still a Phase-1.5 placeholder), `require_permission()` (`routers/admin/deps.py`), bootstrap CLI (`app/bootstrap_admin.py`), and admin routers for tenants/sessions/usage/monitoring/credits/maintenance.
+Built since this list was written: admin auth flow (`routers/admin/auth.py` + `services/admin/auth.py`, email/password; TOTP MFA still a Phase-1.5 placeholder), `require_permission()` (`routers/admin/deps.py`), bootstrap CLI (`app/bootstrap_admin.py`), and admin routers for tenants/sessions/usage/monitoring/credits/maintenance.
 
 Still pending:
 
