@@ -1,6 +1,6 @@
 export const en = {
   // -- Settlement report (AR reconciliation) — the mapping page's Settlement card and
-  // the review screen's settlement JV. KBANK KB1P554V2 today; decision #3 (2026-09-22).
+  // the review screen's settlement JV. KBANK KB1P554V2 today; decision-log #29.
 
   // — AR reconciliation settings (#/CreditCardOCR/ar-settings) —
   //
@@ -13,8 +13,8 @@ export const en = {
   'ar.intro':
     'Splits the lump credit-card control account into per-scheme receivables when a settlement report arrives by email.',
   'ar.bank': 'Merchant bank',
-  // Read-only since 2026-09-29: the switch is the bank's email rule, on the AI JV Automation
-  // settings screen (in this app since decision #34 — named the way that page titles itself).
+  // Read-only: the switch is the bank's email rule, on the AI JV Automation settings screen
+  // (decision-log #34 — named the way that page titles itself).
   'ar.enabledOffHint':
     'Not reconciling — switch on Detailed Credit Card AR Reconciliation on this bank’s rule in AI JV Automation settings, with its merchant ID.',
 

@@ -140,8 +140,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-// ── Adjust / reconcile ──────────────────────────────────────────────────────────
-
 describe('adjustField', () => {
   it('lineSubTotal: writes only the subtotal, then follows the total (taxAmt untouched)', async () => {
     const { result } = await mountRestored({
@@ -199,8 +197,6 @@ describe('adjustField', () => {
   })
 })
 
-// ── Document self-inconsistency repair ──────────────────────────────────────────
-
 describe('fixDocFigures / applyDocRepair', () => {
   it('repairs the outlier header figure and reconciles the table to it in one click', async () => {
     // Document over-specifies: 100 + 5 != 110. The table corroborates BOTH sub (100)
@@ -234,8 +230,6 @@ describe('fixDocFigures / applyDocRepair', () => {
     expect(result.current.headerData.grandTotal).toBe('107.00')
   })
 })
-
-// ── blurHeader: editing the document's own tax figure propagates to line items ──
 
 describe('blurHeader (taxAmount propagation)', () => {
   it('zero: every line becomes non-VAT, net subtotal preserved as the new total', async () => {
@@ -280,8 +274,6 @@ describe('blurHeader (taxAmount propagation)', () => {
     expect(result.current.lineItems[0].taxAmt).toBe('7.00')
   })
 })
-
-// ── blurLineItem: recalc-trigger gate ────────────────────────────────────────────
 
 describe('blurLineItem', () => {
   it('a recalc-trigger field (qty) recalculates the whole row', async () => {
@@ -329,8 +321,6 @@ describe('blurLineItem', () => {
   })
 })
 
-// ── applyLineTax: the tax-type / profile / rate interlock ───────────────────────
-
 describe('applyLineTax', () => {
   it('picking profile NONE makes the line non-VAT', async () => {
     const { result } = await mountRestored({
@@ -376,8 +366,6 @@ describe('applyLineTax', () => {
     })
   })
 })
-
-// ── Grouping ──────────────────────────────────────────────────────────────────
 
 describe('groupByDescription / ungroupItems', () => {
   it('merges two rows sharing a tax profile into one summed row', async () => {
@@ -433,8 +421,6 @@ describe('groupByDescription / ungroupItems', () => {
     expect(result.current.lineItems[0].description).toBe('Item')
   })
 })
-
-// ── Draft save / restore ─────────────────────────────────────────────────────────
 
 describe('draft save/restore', () => {
   it('offers no restore prompt when there is nothing saved', async () => {

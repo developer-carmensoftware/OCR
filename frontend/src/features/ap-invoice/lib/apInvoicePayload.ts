@@ -62,8 +62,7 @@ export function buildInvoicePayload(
     //
     // Include lines carry VAT in the price column, so they anchor on the VAT-inclusive
     // total; Add/None lines anchor on the ex-VAT net. Negative rows (a "-190 DISCOUNT"
-    // line, a deposit row) pass straight through — they must post a negative price, not
-    // the 0.00 the old clamp produced.
+    // line, a deposit row) pass straight through — they must post a negative price, not 0.00.
     const priceAnchor = item.taxType === 'Include' ? total : netAmt
     const netPrice = parseFloat((priceAnchor / qty).toFixed(2))
 

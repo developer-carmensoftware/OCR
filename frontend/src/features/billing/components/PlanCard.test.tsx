@@ -79,8 +79,7 @@ describe('PlanCard CTA label', () => {
   })
 
   // The same tier on the other billing period replaces the subscription rather than
-  // extending it — `planChangeLoss` already reports that as a change, and the button
-  // used to disagree because it matched on the plan code alone.
+  // extending it — `planChangeLoss` reports that as a change, so the button must too.
   it('says Change on the active tier when the billing period differs', () => {
     renderCard({
       activePlanCode: 'sub_lite',
@@ -93,9 +92,8 @@ describe('PlanCard CTA label', () => {
     expect(cta).toHaveTextContent('Change plan')
   })
 
-  // Bigger and smaller tiers used to get different words ("Upgrade" vs a downgrade
-  // word); giving only the bigger ones positive framing read as picking a side on a
-  // screen about money. Both now render the identical neutral "Change" CTA.
+  // Bigger and smaller tiers get the same neutral "Change" CTA: positive framing for only
+  // the bigger ones would read as picking a side on a screen about money.
   it('renders the same "Change" CTA whether the tier is bigger or smaller than the active plan', () => {
     renderCard({ activePlanCode: 'sub_starter', activePlanCredits: 200 })
 

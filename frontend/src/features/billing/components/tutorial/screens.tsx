@@ -35,8 +35,6 @@ import logo from '@/assets/logo.png'
 import { DEMO_BUYER, DEMO_PAYMENT_INFO, DEMO_SLIP, demoOrder, demoProforma, noop } from './fixtures'
 import type { TourCatalog } from './purchase'
 
-/* ── Page chrome ───────────────────────────────────────────────────────────── */
-
 /**
  * The app header. Not `<AppHeader>` itself: it mounts NotificationBell whenever
  * the user is signed in (a fetch, a 60s poll, a localStorage read) and opens its
@@ -121,8 +119,6 @@ function PricingHeader({ children }: { children?: React.ReactNode }) {
   )
 }
 
-/* ── 1 · the Buy chip in the wizard header ─────────────────────────────────── */
-
 function BuyChipFigure() {
   const { t } = useT()
   return (
@@ -157,8 +153,6 @@ function BuyChipFigure() {
     </div>
   )
 }
-
-/* ── 2 · the catalog (two steps share it) ──────────────────────────────────── */
 
 function CatalogFigure({ plans, packs }: TourCatalog) {
   const { t } = useT()
@@ -231,8 +225,6 @@ function CatalogFigure({ plans, packs }: TourCatalog) {
     </div>
   )
 }
-
-/* ── 3 · billing info + order summary ──────────────────────────────────────── */
 
 /** CheckoutFlow's own field markup — it can't be mounted (see the file header). */
 function CheckoutField({
@@ -344,8 +336,6 @@ function BillingFigure({ plan }: { plan: CreditPack }) {
   )
 }
 
-/* ── 4 · the payment step: the proforma to print and pay ───────────────────── */
-
 /**
  * The `pay` phase of CheckoutFlow, minus its slip card. The real screen does
  * render one under the invoice, but a buyer prints the proforma here and pays
@@ -377,8 +367,6 @@ function PaymentFigure({ plan }: { plan: CreditPack }) {
     </div>
   )
 }
-
-/* ── 5 · back on the catalog: attach the slip and confirm ──────────────────── */
 
 /**
  * The pending-order banner on the catalog page — where the buyer lands when they
