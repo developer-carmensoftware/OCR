@@ -118,9 +118,8 @@ afterEach(() => {
 
 describe('which state the automation page paints', () => {
   it('lists what is waiting, and leaves the amount to the document', async () => {
-    // The gross used to be appended to the filename on the second line of this cell. It is
-    // a figure a reviewer decides on, and deciding happens in the dialog, where it sits in
-    // the JV's own total row beside the legs it is made of.
+    // The gross is not appended to the filename: a reviewer decides on it in the dialog,
+    // where it sits in the JV's own total row beside the legs it is made of.
     mount([doc()])
     expect(await screen.findByText('KTC')).toBeInTheDocument()
     expect(screen.getByText('INV-001')).toBeInTheDocument()
@@ -129,8 +128,8 @@ describe('which state the automation page paints', () => {
   })
 
   it('has no heading — the chip strip is it', async () => {
-    // "1 waiting for you" printed the number the Review chip already carries two
-    // rows below, and had nothing true to say to a BU that posts without review.
+    // No "N waiting for you" line: the Review chip already carries the number, and it had
+    // nothing true to say to a BU that posts without review.
     mount([doc()])
     await screen.findByText('KTC')
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
@@ -168,7 +167,7 @@ describe('which state the automation page paints', () => {
   })
 
   it('says the same true thing whether or not the BU reviews before posting', async () => {
-    // "…land here for approval before they post" described, to a BU that had switched
+    // "…land here for approval before they post" would describe, to a BU that had switched
     // review off, the exact thing it had stopped doing. No empty state on this page may
     // name forwarding or approval, because either can be switched off under it.
     window.location.hash = '#/CreditCardOCR?filter=review'
@@ -225,9 +224,9 @@ describe('the message column', () => {
 
   it('never paints a parked document in the colour of a dead one', async () => {
     // Rose in this column means one thing: did not post. A parked row is the one nobody has
-    // given up on — it wears the same amber as the Review pill beside it, and the ladder
-    // decides which phrase it prints rather than which colour. `mapping_missing` is the flag
-    // that had rose: it cannot post *yet*, which is not the same as did not post.
+    // given up on, so it wears the same amber as the Review pill beside it, and the ladder
+    // decides which phrase it prints rather than which colour. `mapping_missing` cannot
+    // post *yet*, which is not the same as did not post.
     mount([doc({ flags: ['mapping_missing'] })])
     const reason = await screen.findByText('Mapping missing')
     expect(reason).toHaveClass('rq-reason--warn')
@@ -245,7 +244,7 @@ describe('the message column', () => {
   })
 
   it('says why the pipeline stopped, over anything it merely noticed', async () => {
-    // A pending row can now carry a reason code: a refusal that came after a paid-for
+    // A pending row can carry a reason code: a refusal that came after a paid-for
     // extraction parks rather than finishing. "Why this got no further" is a stronger claim
     // on the reviewer's time than "why this might be worth opening".
     mount([doc({ reason_code: 'tax_id_mismatch', flags: ['unbalanced'] })])
@@ -254,9 +253,8 @@ describe('the message column', () => {
   })
 
   it("prints Carmen's own verdict on the row that can still act on it", async () => {
-    // The same `stopText` a resolved row uses. Printing the phrase alone here put the
-    // verdict on the dead row and hid it on the live one, which is backwards: this document
-    // is still open, still editable and still postable.
+    // The same `stopText` a resolved row uses: the verdict must show on the live row, which
+    // is still open, editable and postable.
     mount([
       doc({
         reason_code: 'carmen_rejected',
@@ -289,8 +287,7 @@ describe('a skipped attachment on Not posted', () => {
 
   it('reads exactly like the same row does under All', async () => {
     // One row per attachment, its own filename in the Document cell, its reason in the
-    // Detail cell. The pre-charge refusals were briefly folded into one row per cause with
-    // the filenames underneath; that came out again — §18 #86.
+    // Detail cell; pre-charge refusals are not folded into one row per cause (§18 #86).
     await onUnposted([skipped()])
     expect(await screen.findByText('july.pdf')).toBeInTheDocument()
     expect(screen.getByText(/password/i)).toBeInTheDocument()
@@ -323,9 +320,8 @@ describe('what a stopped row offers', () => {
     doc({ status: 'skipped', reason_code: 'wrong_pdf_password', flags: [], total: 0 })
 
   it('points a skipped row at the setting on whatever chip it is on', async () => {
-    // #81 kept this cell empty off the Review chip on two grounds and §18 removed both: the
-    // row is no longer duplicated onto `review`, and a fixable reason off that chip no
-    // longer implies somebody dismissed it.
+    // The repair link shows on every chip: the row is not duplicated onto `review`, and a
+    // fixable reason off that chip does not imply somebody dismissed it (§18).
     mount([skipped()], { ...ZERO, all: 1, unposted: 1 })
     await pickScope('Not posted')
     await waitFor(() => expect(vi.mocked(api.listActivity)).toHaveBeenCalledTimes(3))
@@ -346,9 +342,8 @@ describe('what a stopped row offers', () => {
 
 describe('where a row came from', () => {
   it('says it in the message, and nowhere else', async () => {
-    // Not a column, and no longer an icon either. A manual scan is only ever listed once
-    // posted, so outside the Posted chip both said the same word on every row — and inside
-    // it, this sentence was already saying it.
+    // Not a column or an icon: a manual scan is only ever listed once posted, so outside the
+    // Posted chip both said the same word on every row, and inside it the sentence says it.
     mount([
       doc({ id: 'a' }),
       doc({ id: 'b', source: 'manual', status: 'posted', jv_no: 'JV-7', total: 0 }),
@@ -360,8 +355,8 @@ describe('where a row came from', () => {
   })
 
   it('names whoever ran a manual scan', async () => {
-    // "by hand" answered how, which the Source glyph already says; the name answers who,
-    // which is what the reader opened the row for.
+    // "by hand" answers how, which is already visible; the name answers who, which is what
+    // the reader opened the row for.
     mount([
       doc({
         source: 'manual',
@@ -398,8 +393,8 @@ describe('where a row came from', () => {
   })
 
   it('leads with the status, not the source', async () => {
-    // The pill is what distinguishes one row from the next once the statuses are mixed;
-    // it used to sit fifth, behind two columns of mostly em dashes.
+    // The pill is what distinguishes one row from the next once the statuses are mixed, so
+    // it comes first.
     mount([doc()])
     await screen.findByText('KTC')
     const headers = screen.getAllByRole('columnheader').map(h => h.textContent)
@@ -448,8 +443,8 @@ describe('where a row came from', () => {
 
 describe('the JV number', () => {
   it('opens from the Actions column, not by clicking the number', async () => {
-    // The number itself used to be the link, which made the one thing a reviewer wants to
-    // do with it — select it and paste it into Carmen's own search — impossible.
+    // The number is data, not the link: the one thing a reviewer wants to do with it is
+    // select it and paste it into Carmen's own search.
     mount([doc({ id: 'b', status: 'posted', jv_no: 'JV-7', total: 0 })])
     const link = await screen.findByRole('link', { name: /Open JV/ })
     expect(link).toHaveAttribute('href', expect.stringContaining('/glJv/JV-7/show'))
@@ -467,8 +462,8 @@ describe('the JV number', () => {
 
 describe('the chips', () => {
   it('offers two chips, the work and then the log', async () => {
-    // §24: the page points at what somebody here has to do. Today, Posted and Not posted
-    // were chips of their own; they are what the All chip's dropdown narrows the log to.
+    // §24: the page points at what somebody here has to do. Today, Posted and Not posted are
+    // what the All chip's dropdown narrows the log to.
     mount([doc()], { all: 113, today: 4, review: 3, success: 7, unposted: 103 })
     await screen.findByText('KTC')
     const labels = screen.getAllByRole('tab').map(t => t.textContent)
@@ -531,10 +526,9 @@ describe('the chips', () => {
   })
 
   it('moves to the named filter on a hashchange, not only on mount', async () => {
-    // main.tsx keys pages by path, not the full hash — clicking a bell row while already
-    // sitting on `#/CreditCardOCR` does not remount ReviewQueue, so `filterFromHash()`
-    // passed to `useReviewQueue` (mount-time only) would silently miss it. Regression for
-    // that: found via Playwright MCP against the real backend, 2026-09-23.
+    // main.tsx keys pages by path, not the full hash: clicking a bell row while already
+    // sitting on `#/CreditCardOCR` does not remount ReviewQueue, so `filterFromHash()` passed
+    // to `useReviewQueue` (mount-time only) would silently miss it.
     mount([doc()], { ...ZERO, all: 113, today: 0, review: 12, unposted: 101 })
     await screen.findByText('KTC')
     expect(screen.getByRole('tab', { name: /Review/ })).toHaveAttribute('aria-selected', 'true')
@@ -615,8 +609,7 @@ describe('the chips', () => {
 
   it('never puts a tick on an empty Not posted', async () => {
     // An empty pile of failures is not an achievement; celebrating a non-event is how a
-    // success screen stops meaning anything. It still gets a real card — the bare grey
-    // paragraph it used to get was the one thing on this page that looked unfinished.
+    // success screen stops meaning anything. It still gets a real card.
     mount([], { ...ZERO, all: 2, success: 2 })
     await pickScope('Not posted')
     const card = (await screen.findByText('No failed documents')).closest('.rq-empty')
@@ -1063,9 +1056,8 @@ describe('the actions column', () => {
   })
 
   it('sends a missing GL mapping to the screen that fixes it', async () => {
-    // The repair is the cell's own link again. §16 put it behind a Details dialog to pair
-    // it with a dismiss; the dismiss belongs to the cause now, so the dialog held nothing
-    // the row was not already printing.
+    // The repair is the cell's own link: the dismiss belongs to the cause, so a Details
+    // dialog would hold nothing the row was not already printing (§16).
     mount([doc({ status: 'failed', reason_code: 'mapping_incomplete', total: 0 })])
     // Every fix is a screen of this app, so it opens in this tab.
     const link = await screen.findByRole('link', { name: 'Fix mapping' })
@@ -1075,8 +1067,7 @@ describe('the actions column', () => {
 
   // The regression that matters: the ledger's skipped/failed split is about whether a
   // credit was charged, NOT about whether anyone can act. Keying the action off `status`
-  // hides every one of these behind the chip the design doc calls "mostly noise" — which
-  // is how eight sender_not_allowed rows cost a day of diagnosis on 2026-08-28.
+  // would hide every one of these behind the chip the design doc calls "mostly noise".
   // `no_rule_match` is deliberately not in this list: the activity endpoint's `_visible()`
   // keeps those rows out of every view, so there is no row for the button to sit on.
   it.each(['sender_not_allowed', 'wrong_pdf_password', 'ingest_paused'])(
@@ -1150,11 +1141,10 @@ describe('a row that has already been resolved', () => {
     expect(await screen.findByText(/Carmen refused it/)).toBeInTheDocument()
   })
 
-  // The Detail column used to print a three-word phrase and hide everything that told two
-  // rows apart on the cell's hover title: eight identical "Carmen refused it" rows, and a
-  // rejection that read "rejected by somchai - rejected" because {reason} was fed the
-  // reason-code phrase rather than the words the reviewer typed. The detail now replaces
-  // the phrase rather than joining it — one sentence per row, said once.
+  // The Detail column prints the full detail, not a three-word phrase hidden on the hover
+  // title: eight identical "Carmen refused it" rows cannot be told apart, and a rejection
+  // must carry the words the reviewer typed, not the reason-code phrase. The detail
+  // replaces the phrase rather than joining it: one sentence per row, said once.
   it('prints what Carmen actually said, not just that it said something', async () => {
     mount([
       doc({
@@ -1197,8 +1187,8 @@ describe('a row that has already been resolved', () => {
   })
 
   // Both are under Not posted and neither became a JV, but one means something broke and
-  // the other means a colleague read it and said no. One pill for both had a BU counting
-  // somchai's judgement calls among its problems.
+  // the other means a colleague read it and said no; one pill for both would have a BU
+  // counting somchai's judgement calls among its problems.
   it('does not dress a deliberate rejection as a failure', async () => {
     mount([
       doc({
@@ -1240,10 +1230,9 @@ describe('a row that has already been resolved', () => {
   })
 
   it('does not dress a document we never finished as one we deliberately skipped', async () => {
-    // `received` is the state every row is CLAIMED into — the backlog cap writes no row at
-    // all — so one still sitting there means the pipeline picked the message up and
-    // stopped. It used to wear the same calm grey "Skipped · no reason recorded" as a
-    // filename rule doing its job.
+    // `received` is the state every row is CLAIMED into (the backlog cap writes no row at
+    // all), so one still sitting there means the pipeline picked the message up and stopped;
+    // it must not wear the calm grey of a filename rule doing its job.
     mount([doc({ status: 'received', reason_code: null, total: 0 })])
     expect(await screen.findByText('Unfinished')).toBeInTheDocument()
     expect(screen.getByText('We started reading this and stopped')).toBeInTheDocument()
@@ -1268,9 +1257,9 @@ describe('a row that has already been resolved', () => {
 describe('the auto-post switch', () => {
   it('is not on this page at all, whatever the status says', async () => {
     // One field of the BU's settings, one writer: `PUT /api/v1/carmen/settings`, behind one
-    // screen, `#/CreditCardOCR/email-settings`. The gear that used to live here was a second writer,
-    // and two writers is what let an unrelated settings save turn review back on behind
-    // the customer's back. The page still *reads* `auto_post` — it just cannot set it.
+    // screen, `#/CreditCardOCR/email-settings`. A second writer would let an unrelated
+    // settings save turn review back on behind the customer's back. The page still *reads*
+    // `auto_post`; it just cannot set it.
     mount([doc()])
     await screen.findByText('KTC')
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()

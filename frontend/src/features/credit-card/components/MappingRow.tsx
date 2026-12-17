@@ -20,17 +20,16 @@ import type { MappingStatus } from './payment-mapping/types'
  *
  * State is carried by `status`, not by colouring the whole row: the payment type is a
  * neutral code, a dot and a thin edge say how far along it is, and the words are there
- * for a screen reader (WCAG 1.4.1). The old solid red/green badges made a list of fifteen
- * unmapped types read as fifteen errors.
+ * for a screen reader (WCAG 1.4.1), so a list of fifteen unmapped types does not read as
+ * fifteen errors.
  *
- * Two kinds of action, kept apart on purpose. Accept/Dismiss answer the AI suggestion —
+ * Two kinds of action, kept apart on purpose. Accept/Dismiss answer the AI suggestion:
  * pressed often, row after row, and harmless (the AI can be asked again). Remove takes the
- * payment type and the account already picked for it out of the list — pressed rarely,
- * and it loses work. They used to be three same-size icons 5px apart, two of them an X;
- * now the suggestion's pair is labelled words beside the suggestion, and Remove is a
- * trash icon in its own slot at the far edge, past a divider, with an undo behind it.
+ * payment type and the account already picked for it out of the list: pressed rarely, and
+ * it loses work, so it is a trash icon in its own slot at the far edge, past a divider,
+ * with an undo behind it.
  *
- * The `pm-*` class names are the ones it was born with in the payment-type modal.
+ * The `pm-*` class names are those of the payment-type modal.
  */
 
 interface Props {

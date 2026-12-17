@@ -21,16 +21,13 @@ import type { ModalConfig } from '@/shared/hooks/useModal'
 import type { BankDisplayName } from '@/shared/types/api'
 
 /**
- * Account Mapping Configuration — and, since 2026-09-22 (decision #3), a bank's
- * settlement-report posting profile as well. The two used to be separate screens
- * (`#/CreditCardOCR/ar-settings`) reading and writing separate tables; decision #28
- * made a settlement JV's debit legs read this page's own commission/tax/net mapping,
- * and decision #3 finished the collapse by moving the credit-side mapping here too —
- * so there is exactly one screen and one save for a bank's GL configuration now.
+ * Account Mapping Configuration, including a bank's settlement-report posting profile:
+ * one screen and one save for a bank's GL configuration. A settlement JV's debit legs read
+ * this page's own commission/tax/net mapping (decision #28) and its credit-side mapping
+ * lives here too (decision-log #29).
  *
  * The Settlement card renders only when the selected bank has a settlement layout
- * (`hasSettlementLayout`, from `banks.settlement_grouping`) — every other bank sees
- * exactly the page that existed before this merge.
+ * (`hasSettlementLayout`, from `banks.settlement_grouping`).
  */
 
 function MappingSkeleton() {
@@ -142,7 +139,7 @@ export default function Mapping() {
 
   const bankCode = mappingCtrl.bank ? BANK_CODE_MAP[mappingCtrl.bank as BankDisplayName] : ''
   // This bank's own description — the same resolution `description_for` applies
-  // server-side at posting time. Ticket D (2026-09-22): a settlement JV's wording too.
+  // server-side at posting time; a settlement JV's wording too.
   const resolvedDescription = descriptionForBank(mappingCtrl.bankDescriptions, bankCode)
   const settlementCtrl = useSettlementMapping(
     bankCode,
@@ -303,12 +300,9 @@ export default function Mapping() {
         ) : (
           <>
             {/* Settlement — a settlement report's Detail/Summary grouping. Only for a bank with
-            a settlement layout (`banks.settlement_grouping`); every other bank's page goes
-            straight to the mapping. Above it, not below: the grouping decides which payment
-            types there are to map, so it is chosen first. The same flat section + form row
-            as the rest of this page: since the "Reconcile this bank" toggle moved to Carmen
-            (2026-09-29) this is one control, and a card around one control was most of the
-            page's height. */}
+            a settlement layout (`banks.settlement_grouping`). Above the mapping, not below:
+            the grouping decides which payment types there are to map, so it is chosen first.
+            A flat section, since the card held one control. */}
             {showSettlement && (
               <div className="section">
                 <div className="section-title">{t('cc.settlementCardTitle')}</div>
