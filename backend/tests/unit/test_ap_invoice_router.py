@@ -63,9 +63,6 @@ def mock_session():
     return ctx, db
 
 
-# ── POST /extract ─────────────────────────────────────────────────────────────
-
-
 class TestExtractAPInvoice:
     @patch("app.routers.ap_invoice.consume_document", new_callable=AsyncMock)
     @patch("app.routers.ap_invoice.create_task")
@@ -221,9 +218,6 @@ class TestExtractAPInvoice:
         assert dummy_task.error_message == "LLM Failure"
 
 
-# ── Per-page charging ─────────────────────────────────────────────────────────
-
-
 class TestPerPageCharging:
     """One credit per page actually sent to the LLM — and the refund gives back the same."""
 
@@ -303,7 +297,6 @@ class TestPerPageCharging:
         consume.assert_awaited_once_with(increment=2)
         refund.assert_awaited_once_with("credit", increment=2)
 
-    # ── the task records what it cost ────────────────────────────────────────
     # Nothing else can: a subscription-funded scan writes no ledger row, and a
     # credit-funded one refers to the file by name, not by task id.
 
@@ -316,9 +309,6 @@ class TestPerPageCharging:
         # blocking extraction, and nothing was taken, so the task must not claim it was.
         _, _, create = self._run(mock_session, pdf=VALID_PDF_3P, charged=None)
         assert create.call_args.kwargs["charged_docs"] == 0
-
-
-# ── POST /suggest ─────────────────────────────────────────────────────────────
 
 
 class TestSuggestGL:

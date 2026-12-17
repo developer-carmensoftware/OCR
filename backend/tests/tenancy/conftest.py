@@ -40,7 +40,6 @@ from sqlalchemy.pool import NullPool
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
-# ── Safety rail ───────────────────────────────────────────────────────────────
 # The suite writes real rows. Point it at production and it would seed tenants there.
 PROD_PROJECT_REF = "lhlncsjqxttcdegkqvid"
 
@@ -94,9 +93,6 @@ def run(coro):
     return asyncio.run(coro)
 
 
-# ── Engine ────────────────────────────────────────────────────────────────────
-
-
 @pytest.fixture(scope="session")
 def real_engine():
     """Install a real engine into `app.database`'s module globals.
@@ -131,8 +127,6 @@ def real_engine():
     run(engine.dispose())
     db_mod._ENGINE, db_mod._SESSION_FACTORY = prev_engine, prev_factory
 
-
-# ── Cleanup ───────────────────────────────────────────────────────────────────
 
 # Children first. `email_documents` FKs `ocr_tasks`; `credit_cards`/`ap_invoices` do too.
 _CLEANUP_ORDER = [
@@ -177,9 +171,6 @@ async def _purge(conn, ids):
     for table in _CLEANUP_ORDER:
         await conn.execute(text(f"delete from {table} where tenant_id = any(:ids)"), {"ids": ids})
     await conn.execute(text("delete from tenants where id = any(:ids)"), {"ids": ids})
-
-
-# ── Seed ──────────────────────────────────────────────────────────────────────
 
 
 class Tenants:
@@ -354,9 +345,6 @@ def session_scope(engine):
     """A short-lived session for a test to seed or inspect rows with."""
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     yield factory
-
-
-# ── Identities / clients ──────────────────────────────────────────────────────
 
 
 def session_for(tenant_id, *, bu="bu-alpha", user="user-alpha", token="tok", uri=None):

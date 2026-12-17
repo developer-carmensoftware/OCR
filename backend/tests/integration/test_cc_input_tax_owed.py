@@ -2,7 +2,7 @@
 
 The wizard posts the JV on step 3 and the input-tax (ACTX) record on step 4; email files it
 right after the JV. A step 4 that died or was skipped, an unticked box, or a refused filing
-used to leave the VAT claim with no way back but keying it in Carmen. These pin the pieces
+leaves the VAT claim with no way back but keying it in Carmen. These pin the pieces
 that close that (CA-111):
 
   POST /api/v1/carmen/input-tax?credit_card_id=…    stamps `input_tax_at`, refuses a second
@@ -107,9 +107,6 @@ def _email_note_cleared(db) -> bool:
     )
 
 
-# ── file_input_tax_for_card ─────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_files_the_record_from_the_cards_own_sums_and_stamps_it():
     card = _card()
@@ -182,7 +179,7 @@ async def test_the_dialogs_corrections_reach_the_record():
 
 @pytest.mark.asyncio
 async def test_a_bank_with_no_identity_files_once_a_person_supplies_one():
-    """The dead end the old confirm-only button had: the dialog's two fields are the way out."""
+    """A confirm-only button is a dead end: the dialog's two fields are the way out."""
     card = _card()
     db = _db(card)
     db.get.return_value = SimpleNamespace(code="KBANK", legal_name="", tax_id="", address="")
@@ -257,9 +254,6 @@ async def test_a_record_that_cannot_be_built_says_why():
     assert card.input_tax_at is None
 
 
-# ── mark_input_tax_keyed ─────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_keyed_in_carmen_resolves_it_without_calling_carmen():
     card = _card()
@@ -300,9 +294,6 @@ async def test_keyed_in_carmen_has_the_same_refusals(overrides):
 async def test_keyed_in_carmen_for_another_bus_card_is_not_found():
     with pytest.raises(NotFoundError):
         await mark_input_tax_keyed(_db(None), uuid.UUID(TENANT), uuid.uuid4(), "u")
-
-
-# ── The routes ───────────────────────────────────────────────────────────────
 
 
 def test_the_row_button_route_answers_204_and_404():
@@ -404,7 +395,7 @@ def test_the_dialog_says_when_the_window_has_closed():
     ids=["owed", "filed", "no-vat", "predates-tracking", "not-posted"],
 )
 def test_the_wizard_asks_whether_a_saved_draft_still_owes_its_record(overrides, owed):
-    """The restore prompt's question (2026-10-20: a reset card's draft was offered back)."""
+    """The restore prompt's question (a reset card's draft must not be offered back)."""
     card = _card(**overrides)
     with (
         patch(f"{SVC}.get_accounting_config", new=AsyncMock(return_value=CONFIG)),
@@ -458,7 +449,7 @@ def test_step_4_refuses_a_record_already_filed():
 
 def test_step_4_refuses_a_card_that_no_longer_exists():
     """A real card id that no longer resolves (deleted, or another BU's) is not the legacy
-    no-guard path: filing it would claim VAT for a document that is gone (2026-10-20)."""
+    no-guard path: filing it would claim VAT for a document that is gone."""
     post = AsyncMock(return_value={"Code": 0})
     with (
         patch("app.routers.carmen.post_input_tax", new=post),

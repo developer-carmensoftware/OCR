@@ -42,9 +42,6 @@ def _request(ip: str | None = "10.0.0.1", forwarded: str | None = None):
     )
 
 
-# ── The window itself ─────────────────────────────────────────────────────────
-
-
 def test_calls_under_the_limit_pass(clock):
     limiter = rls.InMemoryRateLimiter(max_calls=3, window_seconds=60)
     for _ in range(3):
@@ -103,9 +100,6 @@ def test_blocked_calls_do_not_extend_the_window(clock):
     limiter.check(_request())  # no raise
 
 
-# ── Keying ────────────────────────────────────────────────────────────────────
-
-
 def test_separate_ips_get_separate_budgets(clock):
     limiter = rls.InMemoryRateLimiter(max_calls=1, window_seconds=60)
     limiter.check(_request("10.0.0.1"))
@@ -145,9 +139,6 @@ def test_forwarded_header_is_ignored_when_proxy_is_untrusted(clock, monkeypatch)
     limiter.check(_request("10.0.0.1"))
     with pytest.raises(RequestRateLimitExceeded):
         limiter.check(_request("10.0.0.1", forwarded="1.2.3.4"))
-
-
-# ── Pruning ───────────────────────────────────────────────────────────────────
 
 
 def test_pruning_drops_stale_keys_but_keeps_live_ones(clock):

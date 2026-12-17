@@ -32,7 +32,7 @@ HOOK = {
     "DocType": "Daily",
     "DocDate": "2025-10-20",
 }
-# Only the row's id is read now: Carmen's preview reads the day itself (decision-log #54).
+# Only the row's id is read: Carmen's preview reads the day itself (decision-log #54).
 DATABANK = [{"Id": 148, "LastModified": "2026-10-14T14:29:34+07:00", "FileData": {}}]
 # Carmen's table with every one of the day's rows mapped.
 FULL = [
@@ -45,7 +45,7 @@ FULL = [
     }
     for r in ROWS
 ]
-# The engine's answer since ask D (2026-11-03): `Id` names the JV it made.
+# The engine's answer (ask D): `Id` names the JV it made.
 POSTED = {
     "Result": True,
     "RecordCount": 1,
@@ -159,7 +159,7 @@ class _Run:
 
 @pytest.mark.asyncio
 async def test_a_day_of_a_switched_off_pms_closes_without_asking_carmen():
-    """Decision-log #56: a day whose PMS has no live key any more (revoked while the day
+    """Decision-log #56: a day whose PMS has no live key (revoked while the day
     waited, or in the instant of the revoke) never posts. It closes as switched off, before
     any Carmen call, AI or post, whatever auto-post says."""
     run = _Run(settings=AUTO, key=None)
@@ -314,7 +314,7 @@ async def test_no_revenue_section_for_the_interface():
     run.m["mapping"].assert_not_awaited()
 
 
-# HotelTime (dev Data Bank 171, 2026-10-06): its mapping table keys `HT_Code` /
+# HotelTime (dev Data Bank 171): its mapping table keys `HT_Code` /
 # `HT_Description` / `Department`, and Carmen's preview keys the day the same way, `Department`
 # blank. Nothing here reads HotelTime's own layout (decision-log #54).
 HOTELTIME = [{"Id": 171, "LastModified": "2026-10-07T03:32:57+07:00", "FileData": {}}]
@@ -379,7 +379,7 @@ async def test_an_auto_post_bu_waits_for_any_pmss_new_rows_and_posts_a_mapped_da
 MINUS_500 = {"Code": -500, "UserMessage": "Mapping is incomplete."}
 DATABANK_180 = [{"Id": 180, "LastModified": "2026-10-06", "FileData": "Code,Description\n100,Room"}]
 EMPTY = preview(TABLE_COLUMNS, [])
-# Carmen's preview while it was broken on dev (2026-11-09).
+# Carmen's preview failing with a 500 (seen on dev).
 PREVIEW_500 = CarmenAPIError(
     500,
     'HTTP 500: {"Code":-2147024809,'
@@ -431,7 +431,7 @@ async def test_the_day_still_parks_when_carmens_table_cannot_be_read_after_its_m
 
 @pytest.mark.asyncio
 async def test_a_preview_carmen_cannot_give_is_not_a_failure():
-    """Carmen's preview broke on dev on 2026-11-09. The day parks with no rows, as before
+    """Carmen's preview breaking (seen on dev): the day parks with no rows, as before
     decision-log #54: Carmen's engine checks the mapping when it is posted."""
     run = _Run(databank=DATABANK_180, preview=PREVIEW_500)
     assert await run() == "pending_review"
@@ -476,7 +476,7 @@ async def test_a_day_the_sweep_opened_posts_by_date_alone_when_the_data_bank_has
 @pytest.mark.asyncio
 async def test_a_partnerapi_day_is_never_read_from_the_data_bank():
     """Decision-log #61: Carmen fetches a PartnerApi day itself, and after its preview Carmen's
-    own Data Bank read answers 500 (GuestlinePMS, 2026-11-17). The day goes by date alone."""
+    own Data Bank read answers 500 (GuestlinePMS). The day goes by date alone."""
     partner = [{**i, "From": "PartnerApi"} for i in INTERFACES]
     broken = CarmenAPIError(500, "Unexpected character encountered while parsing value: <.")
     opened = _claimed()
@@ -614,7 +614,7 @@ async def test_ready_days_of_an_auto_post_pms_are_sent_back_others_stay():
     assert update_stmt.compile().params["id_1"] == [ready]
 
 
-# ── Yesterday's days, opened by the sweep for every PMS (decision-log #52, #55) ──────
+# Yesterday's days, opened by the sweep for every PMS (decision-log #52, #55)
 
 
 @asynccontextmanager
@@ -709,7 +709,7 @@ async def test_carmens_list_is_read_once_a_day_and_a_failure_is_asked_again():
         process._listed_cache.clear()
 
 
-# Carmen's answer for a date it has no data for (dev, 2026-11-06). -400 alone is not it:
+# Carmen's answer for a date it has no data for (seen on dev). -400 alone is not it:
 # "Configuration is missing" is -400 too.
 NO_DATA = {"Code": -400, "UserMessage": "No Data Found on 05/11/2026 to 05/11/2026 "}
 
@@ -789,7 +789,7 @@ async def test_a_day_a_hook_stored_in_another_casing_is_not_opened_again():
     assert "lower(pms_events.event_id)" in held
 
 
-# ── Decision-log #57: the rows a parked day still has blank are asked again, hourly ×3 ──
+# Decision-log #57: the rows a parked day still has blank are asked again, hourly ×3
 
 
 @pytest.mark.asyncio
@@ -846,7 +846,7 @@ async def test_parked_days_with_blank_rows_are_asked_again_hourly_at_most_three_
         (recent, bu, {"missing": ["k"], "ai_at": now.isoformat()}),
         (spent, bu, {"missing": ["k"], "ai_at": hour_ago, "ai_retries": 3}),
         (full, bu, {"missing": [], "ai_at": hour_ago}),
-        # Parked before this change: no count, no time — asked at once.
+        # No count and no time: asked at once.
         (old, bu, {"missing": ["k"]}),
     ]
     db, session = _parked_db(rows)
@@ -918,7 +918,7 @@ async def test_the_sweep_asks_again_before_it_requeues():
     assert record.await_args.args[1] == 0  # asking again is not a day worked
 
 
-# ── Decision-log #59: a day closed while it is processed stays closed ──────────────────
+# Decision-log #59: a day closed while it is processed stays closed
 
 
 def _session_with(rowcount):
@@ -933,8 +933,8 @@ def _session_with(rowcount):
 
 @pytest.mark.asyncio
 async def test_a_write_lands_only_on_a_day_still_received():
-    """Suite 2 X-03 (2026-11-13): `switch_off` closed a day while a worker read it (preview +
-    AI, ~20 s), and the worker's park wrote it back to pending_review. A worker's write now
+    """Suite 2 X-03: `switch_off` closed a day while a worker read it (preview +
+    AI, ~20 s), and the worker's park wrote it back to pending_review. A worker's write
     needs the day still `received`, and says whether it landed."""
     db, session = _session_with(0)
     with patch.object(process, "async_session", session):

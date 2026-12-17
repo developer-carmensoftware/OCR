@@ -1,8 +1,8 @@
 """PerformanceMiddleware records every request in performance_logs — 500s included.
 
 An unhandled exception is answered by the app-level `Exception` handler, which Starlette
-mounts on ServerErrorMiddleware, outside every middleware we add. Before the fix the
-exception aborted `dispatch` and the 500 left no row, so #/admin/errors never counted it.
+mounts on ServerErrorMiddleware, outside every middleware we add. If the
+exception aborted `dispatch` the 500 would leave no row, and #/admin/errors never counted it.
 """
 
 import pytest

@@ -4,16 +4,11 @@ The preview endpoint is the one that matters most here: it is what the settings 
 renders, and `approve_document` rebuilds the same rows from the same builder, so a preview
 that lies about the line count or the balance is a JV that posts wrong.
 
-Rewritten 2026-09-22 for decision #3 (docs/email-automation/06-decision-log.md #29):
-`ARPreviewIn.mappings` changed shape from `list[ARMappingItem]` (this feature's own
-credit-side rows, keyed by post type, with the three fixed debit legs read separately
-from `get_accounting_config`) to `dict[str, FieldMapping]` — the merged mapping page's
-*whole* live state, commission/tax/net and every credit-side key together, the same shape
-`AccountingConfigResponse.mappings` already is. `/preview` no longer reads the database for
-mapping data at all: the caller sends everything it needs. `ARSettingsIn` lost `mappings`
-entirely (saved through `PUT /api/v1/config/accounting` now) and the bank selector's
-`SUPPORTED_BANKS`/`RECONCILABLE_BANKS` constants are gone, replaced by
-`banks.settlement_grouping` (`get_settlement_grouping`).
+`ARPreviewIn.mappings` is a `dict[str, FieldMapping]`: the merged mapping page's *whole* live
+state, commission/tax/net and every credit-side key together, the same shape
+`AccountingConfigResponse.mappings` is (decision-log #29). `/preview` does not read the database
+for mapping data: the caller sends everything it needs. Whether a bank has a settlement layout
+comes from `banks.settlement_grouping` (`get_settlement_grouping`).
 """
 
 from types import SimpleNamespace
@@ -58,9 +53,6 @@ def _preview(client, **over):
     return client.post(f"{BASE}/preview", json=body, headers=AUTH)
 
 
-# ── preview ───────────────────────────────────────────────────────────────────
-
-
 def test_preview_detail_is_three_fixed_debits_and_seven_credits():
     with make_test_client(make_mock_db()) as client:
         resp = _preview(client)
@@ -88,7 +80,7 @@ def test_preview_summary_collapses_to_three_credits():
 
 
 def test_preview_falls_back_to_the_sample_when_the_real_parked_report_has_no_total_row():
-    """A report parked before decision #28 (2026-09-18) never got a `total_row`. Previewing
+    """A report parked before decision-log #28 never got a `total_row`. Previewing
     it as-is would stick the three debit legs at zero forever — a real document that can
     never balance is a worse worked example than the hardcoded one that always can."""
     doc = SimpleNamespace(
@@ -98,7 +90,7 @@ def test_preview_falls_back_to_the_sample_when_the_real_parked_report_has_no_tot
                 "doc_no": "OLD-NO-ANCHOR",
                 "doc_date": "01/01/2026",
                 "details": [{"transaction": "VS LOCAL PREM", "pay_amt": "999.00"}],
-                # No total_row key at all — the pre-#28 shape.
+                # No total_row key at all.
             },
         }
     )
@@ -113,7 +105,7 @@ def test_preview_falls_back_to_the_sample_when_the_real_parked_report_has_no_tot
 
 
 def test_preview_with_nothing_mapped_reports_every_leg_as_unmapped():
-    """No `get_accounting_config` fallback any more (decision #3) — `/preview` takes the
+    """No `get_accounting_config` fallback (decision-log #29) — `/preview` takes the
     caller's word for the whole dict, so an empty one is genuinely nothing mapped."""
     with make_test_client(make_mock_db()) as client:
         resp = _preview(client, mappings={})
@@ -152,16 +144,13 @@ def test_preview_renders_every_template_tag():
 
 
 def test_preview_adds_nothing_to_a_plain_description_with_no_tag():
-    """Ticket D (2026-09-22): this field carries whatever the mapping page's one
-    Description input holds, fee-invoice or settlement. Since 2026-09-30 a value with no
+    """Decision-log #30, #32: this field carries whatever the mapping page's one
+    Description input holds, fee-invoice or settlement. A value with no
     template tag posts exactly as saved — no ` - doc_date` — and the preview must show
     the same, or it would promise wording that never posts."""
     with make_test_client(make_mock_db()) as client:
         body = _preview(client, jv_description_template="AR Recon").json()
         assert body["description"] == "AR Recon"
-
-
-# ── settings ──────────────────────────────────────────────────────────────────
 
 
 def test_get_settings_of_a_bank_never_configured_prefills():
@@ -187,14 +176,14 @@ def test_save_settings_rejects_an_unknown_post_type():
 
 
 def test_saving_a_grouping_for_a_bank_with_no_settlement_layout_is_refused():
-    """Every save, not only an "enabling" one. Since 2026-09-29 (`60c09c86`) this PUT carries
-    `post_type` alone — the switch is the bank's email rule, set in Carmen — and nothing reads
-    a grouping for a bank no settlement report can arrive from. It used to let an unsupported
-    bank through "switched off" as a draft; with no switch left here there is no draft either.
+    """Every save, not only an "enabling" one. This PUT carries `post_type` alone — the switch
+    is the bank's email rule, set in Carmen (decision-log #31) — and nothing reads a grouping
+    for a bank no settlement report can arrive from, so an unsupported bank is refused
+    rather than let through as a "switched off" draft.
 
     `make_mock_db()` with no `execute_rows` answers every query — including
     `get_settlement_grouping` — with nothing: "this bank has no settlement layout on file"
-    (what replaced `SUPPORTED_BANKS`/`RECONCILABLE_BANKS`, decision #8)."""
+    (decision-log #29)."""
     with make_test_client(make_mock_db()) as client:
         resp = client.put(
             f"{BASE}/settings",
@@ -208,7 +197,7 @@ def test_saving_a_grouping_for_a_bank_with_no_settlement_layout_is_refused():
 
 def test_a_bank_with_a_settlement_layout_saves_its_grouping():
     """The mapping page's only call here. A client still sending `enabled` changes nothing:
-    it is not a field of `ARSettingsIn` any more."""
+    it is not a field of `ARSettingsIn`."""
     mock_db = make_mock_db()
     mock_db.execute.return_value.scalar_one_or_none.return_value = "scheme"  # has a layout
     mock_db.execute.return_value.scalars.return_value.first.return_value = None  # never saved
@@ -223,17 +212,13 @@ def test_a_bank_with_a_settlement_layout_saves_its_grouping():
     assert (row.bank_code, row.post_type) == ("KBANK", "Summary")
 
 
-# ── sample payment types ──────────────────────────────────────────────────────
-
-
 def test_no_parked_document_seeds_no_rows_at_all():
     """No document has ever parked for this tenant/bank (`make_mock_db()` answers every
     query with nothing), so there is nothing of theirs to map and the endpoint says so.
 
-    It used to answer with the built-in `_SAMPLE_ROWS` KBANK example. Those rows are
-    editable and get saved, so the fallback shipped a mapping keyed to payment types no
-    document of this tenant's had ever printed. An empty table carrying `ar.mappingEmpty`
-    is the honest version of the same answer.
+    It must not answer with a built-in KBANK example: those rows are editable and get
+    saved, so the fallback would ship a mapping keyed to payment types no document of this
+    tenant's had ever printed. An empty table carrying `ar.mappingEmpty` is the honest answer.
     """
     with make_test_client(make_mock_db()) as client:
         resp = client.get(f"{BASE}/sample-payment-types?bank_code=KBANK", headers=AUTH)

@@ -1,8 +1,8 @@
 """kbank_settlement_text.parse — the deterministic reader for KB1P554V2 (ticket 08).
 
 `_fixture_pdf()` builds a page in memory with the same structural quirks the real
-settlement report has (verified 2026-09-18 against the customer's own sample, see
-decision #28): the column-header row lands after its data rows in insertion order but
+settlement report has (verified against the customer's own sample, see
+decision-log #28): the column-header row lands after its data rows in insertion order but
 above them visually, and the TOTAL BY MERCHANT ID row's NET AMT figure is inserted as
 its own call — landing on the same printed row but forcing the same cross-block
 y-bucketing the real report's PDF generator produces. The money figures are the real
@@ -20,7 +20,7 @@ FAKE_MERCHANT_ID = "999999999999999"
 FAKE_MERCHANT_NAME = "TEST MERCHANT COMPANY LTD"
 FAKE_TAX_INVOICE_NO = "210101E00000001"
 
-# transaction, THB AMT — the real report's own 7 rows (2026-09-18 sample), Σ = 25,091.00.
+# transaction, THB AMT — the real report's own 7 rows (sample), Σ = 25,091.00.
 _ROWS = (
     ("VS INTER NON-PREM", "2,200.00"),
     ("VS INTER PREM", "3,251.00"),

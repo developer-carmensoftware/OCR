@@ -80,7 +80,7 @@ def test_email_automation_keeps_carmen_and_ocr_calls_patchable(path: Path):
         )
 
 
-# The Phase 2 split of the old email_ingest_service: `ledger` is the base, `pipeline`
+# The email-automation layering: `ledger` is the base, `pipeline`
 # builds on it, `ingest` (the poll loop) and `review` (approve/reject) sit on top. Every
 # one of those modules' docstrings states this direction; this is what keeps it true.
 _EMAIL_PKG = "app.services.email_automation"

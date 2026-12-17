@@ -1,7 +1,7 @@
 """Decision-log #54 — what the AI is shown for a PMS day's new rows (services/pms/mapping.py).
 
 Every PMS keys its mapping differently, so the AI reads each key under the BU's own column
-names. It sees no amounts: Carmen's preview carries none (user decision 2026-11-10).
+names. It sees no amounts: Carmen's preview carries none (decision-log #54).
 """
 
 from unittest.mock import AsyncMock, patch
@@ -45,7 +45,7 @@ async def test_the_ai_sees_the_bus_columns_and_examples_and_no_amounts():
 
 @pytest.mark.asyncio
 async def test_an_unusable_answer_is_asked_once_more():
-    """The model answered cut or empty now and then (2026-11-10): one more try, then none."""
+    """The model answered cut or empty now and then: one more try, then none."""
     answer = {"L1": {"dept": "201", "acc": "4110001", "confidence": "high", "why": "food"}}
     llm = AsyncMock(side_effect=[None, answer])
     with patch.object(mapping, "call_text_llm", llm):
@@ -67,7 +67,7 @@ async def test_nothing_new_asks_nothing():
     llm.assert_not_awaited()
 
 
-# ── Decision-log #57: a pick the department forbids is repaired, then asked again ─────
+# Decision-log #57: a pick the department forbids is repaired, then asked again
 
 OUTPUT_TAX = "2150001"
 RESTRICTED = [
@@ -82,8 +82,8 @@ FORBIDDEN = {"L1": {"dept": "103", "acc": OUTPUT_TAX, "confidence": "high", "why
 
 @pytest.mark.asyncio
 async def test_a_pair_the_department_forbids_moves_to_the_department_the_bu_uses_with_it():
-    """QA carmencloud 2026-11-13: 31 rows came back dept 103 + a balance-sheet account 103
-    does not allow, and the account was thrown away. It now follows the BU's own table."""
+    """QA carmencloud: 31 rows came back dept 103 + a balance-sheet account 103
+    does not allow, and the account was thrown away. It follows the BU's own table."""
     table = {
         **TABLE,
         cfg.key_id(["9", "VAT a", ""]): {"dept": "201", "acc": OUTPUT_TAX, "name": "x"},

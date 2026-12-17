@@ -1,6 +1,6 @@
 """parse_vision_json — the single parse path for every vision module.
 
-Guards the error class behind the 2026-07-22 OOM incident: a list-wrapped or
+Guards the error class behind an OOM incident: a list-wrapped or
 non-object LLM response must become LLMParseError, never an AttributeError 500.
 """
 

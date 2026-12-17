@@ -1,7 +1,7 @@
 """Decision-log #62 (amending #60) — how a post we mean talks to Carmen's review mode.
 
 `forceUpdate=true` is Carmen's "post it again": on a day it already posted, Carmen voids that JV
-and posts a new one (seen 2026-11-17: JV 1684 voided by 1685). So the post says `false` first,
+and posts a new one (seen: JV 1684 voided by 1685). So the post says `false` first,
 which keeps Carmen's `Code -200 "Already Posted."`, and says `true` only after Carmen answers
 `Code -1 "… is in review mode."` (an interface Carmen holds for review: no JV, no check). The
 preview never posts and says nothing of it.

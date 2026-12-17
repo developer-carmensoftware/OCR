@@ -1,5 +1,5 @@
 """
-Unit tests for services/credit_service.py — subscription allowance first, then credits.
+Unit tests for services/shared/credits.py — subscription allowance first, then credits.
 Mocks DB session, transaction, and context vars.
 """
 
@@ -38,9 +38,6 @@ def _session_ctx(mock_db):
     return ctx
 
 
-# ── _try_consume_subscription ─────────────────────────────────────────────────
-
-
 class TestTryConsumeSubscription:
     async def test_true_when_active_window_has_allowance(self):
         db = AsyncMock()
@@ -51,9 +48,6 @@ class TestTryConsumeSubscription:
         db = AsyncMock()
         db.execute.return_value = _result(first=None)  # lapsed / exhausted / none
         assert await credit_service._try_consume_subscription(db, "t-001", 1) is False
-
-
-# ── _consume_credits ────────────────────────────────────────────────────────
 
 
 class TestConsumeCredits:
@@ -77,9 +71,6 @@ class TestConsumeCredits:
         with pytest.raises(InsufficientCredits):
             await credit_service._consume_credits(db, "t-001", 1)
         db.add.assert_not_called()
-
-
-# ── consume_document orchestration ────────────────────────────────────────────
 
 
 class TestConsumeDocument:
@@ -156,9 +147,6 @@ class TestConsumeDocument:
             assert cc.call_args[0][2] == 30
 
 
-# ── refund_document ───────────────────────────────────────────────────────────
-
-
 class TestRefundDocument:
     async def test_none_is_noop(self):
         with patch.object(credit_service, "async_session") as sess:
@@ -192,8 +180,8 @@ class TestRefundDocument:
             gc.assert_not_called()
 
     async def test_legacy_free_charge_gives_nothing_back(self):
-        """A charge the pre-merge code made mid-deploy: the counter it moved no longer
-        gates anything, so the refund must be a no-op rather than a free credit."""
+        """A charge made by older code mid-deploy: the counter it moved does not
+        gate anything, so the refund must be a no-op rather than a free credit."""
         set_context("t-001")
         db = AsyncMock()
         db.begin = MagicMock(return_value=_begin_ctx())
@@ -210,9 +198,6 @@ class TestRefundDocument:
         set_context("t-001")
         with patch.object(credit_service, "async_session", side_effect=RuntimeError("db down")):
             await credit_service.refund_document("credit")  # must not raise
-
-
-# ── grant_credits ─────────────────────────────────────────────────────────────
 
 
 class TestGrantCredits:
@@ -256,7 +241,7 @@ class TestGrantCredits:
         assert params["credits_purchased"] == 0
 
 
-# ── topup_order — an order is credited once, from an open status only ────────
+# topup_order — an order is credited once, from an open status only
 
 
 def _order(status):
@@ -301,9 +286,6 @@ class TestTopupOrder:
         assert balance == 100
         assert order.status == CreditOrderStatus.PAID
         assert db.add.call_args[0][0].ref == "o-1"
-
-
-# ── get_active_subscription — display-reset on cycle roll ────────────────────
 
 
 def _make_sub(*, period_start, period_end, cycle_start, docs_used=42, billing_period="annual"):
@@ -416,9 +398,6 @@ class TestGetActiveSubscriptionDisplayReset:
     async def test_empty_tenant_returns_none(self):
         result = await credit_service.get_active_subscription("")
         assert result is None
-
-
-# ── proration_credit ─────────────────────────────────────────────────────────
 
 
 class TestGetUsage:
@@ -544,9 +523,6 @@ class TestProrationCredit:
         t = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
         result = credit_service.proration_credit(Decimal("100.00"), t, t, t)
         assert result == Decimal("0.00")
-
-
-# ── active_subscription_map (bulk) ────────────────────────────────────────────
 
 
 class TestActiveSubscriptionMap:

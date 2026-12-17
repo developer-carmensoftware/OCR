@@ -21,9 +21,6 @@ BASE = "/api/v1/credits"
 AUTH = {"Authorization": "Bearer dummy"}
 
 
-# ── Mock row helpers ──────────────────────────────────────────────────────────
-
-
 def _pack(code="starter", credits=500, price_thb=990.0, sort_order=0, is_active=True, kind="topup"):
     row = MagicMock()
     row.code = code
@@ -128,9 +125,6 @@ def _configs(**billing):
     return r
 
 
-# ── GET /credits/packs ────────────────────────────────────────────────────────
-
-
 def test_list_packs_returns_active_packs():
     packs = [_pack("starter", 500, 990.0, 0), _pack("pro", 2000, 2990.0, 1)]
     mock_db = make_mock_db()
@@ -191,9 +185,6 @@ def test_list_packs_empty_returns_empty_list():
     assert resp.json() == []
 
 
-# ── GET /credits/company-profile ─────────────────────────────────────────────
-
-
 def test_company_profile_returns_form_source_when_no_data():
     mock_db = make_mock_db()
     # _fetch_billing_configs → all() returns []
@@ -215,9 +206,6 @@ def test_company_profile_returns_form_source_when_no_data():
     body = resp.json()
     assert body["source"] == "form"
     assert body["name"] == ""
-
-
-# ── POST /credits/orders ──────────────────────────────────────────────────────
 
 
 def test_create_order_returns_qr_and_proforma():
@@ -269,8 +257,7 @@ def test_create_order_annual_subscription_uses_discounted_price():
 
     pack = _pack("sub_pro", 1500, 2490.0, kind="subscription")
     mock_db = make_mock_db()
-    # pre-check (no open order), then the pack lookup. The third entry is spare:
-    # the purchase guard that used to read it was deleted 2026-09-14.
+    # pre-check (no open order), then the pack lookup. The third entry is spare.
     mock_db.execute.side_effect = [_scalar(None), _scalar(pack), _configs(vat_rate="7")]
 
     added = {}
@@ -311,8 +298,8 @@ def test_create_order_annual_subscription_uses_discounted_price():
 def _plan_change_db(new_pack, current_sub, current_pack):
     """Mock DB for a plan-change order, loaded so a re-added purchase guard would 409.
 
-    Entries 3 and 4 are what the deleted guard used to read — the active subscription
-    and its pack. They are never consumed now; if anyone puts the guard back, it will
+    Entries 3 and 4 are the active subscription and its pack, which a purchase guard
+    would read. They are never consumed; if anyone adds such a guard, it will
     find a bigger current plan than the one being ordered and block, failing the test
     that calls this. That is the whole point of handing them over.
     """
@@ -347,7 +334,7 @@ def _active_sub(plan_code="sub_pro", billing_period="monthly"):
 def test_create_order_allows_switching_to_a_smaller_tier():
     """A smaller plan is the buyer's call — the cost is disclosed at slip upload.
 
-    Until 2026-09-14 this returned 409 "Downgrade is not supported."
+    It must not be refused with 409 "Downgrade is not supported."
     """
     lite = _pack("sub_lite", 100, 290.0, kind="subscription")
     mock_db = _plan_change_db(
@@ -439,7 +426,7 @@ def test_create_order_prices_at_the_configured_vat_rate_not_a_hardcoded_seven():
         )
 
     assert resp.status_code == 200
-    # 990 + 10% VAT; 1059.30 would mean the hardcoded 7% is back.
+    # 990 + 10% VAT; 1059.30 would mean a hardcoded 7%.
     assert resp.json()["order"]["amount_thb"] == 1089.0
     assert resp.json()["qr"]["amount_thb"] == 1089.0
 
@@ -507,9 +494,6 @@ def test_create_order_duplicate_open_order_returns_409():
         )
 
     assert resp.status_code == 409
-
-
-# ── POST /credits/orders/{id}/slip ────────────────────────────────────────────
 
 
 def test_upload_slip_keeps_order_in_progress():
@@ -590,9 +574,6 @@ def test_upload_slip_unsupported_content_type_returns_422():
     assert resp.status_code == 422
 
 
-# ── POST /credits/orders/{id}/cancel ──────────────────────────────────────────
-
-
 def test_cancel_in_progress_order_returns_void():
     order = _order(status="in_progress")
     mock_db = make_mock_db()
@@ -624,9 +605,6 @@ def test_cancel_non_in_progress_order_returns_409():
         resp = client.post(f"{BASE}/orders/{order.id}/cancel", headers=AUTH)
 
     assert resp.status_code == 409
-
-
-# ── GET /credits/orders ───────────────────────────────────────────────────────
 
 
 def _paged_orders_db(orders, total):

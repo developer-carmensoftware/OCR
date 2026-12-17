@@ -1,6 +1,6 @@
 """Card-brand receivables must reach the model, and a silent model must not become 1011001.
 
-2026-09-23: a BU with many "Bank n Saving" accounts and one receivable per card brand got
+A BU with many "Bank n Saving" accounts and one receivable per card brand got
 every VSA/MCA type suggested onto its lowest-coded savings account. The brand accounts were
 cut at 40 (sorted by code, they lose every tie to 1011xxx) and the empty-answer fallback was
 "first bank account".
