@@ -63,7 +63,7 @@ Every row here was decided in the design session, not inferred.
 ## 3. The cut
 
 One place in [`email_automation/ingest.py`](../../backend/app/services/email_automation/ingest.py).
-Everything above line 767 is unchanged: the gate ladder still runs in full, still charges,
+Everything before the post is unchanged: the gate ladder still runs in full, still charges,
 still auto-fills missing GL mappings, still parks on `tax_id_mismatch` or `mapping_incomplete`
 (the latter now parks *for review* rather than failing, with review on, §10 #30).
 
@@ -201,7 +201,7 @@ there. That is also why the review screen seeds its badge list from `guessed` an
 values from `suggested`.
 
 **The JV rows are deliberately NOT stored.** An earlier draft of this document stored them;
-reading [`AccountingReview.tsx:77-81`](../../frontend/src/components/credit-card/AccountingReview.tsx#L77)
+reading [`AccountingReview.tsx`](../../frontend/src/features/credit-card/components/AccountingReview.tsx)
 killed the idea. That component derives rows itself with `buildJvRows(details, config)` against
 the **live** accounting config every time it renders, which is exactly right for a review
 screen: the reviewer must see what would post *now*, not what would have posted at extract
@@ -280,7 +280,7 @@ Four things that will be got wrong if not written down:
    or the JV is attributed to whoever happened to open the queue.
 2. **Both ContextVars, reset in `finally`.** `post_gljv` reads the host from
    `current_carmen_uri`; `log_llm_usage` reads `current_tenant_id`. This is the same setup
-   `_process_attachment` does at lines 591-592.
+   `_process_attachment` does in `ingest.py`.
 3. **A claim that outlives the session, not a lock inside it.** Two people in the same BU can
    have the queue open, so the second click must be refused. It was first built as
    `SELECT … FOR UPDATE` in a session that closed before `post_gljv` ran. The lock was
@@ -460,15 +460,17 @@ renders immediately; it does not depend on the fetch.
   the credit side of the JV. Not derived from `rows`: those do not exist until the review screen
   builds them against the live config.
 
-**Reuse, not rebuild.** [`OrderHistory.tsx`](../../frontend/src/pages/OrderHistory.tsx) is the
+**Reuse, not rebuild.** [`OrderHistory.tsx`](../../frontend/src/features/billing/pages/OrderHistory.tsx) is the
 existing customer-facing list pattern: `AppHeader` + `useFitRows` + `<Pager>` + expandable
 `<li>` rows. Follow it, including two lessons it paid for:
 
 - Page size measured off a **fixed-height sub-element** of the row (`useFitRows('.order-row-head', 4)`),
   not the row itself, because an expanded row is arbitrarily tall. Capped at the endpoint's limit.
+  **Superseded 2026-09-01:** `useFitRows` is deleted. Page size is the reader's choice
+  (`useRowsPerPage`, shared by every list), and measuring it must not come back (CLAUDE.md).
 - The skeleton is **the real boxes with their content hidden** (`visibility`), so it is exactly as
   tall as what replaces it. Guessed pixel heights are what made that page jolt on load
-  ([`OrderHistory.tsx:160-163`](../../frontend/src/pages/OrderHistory.tsx#L160)).
+  ([`OrderHistory.tsx`](../../frontend/src/features/billing/pages/OrderHistory.tsx)).
 
 `DataTable` is the wrong tool here: its columnar model fights a two-line row, and its
 measured-page-size high-water-mark machinery solves a problem this list does not have.
@@ -477,9 +479,9 @@ measured-page-size high-water-mark machinery solves a problem this list does not
 
 | Component | Reusable as a review section? |
 |---|---|
-| [`HeaderCard`](../../frontend/src/components/credit-card/HeaderCard.tsx#L32) | **Yes, unchanged.** Already takes `readOnly`. |
-| [`DetailTable`](../../frontend/src/components/credit-card/DetailTable.tsx#L19) | **Yes, unchanged.** Already takes `readOnly`. |
-| [`AccountingReview`](../../frontend/src/components/credit-card/AccountingReview.tsx#L30) | **One new prop.** It owns a `form-actions` footer with its own Back / Mapping / Submit buttons (`:300-330`), and the review page owns those. Add `embedded?: boolean` to suppress the footer; everything else — the missing-mapping alert, the imbalance block, the `MISSING` cells, the totals row — is exactly the review logic we want and must not be reimplemented. |
+| [`HeaderCard`](../../frontend/src/features/credit-card/components/HeaderCard.tsx) | **Yes, unchanged.** Already takes `readOnly`. |
+| [`DetailTable`](../../frontend/src/features/credit-card/components/DetailTable.tsx) | **Yes, unchanged.** Already takes `readOnly`. |
+| [`AccountingReview`](../../frontend/src/features/credit-card/components/AccountingReview.tsx) | **One new prop.** It owns a `form-actions` footer with its own Back / Mapping / Submit buttons (`:300-330`), and the review page owns those. Add `embedded?: boolean` to suppress the footer; everything else — the missing-mapping alert, the imbalance block, the `MISSING` cells, the totals row — is exactly the review logic we want and must not be reimplemented. |
 
 `AccountingReview` also already **blocks submit on an unbalanced JV** (`isImbalanced`, `:102`)
 and names the offending line numbers. That is the "amounts didn't reconcile" reason line,
@@ -554,7 +556,7 @@ Block-header state vocabulary, using the existing badge semantics:
 
 Only the unbalanced-JV case and a missing GL account on a posting row are `⛔`, because those
 are the two things `AccountingReview` already refuses to submit
-([`:320`](../../frontend/src/components/credit-card/AccountingReview.tsx#L320)). Everything else
+([`:320`](../../frontend/src/features/credit-card/components/AccountingReview.tsx)). Everything else
 is the reviewer's judgement, and the button stays live.
 
 **There is no document preview**, and there cannot be one: attachment bytes are never stored, by
@@ -608,7 +610,7 @@ A route, not a modal. `DESIGN.md` reserves modals for destructive or irreversibl
 this is neither until the Approve click. The deciding reason is the bell: a notification
 saying "3 documents need review" has to be able to open one, and `OrderHistory` already
 establishes the `?id=` deep-link convention
-([`:196-200`](../../frontend/src/pages/OrderHistory.tsx#L196)). Back returns to the queue.
+([`:196-200`](../../frontend/src/features/billing/pages/OrderHistory.tsx)). Back returns to the queue.
 
 **The 80% case, nothing flagged.** Everything collapsed, two clicks from posted. Each section
 header carries its own summary, so a collapsed section still answers "is this right?" without
@@ -673,10 +675,10 @@ Section-header state vocabulary, using the existing badge semantics:
 
 Only the unbalanced-JV case and a missing GL account on a posting row are `⛔`, because those
 are the two things `AccountingReview` already refuses to submit
-([`:320`](../../frontend/src/components/credit-card/AccountingReview.tsx#L320)). Everything else
+([`:320`](../../frontend/src/features/credit-card/components/AccountingReview.tsx)). Everything else
 is the reviewer's judgement, and the button stays live.
 
-`[preview]` toggles [`SplitLayout`](../../frontend/src/components/common/SplitLayout.tsx), but
+`[preview]` toggles [`SplitLayout`](../../frontend/src/shared/components/common/SplitLayout.tsx), but
 **there is no file to show.** Attachment bytes are never stored, by the rule this whole feature
 had to negotiate once already. The toggle is therefore absent on a queued document and present
 only on a manual scan. Do not add a document-preview pane here expecting it to work; storing
