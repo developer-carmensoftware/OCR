@@ -80,15 +80,8 @@ export function clearAppStorage(): void {
   }
 }
 
-// ── accountingConfig ─────────────────────────────────────────────────────────
-//
-// The credit-card wizard's GL setup. Six call sites across four hooks each wrote
-// their own `JSON.parse(localStorage.getItem(appKey('accountingConfig')) || '{}')`
-// with its own inline cast and its own try/catch, so adding a field meant finding
-// all six and a malformed blob was handled six slightly different ways.
-//
-// The shape lives here with the key it is stored under. Callers still read only the
-// subset they care about — that part was never duplication.
+// The credit-card wizard's GL setup. The shape lives here with the key it is stored
+// under; callers read only the subset they care about.
 
 export interface AccountingConfig {
   bank?: string

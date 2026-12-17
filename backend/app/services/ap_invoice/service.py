@@ -300,7 +300,6 @@ async def suggest_for_items(
     valid_dept_map = {str(d["code"]).strip(): d["code"] for d in departments}
     expense_acc_codes = {str(a["code"]).strip() for a in expense_accounts}
 
-    # ─── Vendor history: bypass exact matches, gather few-shot examples ───
     # expense_acc_codes (not valid_acc_codes) gates both bypass and examples
     # to prevent input-tax / balance-sheet accounts from history leaking in.
     aggregate: dict[str, dict] = {}

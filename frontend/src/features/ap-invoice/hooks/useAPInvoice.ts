@@ -174,7 +174,7 @@ export function useAPInvoice() {
   // Adjust button — pin-based. Because every row keeps lineTotal = lineSubTotal + taxAmt, the
   // summary has only two free quantities (Σsub, Σtax) and Σgrand ≡ Σsub + Σtax. Each adjust moves
   // ONLY its own amount field on the plug row(s) and lets the total follow via syncLineTotals — it
-  // never re-derives a sibling field from the rate, so the diffs no longer fight each other:
+  // never re-derives a sibling field from the rate, so the diffs do not fight each other:
   //   • lineSubTotal (Sub) → plug net subtotal; taxAmt untouched (Σtax unchanged).
   //   • taxAmt (Tax)       → plug tax; lineSubTotal untouched (Σsub unchanged).
   //   • lineTotal (Grand)  → MASTER RECONCILE: land Σsub on docSub AND Σtax on docTax in one pass,

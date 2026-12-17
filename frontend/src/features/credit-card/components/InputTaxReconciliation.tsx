@@ -59,8 +59,8 @@ export default function InputTaxReconciliation({
   // accountingConfig.company is the fallback only. It cannot be the primary source: it lives
   // in localStorage alone (saveAccountingConfig persists just `branch`), clearAppStorage()
   // wipes it on every session drop / logout / tenant switch, and useOcrExtraction then
-  // rebuilds it from the document with a name and a branch but no tax id — which posted
-  // TaxId:"" and had Carmen silently reject the record.
+  // rebuilds it from the document with a name and a branch but no tax id, so Carmen would
+  // silently reject the record.
   const bankInfo = bank ? BANK_INFO[OCR_BANK_MAP[bank]] : undefined
   const vendor = {
     name: bankInfo?.name || company.name || '',
@@ -159,8 +159,7 @@ export default function InputTaxReconciliation({
     try {
       // Carmen answers HTTP 200 with its verdict in the body, so the transport succeeding
       // says nothing about the record existing. Same check as the JV (useOcrSubmission) and
-      // the email job (email_ingest_service._post_input_tax); this step was the only Carmen
-      // post that skipped it and toasted success over a rejection.
+      // the email job (email_ingest_service._post_input_tax).
       const res = (await submitInputTax(payload, cardId)) as { Code?: number; UserMessage?: string }
       if (res?.Code !== 0) {
         throw new Error(res?.UserMessage || `Carmen error (Code: ${res?.Code})`)
@@ -299,9 +298,8 @@ export default function InputTaxReconciliation({
         </div>
       </div>
 
-      {/* Both dialogs were hand-rolled portals until this pass: no focus trap, no Escape,
-          no aria-modal, no reduced-motion path. CustomModal supplies all of that; the
-          bodies that were bespoke live in its `children` slot. */}
+      {/* CustomModal supplies the focus trap, Escape, aria-modal and reduced-motion path;
+          the bespoke bodies live in its `children` slot. */}
       <CustomModal
         show={showConfirm}
         type="info"

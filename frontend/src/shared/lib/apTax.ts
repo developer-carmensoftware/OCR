@@ -27,12 +27,12 @@ export function resolveTaxProfileForRate(
 // the net anchor falls back to lineSubTotal + discountAmt.
 //
 // Agrees with the Python `_compute_line_totals` in
-// backend/app/services/ap_invoice_postprocess_service.py — not by sharing code but because
+// backend/app/services/ap_invoice/postprocess.py — not by sharing code but because
 // `_resolve_line_discount` normalises discountAmt to satisfy
 // `qty * unitPrice - discountAmt == afterDisc`, which is exactly the anchor used here.
 // The two formulas are otherwise independent, so `test_discount_parity` in apTax.test.ts
-// is what actually holds them together: it failed silently for per-unit discount columns
-// before that invariant existed, and the first edit to such a row moved its amount.
+// is what holds them together: without that invariant the first edit to a row with a
+// per-unit discount column moves its amount.
 export function recalcRow(item: APLineItem): APLineItem {
   const qty = parseNum(item.qty) || 1
   const unitPrice = parseNum(item.unitPrice)
@@ -41,8 +41,7 @@ export function recalcRow(item: APLineItem): APLineItem {
   const taxPct = taxType === 'None' ? 0 : Math.max(0, parseNum(item.taxPct))
 
   // `!== 0`, not `> 0`: a negative row (a "-190 DISCOUNT" line, a deposit row) has a real
-  // price and must recalculate from it. Under `> 0` those rows fell into the grouped-row
-  // fallback, so editing their unitPrice did nothing at all.
+  // price and must recalculate from it, not fall into the grouped-row fallback.
   const afterDisc =
     unitPrice !== 0
       ? round2(qty * unitPrice - discountAmt)
@@ -63,9 +62,8 @@ export function recalcRow(item: APLineItem): APLineItem {
     lineTotal = round2(lineSubTotal + taxAmt)
   }
 
-  // Re-derive the % from the amount so the discount column stops lying after a qty,
-  // unitPrice or discountAmt edit. Left stale it was worse than absent: blurring the %
-  // field re-applied the old percentage and moved the row's amount with it.
+  // Re-derive the % from the amount after a qty, unitPrice or discountAmt edit; a stale %
+  // would be re-applied on blur and move the row's amount.
   const gross = round2(qty * unitPrice)
   const discountPct = gross > 0 ? round2((discountAmt / gross) * 100) : parseNum(item.discountPct)
 

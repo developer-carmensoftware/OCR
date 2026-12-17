@@ -77,8 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveTenant(null)
       sessionStorage.removeItem(STORAGE_KEY)
       // Set BEFORE setUser(null): ProtectedRoute reads this during the render that
-      // setUser triggers, not from state. Batching makes the other order work today —
-      // this order works regardless.
+      // setUser triggers, not from state; this order does not depend on batching.
       try {
         sessionStorage.setItem(EXPIRED_FLAG_KEY, '1')
       } catch {

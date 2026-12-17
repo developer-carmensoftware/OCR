@@ -1,10 +1,10 @@
 /**
- * AI JV Automation settings — the customer's one screen for this feature (decision #34,
- * 2026-10-01; CARMEN_INTEGRATION.md §2.8).
+ * AI JV Automation settings — the customer's one screen for this feature (decision-log #34;
+ * CARMEN_INTEGRATION.md §2.8).
  *
  * **Two ways in, both deliberate.** Carmen's menu opens it through the same SSO link as the
  * queue (`#/CreditCardOCR/email-settings?token=&posting_token=&bu=&uri=`), carrying a BU
- * posting token minted fresh for this open, which the hook stores first (decision #35); and
+ * posting token minted fresh for this open, which the hook stores first (decision-log #35); and
  * the queue's fix buttons open it in this tab. Carmen decides who sees its
  * menu item and we check nothing twice, so there is no role gate here — the same reach every
  * BU user already has when they approve a document. Nothing else links here (no Home tile, no
@@ -126,7 +126,7 @@ function FieldError({ errors, prefix }: { errors: Record<string, string>; prefix
  * The explanation behind a heading or a label, on demand.
  *
  * Our own staff set this page up at onboarding, so it shows only state, controls and errors;
- * the why lives here (2026-10-01). Hover or keyboard focus shows it, a tap focuses it on a
+ * the why lives here. Hover or keyboard focus shows it, a tap focuses it on a
  * phone, Escape hides it, and `aria-describedby` reads it to a screen reader. Kept outside the
  * `<label>` it sits beside, so the input's accessible name does not grow an "About …".
  */
@@ -260,7 +260,7 @@ const focusablesIn = (root: HTMLElement | null) =>
   ].filter(el => el.tabIndex >= 0 && !el.hasAttribute('disabled'))
 
 /**
- * Add or edit one bank rule, saved the moment its primary button is pressed (2026-10-01).
+ * Add or edit one bank rule, saved the moment its primary button is pressed.
  *
  * A dialog rather than a row that expands in place: a rule is a small self-contained record,
  * and an expanding row added at the bottom of the list opened its form beside the save bar,

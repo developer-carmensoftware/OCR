@@ -21,8 +21,6 @@ interface SessionRow {
 
 export default function SessionsPage() {
   const { t } = useT()
-  // Was a hand-rolled <table>: no sorting, no paging, no search, and a flat 100-row
-  // ceiling over what is really 30 days of login history. DataTable brings all four.
   const { params, set, server } = useTableQuery({
     defaultSort: 'last_used_at',
     filters: { tenant_id: '', active_only: '', from: daysAgo(30), to: today() },

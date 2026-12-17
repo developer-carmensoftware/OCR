@@ -14,13 +14,10 @@ type T = ReturnType<typeof useT>['t']
  * The CTA half. Static — nothing here depends on the fetch — so the skeleton
  * renders it too and the badge doesn't jump width when data lands.
  *
- * `Coins` is the app's established credit glyph: PackList (the credit packs
- * this links to), CreditsPage, the admin Credits nav and KPI all use it.
- * Keeping it is what ties the badge to its destination. Don't swap it for a
- * tier icon — Gem/Rocket are plan tiers in PlanCard, and Sparkles means AI.
- * It carries "credits" so the word only has to carry the verb, and it stays
- * visible when the label collapses on narrow screens: an icon-only CTA still
- * reads as "buy credits", a lone chevron would not.
+ * `Coins` is the app's credit glyph (PackList, CreditsPage, the admin Credits nav and
+ * KPI), so it ties the badge to its destination. Gem/Rocket are plan tiers in PlanCard
+ * and Sparkles means AI. It stays visible when the label collapses on narrow screens,
+ * where an icon-only CTA still reads as "buy credits".
  */
 function CtaHalf({ t }: { t: T }) {
   return (
@@ -76,15 +73,11 @@ export default function UsageIndicator() {
 
   if (!isAuthenticated) return null
 
-  // One render path, not three. The destination is known before the fetch is,
-  // and the CTA half is static, so the badge renders whole and live from the
-  // first paint — only the count is ever unknown. That removes the loading
-  // → loaded structural swap (and the layout shift that came with it), and
-  // lets someone click Buy while the count is still arriving.
+  // One render path: the destination and the CTA half are known before the fetch, so the
+  // badge is whole and clickable from first paint and only the count is ever unknown.
   //
-  // `stats` also stays null when /usage fails. Same treatment: on the wizard
-  // pages this is the only route into pricing, so an API error must not delete
-  // it. The count degrades, the door stays open.
+  // `stats` also stays null when /usage fails: on the wizard pages this is the only route
+  // into pricing, so an API error must not delete it.
   const hasCount = !loading && stats !== null
 
   return (

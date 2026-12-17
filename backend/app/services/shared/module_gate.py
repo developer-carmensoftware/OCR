@@ -1,11 +1,9 @@
 """
 Module access gate for tenant request contexts.
 
-What used to live here — the `quotas`/`quota_usage` counter engine and its
-check/consume/increment trio — went away with the free-trial quota
-(migration 20260813000100). Documents are charged by
-`credit_service.consume_document()`: subscription allowance first, then the
-credit balance. There is no third pool and no counter to enforce.
+Documents are charged by `credits.consume_document()` (services/shared/credits.py):
+subscription allowance first, then the credit balance. There is no third pool and no
+counter to enforce here.
 
   assert_module_enabled() — raise ModuleDisabled if an admin turned a module off
 """

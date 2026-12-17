@@ -1,5 +1,4 @@
-"""
-GL Suggestion Service — LLM-powered GL account/department mapping suggestions.
+"""GL Suggestion Service — LLM-powered GL account/department mapping suggestions.
 
 Two entry points:
   suggest_fixed_fields()    — Credit card commission, Input Tax, Bank Account (always present)
@@ -56,26 +55,16 @@ TOOL_PAYMENT = "suggest_gl_payment_types"
 FIXED_TYPES = GLFields.FIXED_TYPES
 
 
-# ── Internal helpers ──────────────────────────────────────────────────────────
-
-
 def _by_code(items: list[dict]) -> list[dict]:
     """Carmen's master, in an order this process decides rather than one it is handed.
 
-    Everything downstream preserves input order and then truncates: `score_and_pad` sorts by
-    keyword score alone (a stable sort, so equal scores keep the order they arrived in) and
-    cuts at `limit`, `_filter_by_type` filters without reordering, and the department list is
-    sliced at 50. So the set of candidates the model is shown — and the order it sees them
-    in — was Carmen's response order, which nothing guarantees to be stable between two
-    calls. Two documents scanned minutes apart could therefore be asked slightly different
-    questions and answer differently, at `temperature=0.0`, with no bug anywhere visible.
+    Everything downstream keeps input order and then truncates (`score_and_pad` is a stable
+    sort cut at `limit`; departments are sliced at 50), and Carmen's response order is not
+    guaranteed stable between calls. Without a sort, two documents could be shown different
+    candidates and answer differently at `temperature=0.0`; `commission` is BU-wide, so an
+    odd answer, once approved, became the rule for every bank.
 
-    That is not theoretical: across seven documents against one master on 2026-09-07 the
-    fixed fields came back `GEN/6080008` six times and `307/6080008` once, and `commission`
-    is BU-wide — so the odd answer, once approved, became the rule for every bank.
-
-    Sorting here rather than inside `score_and_pad`, which AP invoice shares and which is
-    out of scope.
+    Sorted here, not in `score_and_pad`, which AP invoice shares.
     """
     return sorted(items, key=lambda i: str(i.get("code") or ""))
 
@@ -165,9 +154,6 @@ def _validate_codes(
             acc = None
         suggestions[key] = {"dept": dept, "acc": acc}
     return suggestions
-
-
-# ── Public functions ───────────────────────────────────────────────────────────
 
 
 async def suggest_fixed_fields(
@@ -323,8 +309,8 @@ async def suggest_payment_types(
         accounts, departments = _by_code(accounts), _by_code(departments)
         b_accounts = _filter_by_type(accounts, "balancesheet")
 
-        # Brand-named accounts first and never cut: sorted by code, a chart with many
-        # "Bank n Saving" accounts otherwise pushed the Visa/Master receivables past 40.
+        # Brand-named accounts first and never cut: a chart with many "Bank n Saving"
+        # accounts would push the Visa/Master receivables past the 40 cut.
         branded = [a for a in b_accounts if _account_brand(a.get("name") or "")]
         branded_codes = {a["code"] for a in branded}
         b_filtered = branded + _filter_by_keywords(
@@ -373,9 +359,9 @@ async def suggest_payment_types(
         dept_allowed = _dept_allowed_map(departments)
         suggestions = _validate_codes(data, payment_types, valid_acc, valid_dept, dept_allowed)
 
-        # A type the model left empty gets its brand's account only when exactly one
-        # exists. No generic fallback: "first bank account" for a Visa line looked like
-        # an answer and was accepted with Accept All — an empty picker asks instead.
+        # A type the model left empty gets its brand's account only when exactly one exists.
+        # No generic fallback: a "first bank account" for a Visa line gets accepted with
+        # Accept All, where an empty picker asks.
         by_brand: dict[str, list[str]] = {}
         for a in branded:
             by_brand.setdefault(_account_brand(a["name"]) or "", []).append(a["code"])

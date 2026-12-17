@@ -28,8 +28,7 @@
  *
  * **No price is typed in this file.** The plan and top-up lines, and the annual
  * discount, are written from the live catalog by `purchaseTutorial()`, so a reprice
- * is a database row and the tour follows it. (It used to list them by hand, and had
- * already dropped Lite and Micro by the time that was noticed.)
+ * is a database row and the tour follows it.
  */
 
 import {

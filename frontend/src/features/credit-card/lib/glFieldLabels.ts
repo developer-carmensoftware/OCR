@@ -9,8 +9,8 @@ import type { TKey } from '@/i18n/dict'
  * of this list is how they end up disagreeing.
  *
  * Takes `t` rather than importing it, because these are called from components and from a
- * hook, and a translate function is not something a plain module can hold — passing it in
- * is what keeps this the only copy of the list now that it is bilingual.
+ * hook, and a plain module cannot hold a translate function; passing it in keeps this the
+ * only copy of the list.
  */
 const FIXED: Record<string, TKey> = {
   commission: 'cc.glCommission',

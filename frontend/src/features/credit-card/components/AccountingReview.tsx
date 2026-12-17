@@ -141,9 +141,8 @@ export default function AccountingReview({
           variant: 'gray' as const,
         },
         {
-          // Resolved per bank, exactly as the JV and the input-tax record do — this
-          // badge is a preview of what will post, so reading the BU-wide value here
-          // showed the old wording after a per-bank one had been saved.
+          // Resolved per bank, exactly as the JV and the input-tax record do: this badge
+          // previews what will post.
           label: `Description: ${reviewDescription || '-'}`,
           variant: 'gray' as const,
         },

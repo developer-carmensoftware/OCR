@@ -38,14 +38,11 @@ const BULLET = '•'
 /**
  * Whether the tour animates, remembered per device.
  *
- * A camera that zooms and pans across a full-bleed picture is exactly the
- * large-field optical flow that makes some people motion-sick, and someone
- * feeling ill will not go looking through OS settings for relief. So: the
- * default follows `prefers-reduced-motion`, the switch is in the tour's own
- * header, and the choice sticks.
+ * A camera that zooms across a full-bleed picture can make people motion-sick. The
+ * default follows `prefers-reduced-motion`, the switch is in the tour's own header,
+ * and the choice sticks.
  *
- * A raw key, like `theme` and `lang`: this is a device-level preference about
- * the person, not tenant data.
+ * A raw key, like `theme` and `lang`: a device-level preference, not tenant data.
  */
 const CALM_KEY = 'tutorial:calm'
 

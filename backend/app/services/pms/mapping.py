@@ -28,12 +28,10 @@ _POSTABLE_TYPES = {"income", "balancesheet"}
 # Enough of the BU's own rows to show the pattern without crowding the prompt.
 _EXAMPLES = 120
 # The suggestion model thinks before it answers, and its thinking counts against max_tokens:
-# on 2026-11-10 one answer used 7,579 of 8,000 and came back cut. A day's 78 keys need about
-# 3,000 tokens of answer.
+# one answer used 7,579 of 8,000 and came back cut. A day's 78 keys need about 3,000 tokens.
 _MAX_TOKENS = 16000
-# The same model also answered cut or empty with tokens to spare, several times that day, the
-# old prompt as often as the new. A second try is cheap next to a reviewer picking 78
-# accounts by hand.
+# The model also sometimes answers cut or empty with tokens to spare. A second try is cheap
+# next to a reviewer picking 78 accounts by hand.
 _TRIES = 2
 
 
@@ -217,7 +215,7 @@ async def suggest(
     """key → {"dept", "acc", "confidence", "why"} for each new key; {} when the LLM fails.
 
     The AI sees each key under the BU's own column names, and the rows the BU has already
-    mapped, and nothing else of the day: no amounts (user decision 2026-11-10, decision-log
+    mapped, and nothing else of the day: no amounts (decision-log
     #54). Carmen's preview gives none, and the BU's own pattern is what decides a line's home.
     Only codes Carmen's chart of accounts actually has survive (`_checked`), so a
     hallucinated account never reaches the review as if it were real.
