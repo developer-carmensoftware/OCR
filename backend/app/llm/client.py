@@ -21,6 +21,7 @@ from openai import (
     APITimeoutError,
     AsyncOpenAI,
     RateLimitError,
+    Timeout,
 )
 
 from app.config import settings
@@ -154,11 +155,12 @@ _POOL: list[_KeyState] = []  # lazily populated by _get_pool() on first use
 
 def _build_client(api_key: str) -> AsyncOpenAI:
     # The OpenAI SDK default timeout is 600s: a hung request would hold an ASGI task and
-    # a DB connection for 10 minutes.
+    # a DB connection for 10 minutes. The SDK's own Timeout: since 3.46 it runs on httpx2
+    # and refuses an httpx.Timeout.
     return AsyncOpenAI(
         api_key=api_key,
         base_url=settings.openrouter_base_url,
-        timeout=httpx.Timeout(_LLM_TIMEOUT_SECONDS, connect=10.0),
+        timeout=Timeout(_LLM_TIMEOUT_SECONDS, connect=10.0),
         max_retries=0,  # retries are _with_retry + cross-key failover
     )
 
