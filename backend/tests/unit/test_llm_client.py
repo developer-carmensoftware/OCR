@@ -540,3 +540,19 @@ class TestCapacityPool:
                     "text", lambda cl: cl.chat.completions.create(), "text"
                 )
         c2.chat.completions.create.assert_not_awaited()
+
+
+def test_build_client_constructs_a_real_sdk_client():
+    """The one test here that does not mock AsyncOpenAI: the rest would pass with any
+    constructor. openai 3.46 moved to httpx2 and refused our httpx.Timeout, which 500'd
+    every extract while this file stayed green (CA-169)."""
+    from openai import AsyncOpenAI
+
+    from app.llm.client import _LLM_TIMEOUT_SECONDS, _build_client
+
+    built = _build_client("sk-test")
+
+    assert isinstance(built, AsyncOpenAI)
+    assert built.timeout.read == _LLM_TIMEOUT_SECONDS
+    assert built.timeout.connect == 10.0
+    assert built.max_retries == 0
