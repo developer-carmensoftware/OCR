@@ -138,7 +138,18 @@ def rows(real_engine, tenants):
                 }
 
     run(_seed())
-    return Rows(made)
+    yield Rows(made)
+
+    # A tenant may hold one open order (uq_credit_orders_one_open_per_tenant), so these
+    # cannot wait for the session purge: test_admin_scope.py seeds its own for BU-B.
+    async def _clean():
+        async with real_engine.begin() as conn:
+            await conn.execute(
+                text("delete from credit_orders where id = any(:ids)"),
+                {"ids": [uuid.UUID(m["order"]) for m in made.values()]},
+            )
+
+    run(_clean())
 
 
 @pytest.fixture(scope="module")
