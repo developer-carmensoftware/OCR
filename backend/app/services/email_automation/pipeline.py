@@ -18,10 +18,11 @@ import asyncio
 import logging
 import re
 import uuid
+from collections.abc import Callable
 from functools import partial
 from typing import Any
 
-from app.constants import SETTLEMENT_BANK, DocType, Module, PostType
+from app.constants import SETTLEMENT_BANK, DocType, Module
 from app.database import async_session
 from app.exceptions import (
     ExtractionError,
@@ -39,14 +40,12 @@ from app.services.credit_card import kbank_tax_summary
 from app.services.credit_card import ocr as ocr_service
 from app.services.credit_card.accounting_config import description_for, get_accounting_config
 from app.services.credit_card.extraction import finalize_extraction, mark_task_failed
-from app.services.credit_card.input_tax import build_input_tax_payload
+from app.services.credit_card.input_tax import build_input_tax_payload, input_tax_sums
 from app.services.credit_card.jv import (
     build_gljv_payload,
     build_jv_rows,
     group_key,
     is_balanced,
-    num,
-    r2,
     unmapped_payment_types,
 )
 from app.services.email_automation import credential
@@ -199,14 +198,11 @@ async def _run_document(
     # `None` there means the model never produced anything for this document, which is the
     # line between a row a human can work and a row that is only a record of a failure.
     extracted: ExtractedCreditCardData | None = None
-    # Did the AI have to invent a GL mapping on the way past? Only knowable here, and the
-    # queue needs it to tell a reviewer which documents are worth opening.
-    mapping_guessed = False
-    # WHICH rules it invented and what it put in them. The keys are what the review screen
-    # marks for checking — marking every rule because one was guessed is the same as
-    # marking none — and the values are what it *shows*, since 2026-09-04 nothing
-    # writes them to the BU's config until a human approves, so there is nowhere else for
-    # the reviewer to read them from.
+    # The GL mappings the AI had to invent on the way past, only knowable here. The keys are
+    # what the review screen marks for checking — marking every rule because one was guessed
+    # is the same as marking none — and the values are what it *shows*, since 2026-09-04
+    # nothing writes them to the BU's config until a human approves, so there is nowhere else
+    # for the reviewer to read them from.
     mapping_suggested: dict[str, dict[str, str]] = {}
     # Payment types nothing could map — the AI included. With review on these park instead
     # of failing, so the reviewer sees them as empty cells to fill rather than never seeing
@@ -220,7 +216,7 @@ async def _run_document(
     # charge. Initialised here so `_park_or_finish` can read it on any path.
     doc_type: str = DocType.FEE_INVOICE
     # AR only: how the credit side groups — saved from the mapping page.
-    ar_post_type: str = PostType.DETAIL
+    grouping: Callable[[str], str] | None = None
     # AR only: the settlement report's own page prints no tax ID, so its second factor
     # comes from the CSV sidecar instead — set below, read by `_review_flags`. True when
     # there was no matching sidecar row, not when one was checked and found fine.
@@ -249,7 +245,7 @@ async def _run_document(
                 doc_no=doc_no,
                 flags=_review_flags(
                     extracted,
-                    mapping_guessed=mapping_guessed,
+                    mapping_guessed=bool(mapping_suggested),
                     mapping_missing=mapping_missing,
                     doc_type=doc_type,
                     tin_unverified=tin_unverified,
@@ -350,7 +346,7 @@ async def _run_document(
                 )
             # The rule is the switch (decision-log #31): deactivating it is what `match_rules`
             # skips as `ingest_paused`. How it groups is the mapping page's choice, not the rule's.
-            ar_post_type = await _ar_post_type(tenant_id, bank_code)
+            grouping = partial(group_key, post_type=await _ar_post_type(tenant_id, bank_code))
         # No fee-invoice double-book guard: `match_rules` gives KBANK's two files to the KBANK
         # rule alone (decision-log #37), so no other rule can read the commission invoice
         # beside the settlement report that already books it.
@@ -470,49 +466,35 @@ async def _run_document(
         # "positive evidence only" rule `foreign_tax_id` already follows for a fee invoice
         # that never prints the buyer's TIN) — it sets `tin_unverified` instead, which
         # blocks auto-post without refusing a document that is probably fine.
-        tax_ids_to_check = list(extracted.tax_ids or [])
-        if doc_type == DocType.AR_RECONCILE:
-            merchant = kbank_tax_summary.digits_only(extracted.merchant_id)
-            csv_row = tax_summary.get(merchant) if merchant else None
-            if csv_row and csv_row.get("tax_id"):
-                tax_ids_to_check.append(csv_row["tax_id"])
-            else:
-                tin_unverified = True
-            if csv_row:
-                # Same sidecar row, a second independent check: the CSV's own fee/VAT/net
-                # and tax invoice number against what the report printed. A disagreement
-                # parks the document via the existing `warnings` flag — see
-                # `kbank_tax_summary.cross_check`.
-                extracted.warnings.extend(
-                    kbank_tax_summary.cross_check(csv_row, extracted.doc_no, extracted.total_row)
-                )
-        elif bank_code == SETTLEMENT_BANK and tax_summary:
-            # KBANK's commission tax invoice, read beside its zip's tax summary when one came
-            # (2026-10-05). The same two checks, minus `tin_unverified`: this document prints
-            # its own TIN, so a missing CSV costs it nothing. Its merchant is read off the page,
-            # else off the file's name (`E-TAX_INVOICE_CARD_<merchant>_…`).
-            merchant = kbank_tax_summary.digits_only(extracted.merchant_id) or (
-                m.group(1) if (m := _KBANK_FEE_FILE_MERCHANT.search(filename)) else ""
-            )
-            csv_row = tax_summary.get(merchant) if merchant else None
-            if csv_row:
-                if csv_row.get("tax_id"):
-                    tax_ids_to_check.append(csv_row["tax_id"])
+        #
+        # KBANK's commission tax invoice is read beside the same CSV when its zip brought one
+        # (2026-10-05), minus `tin_unverified`: it prints its own TIN, so a missing CSV costs
+        # it nothing. Its merchant is read off the page, else off the file's name.
+        merchant = kbank_tax_summary.digits_only(extracted.merchant_id)
+        if doc_type != DocType.AR_RECONCILE:
+            if bank_code != SETTLEMENT_BANK:
+                merchant = ""
+            elif not merchant and (m := _KBANK_FEE_FILE_MERCHANT.search(filename)):
+                merchant = m.group(1)
+        csv_row = tax_summary.get(merchant) or {}
+        tax_ids_to_check = list(extracted.tax_ids)
+        if csv_row.get("tax_id"):
+            tax_ids_to_check.append(csv_row["tax_id"])
+        elif doc_type == DocType.AR_RECONCILE:
+            tin_unverified = True
+        if csv_row:
+            # Same sidecar row, a second independent check: the CSV's own fee/VAT/net
+            # and tax invoice number against what the page printed. A disagreement
+            # parks the document via the existing `warnings` flag — see
+            # `kbank_tax_summary.cross_check`.
+            printed = extracted.total_row
+            if doc_type != DocType.AR_RECONCILE:
                 # Fee and VAT only: an invoice's total is fee + VAT, not the CSV's net.
-                details = extracted.details
-
-                def total(field: str) -> str:
-                    return str(r2(sum(num(getattr(d, field)) for d in details)))
-
-                extracted.warnings.extend(
-                    kbank_tax_summary.cross_check(
-                        csv_row,
-                        extracted.doc_no,
-                        ExtractedDetailRow(
-                            commis_amt=total("commis_amt"), tax_amt=total("tax_amt")
-                        ),
-                    )
-                )
+                fee, vat = input_tax_sums(extracted.details)
+                printed = ExtractedDetailRow(commis_amt=str(fee), tax_amt=str(vat))
+            extracted.warnings.extend(
+                kbank_tax_summary.cross_check(csv_row, extracted.doc_no, printed)
+            )
 
         async with async_session() as db:
             config = await get_accounting_config(db, tenant_id, bank_code)
@@ -548,21 +530,13 @@ async def _run_document(
         else:
             verdict = None
 
-        if doc_type == DocType.AR_RECONCILE:
-            # No AI suggestion on this path: a suggestion nobody has read must not become a
-            # saved rule, and only the review screen's approve step writes this bank's
-            # settlement keys (decision #3, 2026-09-22). Extending the fee invoice's
-            # guess-then-approve dance to a second document type is a separate decision
-            # from collapsing the storage, not a consequence of it.
-            mapping_missing = unmapped_payment_types(
-                extracted.details,
-                config.mappings or {},
-                grouping=partial(group_key, post_type=ar_post_type),
-            )
-            missing: list[str] = []
-        else:
-            missing = unmapped_payment_types(extracted.details, config.mappings or {})
-        if missing:
+        # No AI suggestion for a settlement report: a suggestion nobody has read must not become
+        # a saved rule, and only the review screen's approve step writes this bank's settlement
+        # keys (decision #3, 2026-09-22). Extending the fee invoice's guess-then-approve dance
+        # to a second document type is a separate decision from collapsing the storage, not a
+        # consequence of it.
+        missing = unmapped_payment_types(extracted.details, config.mappings, grouping=grouping)
+        if missing and doc_type != DocType.AR_RECONCILE:
             # Parking every document of a BU that never opened the mapping page, with
             # empty pickers and no starting point, is the worse failure. So the AI fills
             # the gap and the reviewer is handed an answer to check rather than a blank
@@ -574,16 +548,6 @@ async def _run_document(
             # unmapped payment type deserves the same suggestion a clean one gets, instead
             # of the blank pickers a `raise` upstream used to leave it with.
             try:
-                suggested = await _suggest_missing_mappings(missing, bank_code, carmen_token)
-            except CarmenAPIError:
-                # Only a dead credential escapes the suggester. With no verdict it is the
-                # honest reason and the handler below parks on it; with one, the credential
-                # is still flagged for the BU but the document keeps its own reason.
-                if verdict is None:
-                    raise
-                await _flag_dead_token(tenant_id, carmen_token)
-                suggested = {}
-            if suggested:
                 # In memory only. Saving it here made the guess the BU's own rule before
                 # anyone had looked at it, so the *second* document carrying that payment
                 # type was no longer "guessed" and auto-posted on a mapping no human ever
@@ -591,32 +555,36 @@ async def _run_document(
                 # moved to `approve_document`: a human confirming it once is what turns a
                 # suggestion into a rule, which is also what makes the review happen once
                 # per payment type rather than once per document.
-                config.mappings = {**(config.mappings or {}), **suggested}
-                mapping_guessed = True
-                mapping_suggested = suggested
-            mapping_missing = unmapped_payment_types(extracted.details, config.mappings or {})
-            # Never terminal: it falls through to the fork below, where `mapping_missing` is a
-            # flag that parks it and names the unmapped fields on the row.
+                mapping_suggested = await _suggest_missing_mappings(
+                    missing, bank_code, carmen_token
+                )
+            except CarmenAPIError:
+                # Only a dead credential escapes the suggester. With no verdict it is the
+                # honest reason and the handler below parks on it; with one, the credential
+                # is still flagged for the BU but the document keeps its own reason.
+                if verdict is None:
+                    raise
+                await _flag_dead_token(tenant_id, carmen_token)
+            missing = unmapped_payment_types(
+                extracted.details, {**config.mappings, **mapping_suggested}
+            )
+        # Never terminal: it falls through to the fork below, where `mapping_missing` is a
+        # flag that parks it and names the unmapped fields on the row.
+        mapping_missing = missing
 
         if verdict:
             raise verdict
 
-        if doc_type == DocType.AR_RECONCILE:
-            # One dict now (decision #3): commission/tax/net and this bank's credit-side
-            # keys both live in `config.mappings`. The debit legs still read it off the
-            # report's own total row, not derived from the credit rows — `is_balanced`
-            # below is therefore a real check: it compares that row's own COMM+VAT+NET
-            # against Σ THB AMT over the grouped rows, two independent readings of the
-            # same page. See `jv.build_jv_rows`'s docstring.
-            rows = build_jv_rows(
-                extracted.details,
-                config.mappings or {},
-                total_row=extracted.total_row,
-                grouping=partial(group_key, post_type=ar_post_type),
-            )
-        else:
-            rows = build_jv_rows(extracted.details, config.mappings or {})
-        if not rows or not any(r["credit"] for r in rows):
+        # A settlement report's debit legs come from its own total row, not from the credit
+        # rows, so `is_balanced` below is a real check on it: two independent readings of the
+        # same page. A fee invoice reads neither argument. See `jv.build_jv_rows`.
+        rows = build_jv_rows(
+            extracted.details,
+            config.mappings,
+            total_row=extracted.total_row,
+            grouping=grouping,
+        )
+        if not any(r["credit"] for r in rows):
             # Zero-total document: posting an empty JV is worse than stopping here.
             # The read itself succeeded, so the charge stands.
             raise _Skip("unreadable_document", "Document has no postable amounts")
@@ -649,10 +617,10 @@ async def _run_document(
         # predicate (decision-log #24).
         flags = _review_flags(
             extracted,
-            mapping_guessed=mapping_guessed,
+            mapping_guessed=bool(mapping_suggested),
             mapping_missing=mapping_missing,
             doc_type=doc_type,
-            ar_unbalanced=(not is_balanced(rows) if doc_type == DocType.AR_RECONCILE else False),
+            ar_unbalanced=not is_balanced(rows),
             tin_unverified=tin_unverified,
         )
         if not auto_post or flags:
