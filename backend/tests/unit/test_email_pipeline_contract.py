@@ -577,9 +577,13 @@ async def test_an_ordinary_park_keeps_its_task():
 # Carmen
 
 
-async def test_what_carmen_is_sent_for_a_fee_invoice():
+@pytest.mark.parametrize("rule_bank", [None, "KTC"], ids=["any bank's rule", "its own bank's rule"])
+async def test_what_carmen_is_sent_for_a_fee_invoice(rule_bank):
+    """The same JV whichever rule let the file in. Only a settlement report's lines are grouped,
+    and grouping a fee invoice's would post it with no debit side."""
     config = _config(bank_descriptions={"KTC": "Fee {Tax_Invoice_No} on {Settlement_Date}"})
-    _, p = await _run_fee(_FakeDB(), config=config)
+    rules = [{"bank_code": rule_bank, "filename_patterns": [".jpg"]}]
+    _, p = await _run_fee(_FakeDB(), config=config, rules=rules)
     payload, token = p.post_gljv.await_args.args
     assert token == "dev-tok"
     assert payload["JvhDate"].startswith("2026-01-15")
