@@ -188,6 +188,7 @@ limit 50;
 |---|---|
 | `backend/tests/unit/test_email_ingest_routing.py` | Tag extraction (incl. the Gmail-omits-`Delivered-To` case), `To:` never used as a source, `resolve_by_tag`, `foreign_tax_id`, `gmail_confirm_code`, `sender_allowed`, `match_rules` |
 | `backend/tests/unit/test_email_ingest_pipeline.py` | Happy path, `submitted_at` stamping, AI GL-mapping fill, refund behaviour, Carmen decline vs. transport failure, owner-address gate, no-rule-match cost, tax-ID parking, atomic claim dedupe, tag routing, Gmail confirm + off-Google link refusal, `run_ingest` summary/`job_runs`/unrouted alert, magic-byte gate, attachment cap, folder quoting, UID-not-sequence-number addressing, crash-mid-poll hand-back, unsupported-attachment rows, duplicate-filename disambiguation, beyond-window counting |
+| `backend/tests/unit/test_email_pipeline_contract.py` | What one document's run hands to everything around it: whose config, queue and register are read, which pool a failed read is refunded to, what the row of a stopped document still says, the JV body and token Carmen receives, and that a crash after Carmen took the JV never offers a second Approve |
 | `backend/tests/unit/test_email_settings_service.py` | Validation matrix, encrypted-password round trip, dev-token-only-in-debug, token never echoed, entitlement gates, SSRF origin, pattern requirement, bank-TIN rejection, tag lifecycle |
 | `backend/tests/integration/test_email_automation_router.py` | `_caller` shapes, rate limiting, rejection memoization, `_resolve` proof semantics, `_tenant_host` spellings, route wiring |
 | `scripts/qa/email_multibu_loadtest.py` | Many documents from many BUs in one batch, against the dev DB and a real LLM: per-BU attribution of every row written, exact charging, tokens and USD per document, serial poll throughput vs the 10-minute tick, a concurrency probe, and the overlapping-poll guard. Carmen is a dry run — five `carmen_service` calls are patched, nothing is posted |
@@ -214,7 +215,7 @@ Run the whole feature's test surface:
 
 ```bash
 cd backend && venv\Scripts\activate
-pytest tests/unit/test_email_ingest_routing.py tests/unit/test_email_ingest_pipeline.py tests/unit/test_email_settings_service.py tests/integration/test_email_automation_router.py -q
+pytest tests/unit/test_email_ingest_routing.py tests/unit/test_email_ingest_pipeline.py tests/unit/test_email_pipeline_contract.py tests/unit/test_email_settings_service.py tests/integration/test_email_automation_router.py -q
 ```
 
 If the process hangs silently at startup instead of failing, the cause is usually a stuck
