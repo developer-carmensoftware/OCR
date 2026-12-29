@@ -244,6 +244,30 @@
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
+  /* The (i)'s height, so a label without one lines up with its neighbour in the grid. */
+  min-height: 24px;
+}
+/* A small action on a field's own value, at the end of its label row. */
+.email-textbtn {
+  margin-left: auto;
+  padding: 0;
+  min-height: 24px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--primary);
+  text-align: right;
+  cursor: pointer;
+}
+.email-textbtn:hover {
+  text-decoration: underline;
+}
+.email-textbtn:focus-visible {
+  outline: 2.5px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
 }
 
 /* The explanation on demand. 24px hit area (WCAG 2.5.8) around a 14px mark, quiet until
@@ -293,13 +317,16 @@
 }
 
 /* Form controls on this page meet WCAG 1.4.11 (DESIGN.md "Border Input"); the shared
-   admin class predates that rule and stays as it is elsewhere. */
-.email-settings-page .admin-form-input {
+   admin class predates that rule and stays as it is elsewhere. The rule dialog is a portal,
+   outside the page element, so it is named too. */
+.email-settings-page .admin-form-input,
+.email-dialog .admin-form-input {
   width: 100%;
   border-color: var(--border-input);
   box-shadow: none;
 }
-.email-settings-page .admin-form-input:focus {
+.email-settings-page .admin-form-input:focus,
+.email-dialog .admin-form-input:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-glow);
 }
@@ -390,6 +417,16 @@
   color: inherit;
   font-weight: 600;
   text-underline-offset: 2px;
+}
+
+/* In the rule dialog the row is one more field: the body already pads it, and its note says
+   which files are read, which is not a warning. */
+.email-dialog .email-row {
+  padding: 0;
+  min-height: 0;
+}
+.email-dialog .email-row__note {
+  color: var(--text-2);
 }
 
 /* ── Bank rules ───────────────────────────────────────────────────────────── */
@@ -642,6 +679,10 @@
   color: var(--text-2);
 }
 .email-rules__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--border);
 }

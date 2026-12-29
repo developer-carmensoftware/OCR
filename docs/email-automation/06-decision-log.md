@@ -2224,3 +2224,36 @@ undecided").
 - Same branch: the daily token check (`email-token-health`) also re-proves the credential of
   every BU with a live PMS key, email on or not. A PMS-only BU's days stopped by a passing
   refusal now wake without a settings save (`_wake_for_new_credential`).
+
+## 64. A settings save is judged against what is stored (2026-12-29)
+
+**Status: built** (branch `fix/email-settings-audit`).
+
+**Why.** `PUT /api/v1/carmen/settings` replaces everything, and checked only the payload. An
+audit of the settings page found two faults with that one cause:
+
+- **A stale copy won.** Two people, or one person with two tabs, open the page. The second
+  save carries the rule list as it was when that tab opened, so it erased the first one's rule
+  and its PDF password, with no message.
+- **What was already stored was refused.** A BU whose package lapsed could not change
+  anything, not even switch a rule off. A KBANK settlement rule saved before `merchant_id`
+  existed (2026-10-05) blocked every edit to every other rule.
+
+**Decision.**
+- **`version` on the read, optional on the write.** It is `settings_saved_at`, which has one
+  writer (#46), so there is no migration. A mismatch is `409 settings_changed` and nothing is
+  written. The row is read `FOR UPDATE`, so two saves with the same version cannot both pass.
+  Leaving it out means no check, so Carmen changes nothing.
+- **Only a change is validated.** A rule sent back as it is stored skips its checks. Switching
+  it off is always allowed. Switching it on is a change and must pass.
+- **The package gates off→on only.** The poll checks it again for every message (FR-10), so a
+  lapsed BU still reads nothing.
+
+**Not done: merging the two edits.** A merge needs a rule for each way two edits can clash, for
+a screen a BU opens a few times a year. Reload and redo is enough.
+
+**Consequences.**
+- Two people adding the first settings of a new BU at the same moment have no row to lock. The
+  `tenant_id` primary key lets one in and the other gets an error, as before.
+- The check digit, the bank's own tax ID, the address format and the duplicate-bank rule still
+  apply to every save.

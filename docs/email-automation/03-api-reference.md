@@ -171,7 +171,8 @@ amount of junk traffic from costing a large amount of work.
 | `502` | We could not reach that Carmen at all | Transient — retry |
 | `429` | Rate limit exceeded | Back off |
 | `400` | Unknown `(host, bu)` — that BU has never signed into the OCR app, or `uri` names a host with no tenant | Fix the request; not retryable as-is |
-| `409` | Tax ID already registered to a different BU | Surface to the user — usually a copy-paste mistake |
+| `409` | Tax ID already registered to a different BU. `errors[]` names the field (`tax_id_taken`) | Surface to the user — usually a copy-paste mistake |
+| `409` `code: settings_changed` | Someone saved after the caller's copy was read (`version`, below). Nothing was saved | Read again, then redo the change |
 | `422` | Per-field validation failure | Render `errors[]` inline |
 
 `401` and `502` are deliberately distinct. `401` means the user's Carmen session expired.
@@ -202,7 +203,8 @@ Validation codes, all raised from `save_settings()` (`email_automation/ingest_se
 | `no_settlement_layout` | `rules[i].doc_type` | `ar_reconcile` on a bank with no settlement-report layout, or on a rule with no bank |
 | `unsupported_bank` | `rules[i].bank_code` | Not in the active `banks` table |
 | `duplicate_bank` | `rules[i].bank_code` | Two rules name the same bank (or two `null`/"Other" rules) |
-| `not_entitled` | `enabled` | Enabling without an active monthly package |
+| `not_entitled` | `enabled` | Switching on without an active monthly package. A BU already on whose package lapsed can still save |
+| `tax_id_taken` | `tax_ids[i]` | Registered to another BU. Arrives on a `409`, not a `422` |
 | `token_rejected` | `token` | Carmen itself returned non-200 for this token |
 | `invalid_uri` | `carmen_uri` | The **stored** origin failed the SSRF check — not something the caller can fix by resending `uri` differently |
 
@@ -213,8 +215,16 @@ a delta.** A rule's `pdf_password` field is the one exception to "whatever you s
 gets stored". Omit it to keep the existing password, send `""` to clear it, or send a value to
 set it (`_merge_rule()`, `email_automation/ingest_settings.py`).
 
+**`version` guards against a stale copy** (decision-log #64). `GET` returns it, and a `PUT`
+that sends it back is refused with `409 settings_changed` when someone has saved since. Our
+screen always sends it. A caller that leaves it out gets no check.
+
+**A save is judged against the stored row.** A rule sent back as it is stored is not
+validated again, and a lapsed package refuses only the off→on switch (`_is_stored_rule()`,
+`save_settings()`).
+
 The ingest tag is allocated inside this call and only here, the first time `enabled` is
-set `true` for a BU that doesn't already have one (`save_settings():516`). It is never
+set `true` for a BU that doesn't already have one (`save_settings()`). It is never
 reissued afterward, including across disable → re-enable or a lapsed package.
 
 ## `PUT /settings/token`
@@ -245,6 +255,7 @@ credential we deleted is still live everywhere else.
 {
   "host": "hotelgroup.carmenwork.com",
   "bu": "hq",
+  "version": "2026-12-29T08:15:00+00:00",   // opaque; null = never saved
   "enabled": true,
   "entitled": true,
   "ingest_address": "AIAGENT+a1b2c3d4@carmensoftware.com",   // null until a tag is issued

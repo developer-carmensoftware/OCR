@@ -8,6 +8,7 @@ back only in `credential.py`; see its docstring for how they are kept.
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -83,7 +84,8 @@ def is_valid_thai_tax_id(value: str) -> bool:
     Rejecting a typo at write time is the whole point of §2.4 — a wrong tax ID
     silently blocks every document at 3am instead of failing loudly here.
     """
-    if len(value) != 13 or not value.isdigit():
+    # `isascii`: `isdigit()` also accepts Thai numerals, which match no printed document.
+    if len(value) != 13 or not (value.isascii() and value.isdigit()):
         return False
     checksum = sum(int(value[i]) * (13 - i) for i in range(12))
     return int(value[12]) == (11 - checksum % 11) % 10
@@ -279,12 +281,20 @@ async def _fresh_tag(db: AsyncSession) -> str:
     raise ValidationError("Could not allocate an ingest address — please try again")
 
 
-async def get_settings(db: AsyncSession, tenant: Tenant) -> EmailIngestSettings | None:
-    return (
-        await db.execute(
-            select(EmailIngestSettings).where(EmailIngestSettings.tenant_id == tenant.id)
-        )
-    ).scalar_one_or_none()
+async def get_settings(
+    db: AsyncSession, tenant: Tenant, *, lock: bool = False
+) -> EmailIngestSettings | None:
+    query = select(EmailIngestSettings).where(EmailIngestSettings.tenant_id == tenant.id)
+    if lock:
+        query = query.with_for_update()
+    return (await db.execute(query)).scalar_one_or_none()
+
+
+def _version(row: EmailIngestSettings | None) -> str | None:
+    """Names one saved state. `settings_saved_at`, because only `save_settings` writes it."""
+    if row is None or row.settings_saved_at is None:
+        return None
+    return str(row.settings_saved_at.isoformat())
 
 
 def to_response(row: EmailIngestSettings | None, host: str, bu: str) -> dict:
@@ -293,6 +303,7 @@ def to_response(row: EmailIngestSettings | None, host: str, bu: str) -> dict:
         return {
             "host": host,
             "bu": bu,
+            "version": None,
             "enabled": False,
             "auto_post": False,
             # Null until the BU successfully enables the feature and a tag is issued.
@@ -315,6 +326,8 @@ def to_response(row: EmailIngestSettings | None, host: str, bu: str) -> dict:
     return {
         "host": host,
         "bu": bu,
+        # Opaque. Sent back on a save so one made from a stale copy is refused (#64).
+        "version": _version(row),
         "enabled": bool(row.enabled),
         # Not a blocker in any state: review mode is the *safe* one, so a BU sitting in
         # it is working as designed, not misconfigured.
@@ -411,19 +424,38 @@ async def build_settings_response(
     return body
 
 
+_ONE_ADDRESS = re.compile(r"[^\s@,;<>\"()]+@[^\s@,;<>\"().]+(\.[^\s@,;<>\"().]+)+")
+
+
 def _looks_like_email(value: str) -> bool:
-    """Enough to catch a typo, not an RFC 5322 parser.
+    """One bare address: enough to catch a typo, not an RFC 5322 parser.
 
     Deliberately loose. A rejected address here is a real address the customer cannot
     register, which costs more than a wrong one does: a wrong one only ever refuses the
     customer's own mail, visibly, in their own document history.
+
+    A separator or a bracket is not loose, though: `sender_allowed` compares whole addresses,
+    so `a@x.com;b@y.com` stored as one entry matches no header and refuses every mail.
     """
-    local, sep, domain = value.partition("@")
-    return bool(sep and local and "." in domain and not domain.endswith(".") and " " not in value)
+    return _ONE_ADDRESS.fullmatch(value) is not None
 
 
 async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> EmailIngestSettings:
-    """Replace the BU's settings wholesale (contract §2.3 — full list, not a delta)."""
+    """Replace the BU's settings wholesale (contract §2.3 — full list, not a delta).
+
+    Judged against the stored row, so a save is refused only for what it changes: a lapsed
+    package or an old rule must not block an unrelated edit (decision-log #64).
+    """
+    # Locked, so two saves that carry the same version cannot both pass the check below.
+    row = await get_settings(db, tenant, lock=True)
+    if "version" in payload.model_fields_set and payload.version != _version(row):
+        raise ConflictError(
+            "Someone else changed these settings after you opened them. "
+            "Nothing was saved. Reload to get the latest, then make your change again.",
+            code="settings_changed",
+        )
+    stored_rules: list[dict] = list(row.rules or []) if row else []
+    existing = {(r.get("bank_code") or ""): r for r in stored_rules}
     errors: list[dict] = []
 
     owner_emails = [e.strip().lower() for e in (payload.owner_emails or []) if e and e.strip()]
@@ -433,7 +465,7 @@ async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> Email
                 {
                     "field": f"owner_emails[{i}]",
                     "code": "invalid_email",
-                    "message": "That does not look like an email address",
+                    "message": f"{addr} does not look like an email address",
                 }
             )
 
@@ -449,7 +481,7 @@ async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> Email
                 {
                     "field": f"tax_ids[{i}]",
                     "code": "invalid_checksum",
-                    "message": "Tax ID must be 13 digits with a valid check digit",
+                    "message": f"{tid} is not a tax ID: 13 digits with a valid check digit",
                 }
             )
         elif tid in reserved:
@@ -468,8 +500,9 @@ async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> Email
         supported = await _active_bank_codes(db)
         seen_banks: dict[str | None, int] = {}
         for i, rule in enumerate(rules):
+            unchanged = _is_stored_rule(rule, existing.get(rule.bank_code or ""))
             # The KBANK rule has no patterns: its toggle names its files (`imap.kbank_file`).
-            if rule.bank_code != SETTLEMENT_BANK and not _clean_patterns(rule):
+            if not unchanged and rule.bank_code != SETTLEMENT_BANK and not _clean_patterns(rule):
                 errors.append(
                     {
                         "field": f"rules[{i}].filename_patterns",
@@ -481,7 +514,7 @@ async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> Email
                         ),
                     }
                 )
-            if rule.bank_code and rule.bank_code not in supported:
+            if not unchanged and rule.bank_code and rule.bank_code not in supported:
                 errors.append(
                     {
                         "field": f"rules[{i}].bank_code",
@@ -497,8 +530,10 @@ async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> Email
                         "message": f"doc_type must be one of {', '.join(DocType.ALL)}",
                     }
                 )
-            elif rule.doc_type == DocType.AR_RECONCILE and (
-                not rule.bank_code or rule.bank_code not in await _settlement_bank_codes(db)
+            elif (
+                not unchanged
+                and rule.doc_type == DocType.AR_RECONCILE
+                and (not rule.bank_code or rule.bank_code not in await _settlement_bank_codes(db))
             ):
                 # Checked here, where the switch is set, rather than discovered by the
                 # pipeline after the mail arrives: a settlement rule on a bank with no
@@ -516,7 +551,11 @@ async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> Email
                 )
             # One merchant per bank: its settlement report is `SUM_<merchant>` and nothing else,
             # so a settlement rule without one would read no file at all.
-            if rule.doc_type == DocType.AR_RECONCILE and len(digits_only(rule.merchant_id)) < 6:
+            if (
+                not unchanged
+                and rule.doc_type == DocType.AR_RECONCILE
+                and len(digits_only(rule.merchant_id)) < 6
+            ):
                 errors.append(
                     {
                         "field": f"rules[{i}].merchant_id",
@@ -550,8 +589,10 @@ async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> Email
             }
         )
     # The feature is sold, not free (§2.2). Refusing at write time is what keeps a
-    # BU from being switched on and then quietly ingesting on someone else's dime.
-    if payload.enabled and not await is_entitled(db, tenant):
+    # BU from being switched on and then quietly ingesting on someone else's dime. Only the
+    # off→on edge: one already on whose package lapsed is held by every poll instead.
+    enabling = payload.enabled and not (row and row.enabled)
+    if enabling and not await is_entitled(db, tenant):
         errors.append(
             {
                 "field": "enabled",
@@ -574,11 +615,19 @@ async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> Email
         for other in others:
             clash = set(tax_ids) & set(other.tax_ids or [])
             if clash:
+                taken = sorted(clash)[0]
+                message = f"Tax ID {taken} is already registered to another BU"
                 raise ConflictError(
-                    f"Tax ID {sorted(clash)[0]} is already registered to another BU"
+                    message,
+                    errors=[
+                        {
+                            "field": f"tax_ids[{tax_ids.index(taken)}]",
+                            "code": "tax_id_taken",
+                            "message": message,
+                        }
+                    ],
                 )
 
-    row = await get_settings(db, tenant)
     if row is None:
         row = EmailIngestSettings(tenant_id=tenant.id)
         db.add(row)
@@ -591,20 +640,19 @@ async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> Email
     if payload.enabled and not row.ingest_tag:
         row.ingest_tag = await _fresh_tag(db)
 
-    existing = {(r.get("bank_code") or ""): r for r in (row.rules or [])}
     # The off→on edge only. Mail older than this is skipped rather than replayed (see
     # `_process_message`), so re-saving unrelated settings while already on must not move
     # it — that would discard mail the poll simply had not reached yet. A fresh row is
     # `enabled=False`, so the first-ever enable stamps it too.
-    if payload.enabled and not row.enabled:
+    if enabling:
         row.enabled_at = datetime.now(UTC)
     row.enabled = bool(payload.enabled)
     # The one field here that merges rather than replaces (`SettingsIn.auto_post` says why):
     # this is the only writer left, so absent has to mean "keep", not "turn review back on".
     if payload.auto_post is not None:
         row.auto_post = bool(payload.auto_post)
-    row.owner_emails = owner_emails
-    row.tax_ids = tax_ids
+    row.owner_emails = list(dict.fromkeys(owner_emails))
+    row.tax_ids = list(dict.fromkeys(tax_ids))
     row.rules = [_merge_rule(r, existing.get(r.bank_code or "")) for r in rules]
     # The only writer: a person saving is what opens the confirmation window (#46).
     row.settings_saved_at = datetime.now(UTC)
@@ -616,6 +664,22 @@ async def save_settings(db: AsyncSession, tenant: Tenant, payload: Any) -> Email
 def _clean_patterns(incoming: Any) -> list[str]:
     """The rule's filename patterns, stripped, blanks dropped. Empty = invalid."""
     return [p.strip() for p in (incoming.filename_patterns or []) if p and p.strip()]
+
+
+def _is_stored_rule(incoming: Any, stored: dict | None) -> bool:
+    """This rule is already stored as it stands. Switching it off changes nothing here, so a
+    rule from before a check existed can always be switched off, but not back on."""
+    if stored is None or incoming.pdf_password:
+        return False
+    if incoming.is_active and not stored.get("is_active", True):
+        return False
+    merged = _merge_rule(incoming, stored)
+    keys = ["bank_sender_email", "merchant_id"]
+    if incoming.bank_code != SETTLEMENT_BANK:  # patterns there are never read
+        keys.append("filename_patterns")
+    return merged["doc_type"] == (stored.get("doc_type") or DocType.FEE_INVOICE) and all(
+        (merged.get(k) or None) == (stored.get(k) or None) for k in keys
+    )
 
 
 def _merge_rule(incoming: Any, previous: dict | None) -> dict:

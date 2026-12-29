@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
-import { seedDraft, splitList, useEmailSettings } from './useEmailSettings'
+import {
+  seedDraft,
+  splitEmails,
+  splitList,
+  splitTaxIds,
+  useEmailSettings,
+} from './useEmailSettings'
 
 vi.mock('@/features/email-settings/api/emailAutomation', async importOriginal => ({
   // EmailApiError is thrown and instanceof-checked by the hook, not stubbed.
@@ -21,6 +27,7 @@ import { CARMEN_POSTING_TOKEN_KEY } from '@/shared/api/client'
 const SETTINGS = {
   host: 'hotel.carmenwork.com',
   bu: 'hq',
+  version: 'v1',
   enabled: true,
   auto_post: true,
   ingest_address: 'AIAGENT+a1b2c3d4@carmensoftware.com',
@@ -161,6 +168,16 @@ describe('every save carries the whole rules array', () => {
     expect(sentRules().every(r => r.pdf_password === null)).toBe(true)
   })
 
+  it('clears a stored PDF password only when asked to', async () => {
+    const result = await loaded()
+    await act(async () => {
+      await result.current.saveRules(
+        result.current.draft.rules.map((r, i) => ({ ...r, clear_password: i === 1 }))
+      )
+    })
+    expect(sentRules().map(r => r.pdf_password)).toEqual([null, ''])
+  })
+
   it('sends the KBANK merchant back, and no patterns for KBANK', async () => {
     // Its toggle names its files (decision-log #37), so a stored pattern is dropped rather
     // than kept looking meaningful; the merchant is a full-replace field like any other.
@@ -225,7 +242,101 @@ describe('the dirty form', () => {
   })
 })
 
+describe('a save made from a stale copy', () => {
+  it('sends the version it was read with, and the new one after a save', async () => {
+    const result = await loaded()
+    vi.mocked(api.saveSettings).mockResolvedValueOnce({ ...SETTINGS, version: 'v2' })
+    await act(async () => {
+      await result.current.saveRules(result.current.draft.rules)
+    })
+    expect(sentBody().version).toBe('v1')
+    await act(async () => {
+      await result.current.save()
+    })
+    expect(sentBody().version).toBe('v2')
+  })
+
+  it('sends none to a server that did not give one', async () => {
+    const { version: _version, ...old } = SETTINGS
+    vi.mocked(api.getSettings).mockResolvedValue(old as api.EmailSettings)
+    const result = await loaded()
+    await act(async () => {
+      await result.current.save()
+    })
+    expect('version' in sentBody()).toBe(false)
+  })
+})
+
+describe('what a refusal leaves behind', () => {
+  const refuse = (field: string) =>
+    vi
+      .mocked(api.saveSettings)
+      .mockRejectedValueOnce(
+        new api.EmailApiError(422, 'no', [{ field, code: 'x', message: 'no' }])
+      )
+
+  it('goes when the field is edited or the changes are discarded', async () => {
+    const result = await loaded()
+    for (const clear of [
+      () => result.current.patch({ tax_ids: '0105536000127' }),
+      () => result.current.reset(),
+    ]) {
+      refuse('tax_ids[0]')
+      await act(async () => {
+        await result.current.save()
+      })
+      expect(result.current.fieldErrors).toHaveProperty(['tax_ids[0]'])
+      act(clear)
+      expect(result.current.fieldErrors).toEqual({})
+      expect(result.current.error).toBeNull()
+    }
+  })
+
+  it('a rule saved afterwards does not hide a page field still at fault', async () => {
+    const result = await loaded()
+    refuse('tax_ids[0]')
+    await act(async () => {
+      await result.current.save()
+    })
+    await act(async () => {
+      await result.current.saveRules(result.current.draft.rules)
+    })
+    expect(result.current.fieldErrors).toHaveProperty(['tax_ids[0]'])
+  })
+})
+
+it('a bank list or credential status that could not be read says so', async () => {
+  vi.mocked(api.getBankCodes).mockRejectedValue(new Error('429'))
+  vi.mocked(api.getToken).mockRejectedValue(new Error('429'))
+  const result = await loaded()
+  expect(result.current.banksFailed).toBe(true)
+  expect(result.current.tokenStatus).toBeNull()
+})
+
+describe('splitTaxIds and splitEmails', () => {
+  it('reads tax IDs the way they are pasted', () => {
+    const two = ['0105536000127', '0994000165510']
+    expect(splitTaxIds('0105536000127\t0994000165510')).toEqual(two)
+    expect(splitTaxIds('0105536000127;0994000165510')).toEqual(two)
+    expect(splitTaxIds('0105536000127 0994000165510 0105536000127')).toEqual(two)
+    expect(splitTaxIds('0-1055-36000-12-7, 0 9940 00165 51 0')).toEqual(two)
+  })
+
+  it('reads addresses the way a mail program copies them', () => {
+    const two = ['a@x.com', 'b@y.com']
+    expect(splitEmails('a@x.com;b@y.com')).toEqual(two)
+    expect(splitEmails('a@x.com b@y.com\na@x.com')).toEqual(two)
+    expect(splitEmails('Accounts Team <a@x.com>; <b@y.com>')).toEqual(two)
+    // Not an address: kept, so the server can refuse it by name.
+    expect(splitEmails('nope')).toEqual(['nope'])
+  })
+})
+
 describe('splitList', () => {
+  it('keeps a space inside a filename pattern, and a repeated one once', () => {
+    expect(splitList('Tax Invoice, MDR, MDR')).toEqual(['Tax Invoice', 'MDR'])
+  })
+
   it('takes commas or new lines, and drops the gaps', () => {
     expect(splitList('a@x.com, b@x.com\nc@x.com')).toEqual(['a@x.com', 'b@x.com', 'c@x.com'])
     // A trailing separator is what someone mid-typing leaves behind — never an empty entry.
@@ -256,6 +367,7 @@ describe('seedDraft', () => {
       bank_sender_email: '',
       filename_patterns: 'MDR, Commission',
       pdf_password: '',
+      clear_password: false,
       is_active: true,
       doc_type: 'ar_reconcile',
       merchant_id: '451005282039001',
@@ -293,10 +405,15 @@ describe('the posting token Carmen sends with the link', () => {
 
   it('says so when it cannot be stored, and keeps it until a token is set', async () => {
     sessionStorage.setItem(CARMEN_POSTING_TOKEN_KEY, 'fresh')
-    vi.mocked(api.putToken).mockRejectedValueOnce(new Error('Carmen rejected this token'))
+    vi.mocked(api.putToken).mockRejectedValueOnce(
+      new api.EmailApiError(422, 'Carmen rejected this token')
+    )
     const result = await loaded()
 
-    expect(result.current.tokenError).toBe('Carmen rejected this token')
+    expect(result.current.tokenError).toEqual({
+      message: 'Carmen rejected this token',
+      refused: true,
+    })
     expect(sessionStorage.getItem(CARMEN_POSTING_TOKEN_KEY)).toBe('fresh')
     expect(result.current.settings).not.toBeNull()
 
@@ -312,6 +429,14 @@ describe('the posting token Carmen sends with the link', () => {
     ])
     expect(sessionStorage.getItem(CARMEN_POSTING_TOKEN_KEY)).toBeNull()
     expect(result.current.tokenError).toBeNull()
+  })
+
+  it('does not call it refused when we could not ask Carmen', async () => {
+    // The server kept the credential it holds (decision #45), so posting still works.
+    sessionStorage.setItem(CARMEN_POSTING_TOKEN_KEY, 'fresh')
+    vi.mocked(api.putToken).mockRejectedValueOnce(new api.EmailApiError(502, 'unreachable'))
+    const result = await loaded()
+    expect(result.current.tokenError?.refused).toBe(false)
   })
 
   it('stores nothing when the link carried none', async () => {

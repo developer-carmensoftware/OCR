@@ -55,6 +55,9 @@ export interface EmailRulePayload extends Omit<EmailRule, 'has_password'> {
 export interface EmailSettings {
   host: string
   bu: string
+  /** Names the saved state this is a copy of. Goes back on a save, so one made from a stale
+   *  copy is refused. Absent from a server that predates it. */
+  version?: string | null
   enabled: boolean
   /** Whether a document we read with **nothing flagged** posts without a human. Anything
    *  flagged waits either way. Default false; see `SettingsPayload.auto_post` for the one
@@ -95,6 +98,7 @@ export interface SettingsPayload {
    *  So only the control that actually flips the switch sends it, and no unrelated save
    *  can turn review back on behind the customer's back (CARMEN_INTEGRATION.md §2.7). */
   auto_post?: boolean
+  version?: string | null
 }
 
 export interface TokenStatus {
@@ -142,7 +146,12 @@ async function call<T>(url: string, options: RequestInit = {}): Promise<T> {
   // Carmen's world uses.
   headers.set('Authorization', token)
 
-  const res = await fetch(resolveUrl(url), { ...options, headers })
+  let res: Response
+  try {
+    res = await fetch(resolveUrl(url), { ...options, headers })
+  } catch {
+    throw new EmailApiError(0, 'Could not reach the server. Check your connection, then try again.')
+  }
   if (res.ok) {
     return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
   }

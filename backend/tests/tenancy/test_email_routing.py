@@ -144,21 +144,18 @@ def test_registering_a_tax_id_another_bu_already_owns_is_refused(tenants):
     from app.database import async_session
     from app.exceptions import ConflictError
     from app.models.identity import Tenant
+    from app.models.schemas.email_automation import SettingsIn
     from app.services.email_automation import ingest_settings as es
 
     async def _save():
         async with async_session() as db:
             tenant = await db.get(Tenant, tenants.a)
-            payload = type(
-                "P",
-                (),
-                {
-                    "tax_ids": ["0999900000015"],  # B's number
-                    "owner_emails": ["ap@alpha.example"],
-                    "rules": None,
-                    "enabled": None,
-                },
-            )()
+            payload = SettingsIn(
+                uri="h",
+                bu="b",
+                tax_ids=["0999900000015"],  # B's number
+                owner_emails=["ap@alpha.example"],
+            )
             return await es.save_settings(db, tenant, payload)
 
     try:

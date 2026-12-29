@@ -227,7 +227,7 @@ lookup is a `400` before anything is sent anywhere.
 | `502` | we could not reach that Carmen to check → **transient**, retry |
 | `429` | more than 20 requests a minute from one IP (each one costs an outbound call to you) |
 | `400` | unknown `(host, bu)` — that BU has never signed into the OCR app, or `uri` names a host we have no tenant for |
-| `409` | tax ID already registered to another BU (§2.4) |
+| `409` | tax ID already registered to another BU (§2.4), with `errors[]` naming the field; or `code: settings_changed`, someone saved after your copy was read (§2.3, only when you send `version`) |
 | `422` | per-field validation, see the `errors[]` shape |
 
 **Please treat `401` and `502` differently on screen.** One means the user's session
@@ -250,6 +250,7 @@ GET /api/v1/carmen/settings?uri=https%3A%2F%2Fhotelgroup.carmenwork.com&bu=hq
 {
   "host": "hotelgroup.carmenwork.com",    // the stored pair, always — not the spelling sent
   "bu": "hq",
+  "version": "2026-12-29T08:15:00+00:00", // opaque; null = never saved. Optional on a write — §2.3
   "enabled": true,
   "auto_post": false,                     // false = every document waits for a human — §2.7
   "entitled": true,                       // active monthly package — authoritative
@@ -286,6 +287,7 @@ PUT /api/v1/carmen/settings
 {
   "uri": "https://hotelgroup.carmenwork.com",   // the origin sent to /auth/exchange — §1
   "bu": "hq",
+  "version": "2026-12-29T08:15:00+00:00", // OPTIONAL: the one your GET returned
   "enabled": true,
   "auto_post": true,                      // OMIT = keep what is stored — §2.7
   "tax_ids": ["0105536000127"],           // REQUIRED — see §2.4
@@ -307,6 +309,13 @@ PUT /api/v1/carmen/settings
   send `true`/`false` and it is written. Everything else here is replace-on-write, so a
   client that does not know the field would otherwise switch review back on for a customer
   who had deliberately turned it off. See §2.7.
+- **`version` is optional and guards against a stale copy.** Because a write replaces the
+  whole list, a screen opened before someone else's save would erase it. Send back the
+  `version` your `GET` returned and such a write is a `409` with `code: settings_changed`,
+  nothing saved. Leave it out and there is no check, as before (2026-12-29).
+- **A write is refused only for what it changes** (2026-12-29). A rule sent back as it is
+  stored is not validated again, so a rule from before a check existed does not block an
+  edit elsewhere. It can be switched off, but not on again until it is valid.
 - **`filename_patterns` is required and decides whether a document is processed at all.**
   Each entry is a case-insensitive **substring** of the filename (`MDR` matches
   `2026-08_MDR_report.pdf`), and **any one entry matching is enough**. An attachment that
@@ -806,8 +815,8 @@ happened", not as an error.**
 > time the settings screen opens, and which this document already declares authoritative
 > over any webhook. An event that can only ever agree with a field Carmen is about to read
 > is a second source of truth to keep in sync for no gain. The write path enforces it
-> anyway: enabling without a live package is `422 not_entitled`, and a package that lapses
-> mid-month stops the ingest loop rather than only the switch.
+> anyway: switching on without a live package is `422 not_entitled` (a BU already on can
+> still edit its settings), and a package that lapses mid-month stops the ingest loop rather than only the switch.
 
 ### 3.3 `document.posted` / `document.failed` — **proposed**
 
