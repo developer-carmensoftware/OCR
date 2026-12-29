@@ -376,6 +376,22 @@ describe('useAPExtraction', () => {
       vi.useRealTimers()
     })
 
+    it('names the AI service when the provider is what failed', async () => {
+      apiFetch.mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({ code: 'llm_unavailable' }),
+      } as unknown as Response)
+      const props = makeProps()
+      const { result } = renderHook(() => useAPExtraction(props))
+      await act(async () => {
+        await result.current.runOCR(new File(['x'], 'invoice.jpg', { type: 'image/jpeg' }))
+      })
+      expect(props.setModal).toHaveBeenCalledWith(
+        expect.objectContaining({ show: true, title: 'AI Service Unavailable' })
+      )
+    })
+
     it('does not retry a network drop either (the server may have processed it)', async () => {
       vi.useFakeTimers()
       apiFetch.mockRejectedValue(new Error('Failed to fetch'))

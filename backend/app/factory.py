@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.errors import ServerErrorMiddleware
 
 from app.config import is_wildcard_origin_regex, settings
 from app.exceptions import (
@@ -73,6 +74,18 @@ _EXCEPTION_STATUS: list[tuple] = [
 ]
 
 
+async def _unhandled_exception_handler(request: Request, exc: Exception):
+    tb = traceback.format_exc()
+    try:
+        logger.error("Unhandled exception: %s %s\n%s", request.method, request.url, tb)
+    except Exception:
+        pass
+    content: dict[str, Any] = {"detail": "Internal server error"}
+    if settings.app_debug:
+        content["traceback"] = tb
+    return JSONResponse(status_code=500, content=content)
+
+
 def create_app(lifespan=None) -> FastAPI:
     app = FastAPI(
         title="AI Bank Receipt Backend",
@@ -97,6 +110,11 @@ def create_app(lifespan=None) -> FastAPI:
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(PerformanceMiddleware)
 
+    # Starlette answers an unhandled exception outside every middleware added here, so that
+    # 500 has no CORS header and the browser reports "Failed to fetch". Answer it inside CORS.
+    # It re-raises after responding, so the server still logs the exception.
+    app.add_middleware(ServerErrorMiddleware, handler=_unhandled_exception_handler)
+
     origins = [o.strip() for o in settings.allowed_origins.split(",") if o.strip()]
     # Never allow credentials when the origin set is effectively open ("*" or a wildcard regex).
     _allow_credentials = "*" not in origins and not is_wildcard_origin_regex(
@@ -113,7 +131,7 @@ def create_app(lifespan=None) -> FastAPI:
     app.add_middleware(CORSLogMiddleware)
 
     def _error_response(exc: Exception, status: int) -> JSONResponse:
-        content: dict[str, Any] = {"detail": str(exc)}
+        content: dict[str, Any] = {"detail": getattr(exc, "public_message", None) or str(exc)}
         error_code = getattr(exc, "code", None)
         if error_code:
             content["code"] = error_code
@@ -163,17 +181,7 @@ def create_app(lifespan=None) -> FastAPI:
             continue
         app.add_exception_handler(exc_type, _make_handler(status))
 
-    @app.exception_handler(Exception)
-    async def unhandled_exception_handler(request: Request, exc: Exception):
-        tb = traceback.format_exc()
-        try:
-            logger.error("Unhandled exception: %s %s\n%s", request.method, request.url, tb)
-        except Exception:
-            pass
-        content: dict[str, Any] = {"detail": "Internal server error"}
-        if settings.app_debug:
-            content["traceback"] = tb
-        return JSONResponse(status_code=500, content=content)
+    app.add_exception_handler(Exception, _unhandled_exception_handler)
 
     app.include_router(auth_router)
     app.include_router(ocr_router)

@@ -2,7 +2,17 @@
 
 
 class LLMServiceError(RuntimeError):
-    """LLM API call failed (network, auth, rate-limit). → 503"""
+    """The LLM provider cannot serve us (network, key, rate limit, retired model). → 503
+
+    `str(exc)` is the cause, kept for the log and `ocr_tasks.error_message`; the response
+    carries `public_message` instead, and `code` lets the wizards name the AI service.
+    """
+
+    code = "llm_unavailable"
+    public_message = (
+        "The AI service is temporarily unavailable. This is not a problem with your file. "
+        "Please try again later."
+    )
 
 
 class LLMParseError(RuntimeError):

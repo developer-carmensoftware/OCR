@@ -51,11 +51,13 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     en: {
       enhancements: [
         'What\'s New Guide (AI JV Automation): The first time you visit the document queue, a guide shows what is new, where the upload button moved, and how to review documents from email and PMS. Open it again from the "How to use" button.',
+        'Clearer Scan Errors (AP Invoice Processing, AI JV Automation): When the AI service is down, the message says so instead of asking you to check your network.',
       ],
     },
     th: {
       enhancements: [
         'แนะนำสิ่งใหม่ (AI JV Automation): เมื่อเข้าคิวเอกสารครั้งแรก คู่มือจะบอกว่ามีอะไรใหม่ ปุ่มอัปโหลดย้ายไปไหน และตรวจเอกสารจากอีเมลและ PMS อย่างไร เปิดดูอีกครั้งได้จากปุ่ม "วิธีใช้"',
+        'ข้อความแจ้งข้อผิดพลาดที่ชัดเจนขึ้น (AP Invoice Processing, AI JV Automation): เมื่อบริการ AI ใช้งานไม่ได้ ข้อความจะบอกตามจริง แทนการให้ตรวจสอบเครือข่าย',
       ],
     },
   },

@@ -217,6 +217,22 @@ class TestCallVisionLlm:
                 model="test-model",
             )
 
+    @pytest.mark.parametrize(
+        ("status", "unavailable"), [(404, True), (402, True), (502, True), (400, False)]
+    )
+    async def test_provider_refusal_is_service_error_but_a_bad_request_is_not(
+        self, status, unavailable
+    ):
+        """404 is a retired model (AP Invoice, 2026-12-29); a 400 may be the document's fault."""
+        from app.exceptions import LLMServiceError
+        from app.llm.client import call_vision_llm
+
+        self.mock_client.chat.completions.create.side_effect = _status_error(status)
+
+        with pytest.raises(RuntimeError) as raised:
+            await call_vision_llm(system_prompt="sys", user_content=[], model="gone")
+        assert isinstance(raised.value, LLMServiceError) is unavailable
+
     async def test_B5_6_empty_content_raises_runtime_error(self):
         from app.llm.client import call_vision_llm
 
