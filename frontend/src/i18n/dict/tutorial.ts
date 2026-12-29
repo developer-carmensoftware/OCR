@@ -18,7 +18,7 @@ export const en = {
   'tutorial.newsMoved': 'Moved',
   'tutorial.newsQueue': 'Document queue with the status of each document',
   'tutorial.newsFind': 'Search and filters',
-  'tutorial.newsReview': 'Check and approve on one page',
+  'tutorial.newsReview': 'Review page for email and PMS documents',
   'tutorial.newsUpload': 'Upload documents button',
 } as const
 
@@ -41,6 +41,6 @@ export const th: Record<keyof typeof en, string> = {
   'tutorial.newsMoved': 'ย้ายที่',
   'tutorial.newsQueue': 'คิวเอกสารพร้อมสถานะของแต่ละเอกสาร',
   'tutorial.newsFind': 'ค้นหาและตัวกรอง',
-  'tutorial.newsReview': 'ตรวจและอนุมัติในหน้าเดียว',
+  'tutorial.newsReview': 'หน้าตรวจเอกสารจากอีเมลและ PMS',
   'tutorial.newsUpload': 'ปุ่มอัปโหลดเอกสาร',
 }
