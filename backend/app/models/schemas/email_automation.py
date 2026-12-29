@@ -59,6 +59,10 @@ class SettingsIn(BaseModel):
     # so a caller unaware of the field would otherwise switch review back on with every
     # unrelated save.
     auto_post: bool | None = None
+    # The `version` the caller's copy was read with; the save is a 409 `settings_changed`
+    # when someone has saved since (decision-log #64). **Omit = no check**, for a caller that
+    # does not track it. Null is a real value: a BU nobody has saved yet.
+    version: str | None = None
 
 
 class TokenIn(BaseModel):

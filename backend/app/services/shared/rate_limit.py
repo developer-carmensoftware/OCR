@@ -53,7 +53,7 @@ class InMemoryRateLimiter:
                 "rate_limit triggered: ip=%s window=%ss limit=%d", ip, self._window, self._max
             )
             raise RequestRateLimitExceeded(
-                "Too many login attempts. Please try again later.",
+                "Too many requests. Please try again in a minute.",
                 retry_after=int(self._window),
             )
         recent.append(now)

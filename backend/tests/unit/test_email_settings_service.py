@@ -4,9 +4,9 @@ PUT/GET /api/v1/carmen/settings (CARMEN_INTEGRATION.md §2.2/§2.3).
 
 Mocks db.execute per-call via side_effect (matching test_credit_service.py's
 style), since save_settings issues a small, fixed sequence of queries depending
-on the scenario: bank TINs (only when tax_ids are sent) → active bank codes (only
-when rules are sent) → cross-tenant conflict check → get_settings. Tag allocation
-uses db.scalar, so it is mocked separately.
+on the scenario: the BU's own row → bank TINs (only when tax_ids are sent) → active bank
+codes (only when rules are sent) → cross-tenant conflict check. Tag allocation uses
+db.scalar, so it is mocked separately.
 """
 
 from datetime import UTC, datetime
@@ -64,6 +64,7 @@ def _tenant_with_host(host="hotel.carmenwork.com", bu="hq"):
         ("010553600012", False),  # 12 digits, too short
         ("01055360001234", False),  # 14 digits, too long
         ("01055360001A3", False),  # non-digit
+        ("๐๑๐๕๕๓๖๐๐๐๑๒๗", False),  # Thai numerals: str.isdigit() says yes, no document matches
         ("", False),
     ],
 )
@@ -74,8 +75,10 @@ def test_is_valid_thai_tax_id(value, expected):
 @pytest.mark.asyncio
 async def test_enabled_without_tax_ids_raises_field_validation_error():
     payload = SettingsIn(uri="h", bu="b", enabled=True, tax_ids=[], rules=[])
+    db = AsyncMock()
+    db.execute = AsyncMock(side_effect=[_exec()])  # the BU's own row
     with pytest.raises(FieldValidationError) as exc:
-        await es.save_settings(AsyncMock(), _tenant(), payload)
+        await es.save_settings(db, _tenant(), payload)
     assert exc.value.errors[0]["field"] == "tax_ids"
     assert exc.value.errors[0]["code"] == "required"
 
@@ -89,6 +92,11 @@ async def test_enabled_without_tax_ids_raises_field_validation_error():
         ("accounting@localhost", False),  # no dot in the domain
         ("accounting@hotelgroup.", False),
         ("two words@x.com", False),
+        # Accepted once, and then matched no header: every mail the BU sent was refused.
+        ("a@x.com;b@y.com", False),
+        ("<acct@hotel.com>", False),
+        ("a@b@c.com", False),
+        ("a@.com", False),
     ],
 )
 @pytest.mark.asyncio
@@ -97,7 +105,7 @@ async def test_owner_email_is_checked_for_typos_only(value, ok):
     costs more than a wrong one, whose only effect is refusing their own mail visibly."""
     payload = SettingsIn(uri="h", bu="b", enabled=False, owner_emails=[value], tax_ids=[], rules=[])
     db = AsyncMock()
-    db.execute = AsyncMock(side_effect=[_exec(scalars=[])])  # active bank codes
+    db.execute = AsyncMock(side_effect=[_exec()])  # the BU's own row
     errors: list[dict] = []
     try:
         await es.save_settings(db, _tenant(), payload)
@@ -115,7 +123,7 @@ async def test_owner_email_is_checked_for_typos_only(value, ok):
 async def test_invalid_tax_id_checksum_raises_field_validation_error():
     payload = SettingsIn(uri="h", bu="b", enabled=False, tax_ids=["1234567890123"], rules=[])
     db = AsyncMock()
-    db.execute = AsyncMock(side_effect=[_exec(scalars=[])])  # banks.tax_id
+    db.execute = AsyncMock(side_effect=[_exec(), _exec(scalars=[])])  # own row, banks.tax_id
     with pytest.raises(FieldValidationError) as exc:
         await es.save_settings(db, _tenant(), payload)
     assert exc.value.errors[0]["field"] == "tax_ids[0]"
@@ -132,7 +140,7 @@ async def test_unsupported_bank_code_raises_field_validation_error():
         rules=[RuleIn(bank_code="FAKEBANK", filename_patterns=["MDR"])],
     )
     db = AsyncMock()
-    db.execute = AsyncMock(side_effect=[_exec(scalars=["BBL", "KTC"])])  # active bank codes
+    db.execute = AsyncMock(side_effect=[_exec(), _exec(scalars=["BBL", "KTC"])])  # own row, banks
     with pytest.raises(FieldValidationError) as exc:
         await es.save_settings(db, _tenant(), payload)
     assert exc.value.errors[0]["field"] == "rules[0].bank_code"
@@ -152,7 +160,7 @@ async def test_duplicate_bank_code_in_rules_raises_field_validation_error():
         ],
     )
     db = AsyncMock()
-    db.execute = AsyncMock(side_effect=[_exec(scalars=["BBL", "KTC"])])  # active bank codes
+    db.execute = AsyncMock(side_effect=[_exec(), _exec(scalars=["BBL", "KTC"])])  # own row, banks
     with pytest.raises(FieldValidationError) as exc:
         await es.save_settings(db, _tenant(), payload)
     assert exc.value.errors[0]["field"] == "rules[1].bank_code"
@@ -173,7 +181,7 @@ async def test_duplicate_other_rule_raises_field_validation_error():
         ],
     )
     db = AsyncMock()
-    db.execute = AsyncMock(side_effect=[_exec(scalars=[])])  # active bank codes
+    db.execute = AsyncMock(side_effect=[_exec(), _exec(scalars=[])])  # own row, banks
     with pytest.raises(FieldValidationError) as exc:
         await es.save_settings(db, _tenant(), payload)
     assert exc.value.errors[0]["code"] == "duplicate_bank"
@@ -199,6 +207,7 @@ async def test_cross_tenant_tax_id_conflict_raises_conflict_error():
     db = AsyncMock()
     db.execute = AsyncMock(
         side_effect=[
+            _exec(),  # the BU's own row
             _exec(scalars=[]),  # bank TINs — none reserved
             _exec(scalars=[other]),  # conflict check
         ]
@@ -217,10 +226,10 @@ async def test_new_row_created_with_encrypted_password():
     db = AsyncMock()
     db.execute = AsyncMock(
         side_effect=[
+            _exec(scalar_one_or_none=None),  # no existing row
             _exec(scalars=[]),  # bank TINs — none reserved
             _exec(scalars=["KTC"]),  # active bank codes
             _exec(scalars=[]),  # conflict check — no clash
-            _exec(scalar_one_or_none=None),  # get_settings — no existing row
         ]
     )
     db.scalar = AsyncMock(return_value=None)  # the candidate tag is free
@@ -309,10 +318,8 @@ async def test_existing_row_rules_replace_wholesale_password_kept_or_cleared():
     db = AsyncMock()
     db.execute = AsyncMock(
         side_effect=[
-            _exec(scalars=["KTC", "BBL"]),  # active bank codes
-            _exec(
-                scalar_one_or_none=existing
-            ),  # get_settings — row exists (no tax_ids -> no conflict check)
+            _exec(scalar_one_or_none=existing),
+            _exec(scalars=["KTC", "BBL"]),  # active bank codes (no tax_ids -> no conflict check)
         ]
     )
 
@@ -364,6 +371,7 @@ def _fake_row(**overrides):
         gmail_confirm_code=None,
         gmail_confirm_at=None,
         gmail_confirmed_at=None,
+        settings_saved_at=None,
     )
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -759,7 +767,7 @@ async def test_enabling_without_an_active_package_is_rejected(monkeypatch):
     monkeypatch.setattr(es, "is_entitled", AsyncMock(return_value=False))
     payload = SettingsIn(uri="h", bu="b", enabled=True, tax_ids=[_valid_tax_id()], rules=[])
     db = AsyncMock()
-    db.execute = AsyncMock(side_effect=[_exec(scalars=[])])  # conflict check only
+    db.execute = AsyncMock(side_effect=[_exec(), _exec(scalars=[])])  # own row, bank TINs
 
     with pytest.raises(FieldValidationError) as exc:
         await es.save_settings(db, _tenant_with_host(), payload)
@@ -897,7 +905,7 @@ async def test_a_rule_without_a_usable_filename_pattern_is_rejected(patterns):
     """An attachment matching no pattern is never extracted, so an empty list would
     switch the BU on and silently process nothing."""
     db = AsyncMock()
-    db.execute = AsyncMock(side_effect=[_exec(scalars=["KTC"])])  # active bank codes
+    db.execute = AsyncMock(side_effect=[_exec(), _exec(scalars=["KTC"])])  # own row, banks
     with pytest.raises(FieldValidationError) as exc:
         await es.save_settings(db, _tenant(), _patterns_payload(patterns))
     assert exc.value.errors[0]["field"] == "rules[0].filename_patterns"
@@ -908,7 +916,7 @@ async def test_a_rule_without_a_usable_filename_pattern_is_rejected(patterns):
 async def test_patterns_are_stripped_and_blanks_dropped_before_storing():
     existing = SimpleNamespace(tenant_id=uuid4(), enabled=False, tax_ids=[], rules=[])
     db = AsyncMock()
-    db.execute = AsyncMock(side_effect=[_exec(scalars=["KTC"]), _exec(scalar_one_or_none=existing)])
+    db.execute = AsyncMock(side_effect=[_exec(scalar_one_or_none=existing), _exec(scalars=["KTC"])])
     row = await es.save_settings(db, _tenant(), _patterns_payload(["  MDR ", "", "Commission"]))
     assert row.rules[0]["filename_patterns"] == ["MDR", "Commission"]
 
@@ -925,7 +933,9 @@ async def test_registering_a_banks_own_tax_id_is_rejected():
     """
     bank_tin = _valid_tax_id("010753600037")
     db = AsyncMock()
-    db.execute = AsyncMock(side_effect=[_exec(scalars=[bank_tin])])  # banks.tax_id
+    db.execute = AsyncMock(
+        side_effect=[_exec(), _exec(scalars=[bank_tin])]
+    )  # own row, banks.tax_id
     payload = SettingsIn(uri="h", bu="b", enabled=True, tax_ids=[bank_tin], rules=[])
 
     with pytest.raises(FieldValidationError) as exc:
@@ -936,11 +946,11 @@ async def test_registering_a_banks_own_tax_id_is_rejected():
 
 
 async def _save(db, tenant, *, enabled, row, tax_ids=None):
-    """save_settings with no rules, so the query sequence is bank TINs → conflict →
-    get_settings (the first two only when tax_ids are sent)."""
+    """save_settings with no rules, so the query sequence is the BU's own row → bank TINs →
+    conflict (the last two only when tax_ids are sent)."""
     tids = tax_ids if tax_ids is not None else [_valid_tax_id()]
     seq = [_exec(scalars=[]), _exec(scalars=[])] if tids else []
-    db.execute = AsyncMock(side_effect=[*seq, _exec(scalar_one_or_none=row)])
+    db.execute = AsyncMock(side_effect=[_exec(scalar_one_or_none=row), *seq])
     db.scalar = AsyncMock(return_value=None)
     payload = SettingsIn(uri="h", bu="b", enabled=enabled, tax_ids=tids, rules=[])
     return await es.save_settings(db, tenant, payload)
@@ -960,7 +970,7 @@ async def test_no_tag_is_allocated_without_an_active_package(monkeypatch):
     """The entitlement gate is what makes "only paying customers get an address" true
     with no logic of its own — allocation sits behind it."""
     monkeypatch.setattr(es, "is_entitled", AsyncMock(return_value=False))
-    row = _fake_row(ingest_tag=None)
+    row = _fake_row(enabled=False, ingest_tag=None)
     db = AsyncMock()
     with pytest.raises(FieldValidationError):
         await _save(db, _tenant(), enabled=True, row=row)
@@ -1092,6 +1102,7 @@ def test_the_settings_response_hands_doc_type_back():
         gmail_confirmed_at=None,
         gmail_confirm_code=None,
         gmail_confirm_at=None,
+        settings_saved_at=None,
         carmen_token_fp=None,
         carmen_token_verified_at=None,
         carmen_uri=None,
@@ -1140,9 +1151,10 @@ async def test_a_settlement_rule_is_validated_where_it_is_set(rule, field, code)
     db = AsyncMock()
     db.execute = AsyncMock(
         side_effect=[
+            _exec(),
             _exec(scalars=["KBANK", "SCB"]),
             _exec(scalars=["KBANK"]),
-        ]  # active, settlement
+        ]  # own row, active, settlement
     )
     with pytest.raises(FieldValidationError) as exc:
         await es.save_settings(db, _tenant(), _settings(rule))
@@ -1159,7 +1171,7 @@ async def test_the_kbank_rule_needs_no_filename_pattern():
     existing = SimpleNamespace(tenant_id=uuid4(), enabled=False, tax_ids=[], rules=[])
     db = AsyncMock()
     db.execute = AsyncMock(
-        side_effect=[_exec(scalars=["KBANK"]), _exec(scalar_one_or_none=existing)]
+        side_effect=[_exec(scalar_one_or_none=existing), _exec(scalars=["KBANK"])]
     )
     row = await es.save_settings(
         db, _tenant(), _settings(RuleIn(bank_code="KBANK", doc_type="fee_invoice"))
@@ -1174,7 +1186,9 @@ async def test_the_kbank_rule_needs_no_filename_pattern():
 async def test_a_settlement_rule_needs_its_merchant(merchant, code):
     """Its file is `SUM_<merchant>` and nothing else, so without one it reads nothing."""
     db = AsyncMock()
-    db.execute = AsyncMock(side_effect=[_exec(scalars=["KBANK"]), _exec(scalars=["KBANK"])])
+    db.execute = AsyncMock(
+        side_effect=[_exec(), _exec(scalars=["KBANK"]), _exec(scalars=["KBANK"])]
+    )
     rule = RuleIn(bank_code="KBANK", doc_type="ar_reconcile", merchant_id=merchant)
     with pytest.raises(FieldValidationError) as exc:
         await es.save_settings(db, _tenant(), _settings(rule))
@@ -1208,9 +1222,131 @@ def test_the_settings_response_hands_the_merchant_back():
         gmail_confirmed_at=None,
         gmail_confirm_code=None,
         gmail_confirm_at=None,
+        settings_saved_at=None,
         carmen_token_fp=None,
         carmen_token_verified_at=None,
         carmen_uri=None,
     )
     body = es.to_response(row, "hotel.carmenwork.com", "hq")
     assert [r["merchant_id"] for r in body["rules"]] == ["451005282039001", None]
+
+
+# What a save may refuse: only what it changes (decision-log #64)
+
+
+def _stored(**over):
+    return _fake_row(settings_saved_at=datetime(2026, 12, 29, 8, 0, tzinfo=UTC), **over)
+
+
+def _save_db(row, *results):
+    db = AsyncMock()
+    db.execute = AsyncMock(side_effect=[_exec(scalar_one_or_none=row), *results])
+    return db
+
+
+@pytest.mark.asyncio
+async def test_a_lapsed_bu_that_is_already_on_may_still_edit(monkeypatch):
+    """The package gates switching on. Every poll checks it again, so nothing is read unpaid."""
+    monkeypatch.setattr(es, "is_entitled", AsyncMock(return_value=False))
+    row = _stored(enabled=True, rules=[])
+    payload = SettingsIn(
+        uri="h", bu="b", enabled=True, tax_ids=[_valid_tax_id()], owner_emails=["a@hotel.com"]
+    )
+    await es.save_settings(_save_db(row, _exec(), _exec()), _tenant(), payload)
+    assert row.owner_emails == ["a@hotel.com"]
+
+
+LEGACY_KBANK = {"bank_code": "KBANK", "filename_patterns": ["KB1P"], "doc_type": "ar_reconcile"}
+
+
+@pytest.mark.asyncio
+async def test_an_untouched_legacy_rule_does_not_block_a_change_to_another():
+    row = _stored(
+        enabled=False,
+        tax_ids=[],
+        rules=[dict(LEGACY_KBANK), {"bank_code": "GONE", "filename_patterns": ["x"]}],
+    )
+    db = _save_db(row, _exec(scalars=["KBANK", "KTC"]), _exec(scalars=["KBANK"]))
+    payload = _settings(
+        # As the settings page sends it back: no patterns on KBANK, "" for no merchant.
+        RuleIn(bank_code="KBANK", doc_type="ar_reconcile", merchant_id="", is_active=False),
+        RuleIn(bank_code="GONE", filename_patterns=["x"], doc_type="fee_invoice", merchant_id=""),
+        RuleIn(bank_code="KTC", filename_patterns=["MDR"]),
+    )
+    await es.save_settings(db, _tenant(), payload)
+    assert [(r["bank_code"], r["is_active"]) for r in row.rules] == [
+        ("KBANK", False),
+        ("GONE", True),
+        ("KTC", True),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("was_active", "change"),
+    [(True, {"bank_sender_email": "k@kbank.com"}), (False, {"is_active": True})],
+    ids=["edited", "switched on"],
+)
+async def test_a_legacy_rule_that_is_edited_must_become_valid(was_active, change):
+    row = _stored(enabled=False, tax_ids=[], rules=[{**LEGACY_KBANK, "is_active": was_active}])
+    db = _save_db(row, _exec(scalars=["KBANK"]), _exec(scalars=["KBANK"]))
+    edited = RuleIn(bank_code="KBANK", doc_type="ar_reconcile", **change)
+    with pytest.raises(FieldValidationError) as exc:
+        await es.save_settings(db, _tenant(), _settings(edited))
+    assert [e["field"] for e in exc.value.errors] == ["rules[0].merchant_id"]
+
+
+@pytest.mark.asyncio
+async def test_a_save_from_a_stale_copy_is_refused_and_writes_nothing():
+    row = _stored(enabled=False, tax_ids=[], rules=[LEGACY_KBANK])
+    db = _save_db(row)
+    payload = SettingsIn(uri="h", bu="b", version="2026-12-29T07:00:00+00:00")
+    with pytest.raises(ConflictError) as exc:
+        await es.save_settings(db, _tenant(), payload)
+    assert exc.value.code == "settings_changed"
+    assert row.rules == [LEGACY_KBANK]
+    db.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_version_a_read_returned_saves_and_leaving_it_out_skips_the_check():
+    row = _stored(enabled=False, tax_ids=[], rules=[])
+    version = es.to_response(row, "h", "b")["version"]
+    await es.save_settings(_save_db(row), _tenant(), SettingsIn(uri="h", bu="b", version=version))
+    assert es.to_response(row, "h", "b")["version"] != version  # the save moved it
+    await es.save_settings(_save_db(row), _tenant(), SettingsIn(uri="h", bu="b"))
+
+
+@pytest.mark.asyncio
+async def test_a_bu_first_saved_by_someone_else_is_also_a_stale_copy():
+    """`version: null` is what a never-saved BU reads, and is not the same as leaving it out."""
+    db = _save_db(_stored(enabled=False, tax_ids=[], rules=[]))
+    with pytest.raises(ConflictError):
+        await es.save_settings(db, _tenant(), SettingsIn(uri="h", bu="b", version=None))
+    fresh = _save_db(None)
+    fresh.add = MagicMock()
+    await es.save_settings(fresh, _tenant(), SettingsIn(uri="h", bu="b", version=None))
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_names_the_value_and_a_repeated_one_is_stored_once():
+    good, bad = _valid_tax_id(), "0105536000128"
+    payload = SettingsIn(uri="h", bu="b", tax_ids=[good, bad], owner_emails=["nope"])
+    with pytest.raises(FieldValidationError) as exc:
+        await es.save_settings(_save_db(None, _exec()), _tenant(), payload)
+    messages = {e["field"]: e["message"] for e in exc.value.errors}
+    assert bad in messages["tax_ids[1]"] and "nope" in messages["owner_emails[0]"]
+
+    row = _stored(enabled=False, rules=[])
+    payload = SettingsIn(uri="h", bu="b", tax_ids=[good, good], owner_emails=["A@x.co", "a@x.co"])
+    await es.save_settings(_save_db(row, _exec(), _exec()), _tenant(), payload)
+    assert (row.tax_ids, row.owner_emails) == ([good], ["a@x.co"])
+
+
+@pytest.mark.asyncio
+async def test_a_tax_id_clash_names_its_field():
+    tid = _valid_tax_id()
+    db = _save_db(None, _exec(), _exec(scalars=[SimpleNamespace(tax_ids=[tid])]))
+    with pytest.raises(ConflictError) as exc:
+        await es.save_settings(db, _tenant(), SettingsIn(uri="h", bu="b", tax_ids=[tid]))
+    assert [(e["field"], e["code"]) for e in exc.value.errors] == [("tax_ids[0]", "tax_id_taken")]

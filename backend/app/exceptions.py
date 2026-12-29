@@ -81,7 +81,16 @@ class NotFoundError(RuntimeError):
 
 
 class ConflictError(RuntimeError):
-    """Resource is in a state that conflicts with the requested action. → 409"""
+    """Resource is in a state that conflicts with the requested action. → 409
+
+    `code` and `errors` (the 422 `errors[]` shape) go out in the body when a caller has to
+    tell one conflict from another, or knows the field that caused it.
+    """
+
+    def __init__(self, message: str, *, code: str | None = None, errors: list[dict] | None = None):
+        self.code = code
+        self.errors = errors
+        super().__init__(message)
 
 
 class InsufficientCredits(RuntimeError):
