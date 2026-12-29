@@ -1331,6 +1331,20 @@ describe('the first-visit tour', () => {
     await waitFor(() => expect(tour()).not.toBeNull())
   })
 
+  it('opens on the update and ends on Get started, which closes it', async () => {
+    mount([doc()])
+    await waitFor(() => expect(tour()).not.toBeNull(), { timeout: 5000 })
+    const has = (name: RegExp) => within(tour()!).queryByRole('heading', { name })
+    expect(has(/อัปเดตใหม่แล้ว|has been updated/)).not.toBeNull()
+
+    fireEvent.click(tour()!.querySelector('.tut-pips li:last-child button')!)
+    await waitFor(() => expect(has(/เริ่มใช้งานกันเลย|get started/)).not.toBeNull())
+    const start = tour()!.querySelector('.tut-nav button:last-child')!
+    expect(start.textContent).toMatch(/^(เริ่มใช้งาน|Get started)$/)
+    fireEvent.click(start)
+    await waitFor(() => expect(tour()).toBeNull())
+  })
+
   it('waits for consent, which a dialog would cover', async () => {
     consented = false
     mount([doc()])

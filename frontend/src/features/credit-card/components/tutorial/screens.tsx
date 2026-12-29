@@ -5,17 +5,47 @@
  * on the product's class names, because `ReviewQueue`, `ReviewDocument` and `JvEditor` fetch.
  */
 
-import { CheckCircle2, Settings, Sparkles, Upload, X } from 'lucide-react'
+import { CheckCircle2, GraduationCap, RefreshCw, Settings, Sparkles, Upload, X } from 'lucide-react'
 import { MockHeader, MockLang, Spot } from '@/shared/components/tutorial'
 import { FilterBar } from '@/features/credit-card/components/QueueFilters'
 import QueueRow from '@/features/credit-card/components/QueueRow'
 import { NO_NARROW } from '@/features/credit-card/api/emailReview'
 import { useT } from '@/i18n/LanguageContext'
+import type { TKey } from '@/i18n/dict'
 import { fmt } from '@/shared/lib/format'
 import { DEMO_JV, DEMO_ROWS } from './fixtures'
 import type { QueueStep } from './queue'
 
 const noop = () => {}
+
+const NEWS: { moved?: boolean; text: TKey }[] = [
+  { text: 'tutorial.newsQueue' },
+  { text: 'tutorial.newsFind' },
+  { text: 'tutorial.newsReview' },
+  { moved: true, text: 'tutorial.newsUpload' },
+]
+
+function NewsFigure() {
+  const { t } = useT()
+  return (
+    <div className="tut-news">
+      <span className="tut-news-badge">
+        <Sparkles size={14} /> {t('tutorial.newsBadge')}
+      </span>
+      <p className="tut-news-title">{t('review.title')}</p>
+      <ul className="tut-news-list">
+        {NEWS.map(({ moved, text }) => (
+          <li key={text}>
+            <span className={`rq-pill rq-pill--${moved ? 'warn' : 'ok'}`}>
+              {t(moved ? 'tutorial.newsMoved' : 'tutorial.newsNew')}
+            </span>
+            {t(text)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 function QueueFigure() {
   const { t } = useT()
@@ -33,6 +63,15 @@ function QueueFigure() {
           <span className="rq-tab rq-tab--active">{t('review.filterAll')}</span>
         </div>
         <div className="rq-bar-actions">
+          <span className="btn-icon" role="img" aria-label={t('tutorial.howTo')}>
+            <GraduationCap size={14} />
+          </span>
+          <span className="btn-icon">
+            <RefreshCw size={14} />
+          </span>
+          <span className="btn-icon">
+            <Settings size={14} />
+          </span>
           <Spot id="upload-btn">
             <span className="btn btn-primary">
               <Upload size={14} /> {t('review.uploadDocuments')}
@@ -168,6 +207,7 @@ function ReviewFigure() {
 }
 
 export const QUEUE_FIGURES: Record<QueueStep['screen'], React.ReactElement> = {
+  news: <NewsFigure />,
   queue: <QueueFigure />,
   review: <ReviewFigure />,
 }
@@ -177,4 +217,8 @@ export const QUEUE_FIGURES: Record<QueueStep['screen'], React.ReactElement> = {
  * shrink until its text could not be read. The product's CSS stacks its tables on a phone, so
  * there the figure is phone-sized.
  */
-export const figureWidth = () => (window.matchMedia?.('(max-width: 720px)').matches ? 480 : 980)
+export function figureWidth(screen: QueueStep['screen']): number {
+  const phone = !!window.matchMedia?.('(max-width: 720px)').matches
+  if (screen === 'news') return phone ? 400 : 620
+  return phone ? 480 : 980
+}

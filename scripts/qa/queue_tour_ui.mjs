@@ -144,7 +144,7 @@ async function keyboard() {
   await page.keyboard.press('ArrowRight')
   const there = await step()
   await page.keyboard.press('ArrowLeft')
-  check('arrow keys walk the steps', there.includes('3 / 5') && (await step()).includes('2 / 5'))
+  check('arrow keys walk the steps', there.includes('3 / 7') && (await step()).includes('2 / 7'))
   const inside = await page.evaluate(() => document.querySelector('dialog.tut').contains(document.activeElement))
   check('focus is inside the tour', inside)
   await ctx.close()
@@ -185,7 +185,7 @@ async function everyStep(name, opts) {
   await page.waitForTimeout(900)
   const before = calls.length
   const count = await page.locator('.tut-pip').count()
-  check(`${name}: 5 steps`, count === 5, String(count))
+  check(`${name}: 7 steps`, count === 7, String(count))
   for (let i = 1; i <= count; i++) {
     const fit = await page.evaluate(() => {
       const r = s => document.querySelector(s)?.getBoundingClientRect()
@@ -197,12 +197,12 @@ async function everyStep(name, opts) {
         sideways: document.documentElement.scrollWidth > innerWidth || nar.scrollWidth > nar.clientWidth,
       }
     })
-    check(`${name}: step ${i} framed`, fit.ringInside && !fit.sideways && fit.ring === (i > 1 && i < 5), JSON.stringify(fit))
+    check(`${name}: step ${i} framed`, fit.ringInside && !fit.sideways && fit.ring === (i >= 3 && i <= 5), JSON.stringify(fit))
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${name}-${i}.png`) })
     await page.locator('.tut-nav .btn-primary').click()
     await page.waitForTimeout(700)
   }
-  check(`${name}: Done closes it`, (await tour.count()) === 0)
+  check(`${name}: the last button closes it`, (await tour.count()) === 0)
   const during = calls.slice(before).filter(u => !/notifications|usage/.test(u))
   check(`${name}: the figures call no API`, during.length === 0, during.join(' '))
   check(`${name}: no page error`, errors.length === 0, errors.join(' | '))
