@@ -62,7 +62,7 @@
 2. **วัดบน production/QA จริง** — `#/admin/performance` มี request ของ `/suggest` แค่ 2 แถวใน 21 วัน ต้องรอ traffic ก่อนอ้างตัวเลข p50/p95
 3. **ทดสอบ E2E ในเบราว์เซอร์กับคู่ค้าที่มีประวัติ** — เส้นทาง bypass วัดระดับ service แล้ว (4 ms) แต่ E2E ผ่านเบราว์เซอร์ยังไม่ครอบคลุม
 4. ~~Cache GL master ฝั่ง backend~~ — **ตัดออก:** Carmen accounts+depts รวมไม่ถึง 300 ms ไม่ใช่คอขวด
-5. **เปลี่ยนโมเดล AP เป็น GA** `gemini-3.1-flash-lite` (ตอนนี้ `-preview`) — แยก PR หลัง QA; ดู [model_research_report.md](model_research_report.md) (ราคา/provider ตรวจกับ API แล้ว; benchmark ความแม่นยำยังไม่มี)
+5. ~~เปลี่ยนโมเดล AP เป็น GA~~ `gemini-3.1-flash-lite` — **ทำแล้ว 2026-12-29** เพราะ OpenRouter ถอด `-preview`; ดู [model_research_report.md](model_research_report.md)
 6. release note ประจำเดือน (`releaseNotes.ts`) — user-visible: auto-suggest ตอนเข้า Step 4
 
 ## 5. สิ่งที่ไม่ควรสัญญา

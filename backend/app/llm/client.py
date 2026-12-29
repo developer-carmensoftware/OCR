@@ -34,6 +34,8 @@ _MAX_ATTEMPTS = 3
 # A key OpenRouter refuses outright: invalid (401), out of credit (402), forbidden (403).
 # Another pooled key may be funded, so the call moves on; waiting will not revive this one.
 _DEAD_KEY_STATUSES = frozenset({401, 402, 403})
+# 404: no provider serves the model (retired, or the privacy routing leaves none).
+_MODEL_GONE_STATUS = 404
 
 # Hard timeout per LLM call: vision usually takes 2-10s; 120s covers multi-page documents.
 _LLM_TIMEOUT_SECONDS = 120.0
@@ -468,6 +470,16 @@ async def call_vision_llm(
         # 503 so the client retries, rather than a 500 that looks like our bug.
         status_code = 503
         raise LLMServiceError(f"LLM provider unavailable: {exc}") from exc
+    except APIStatusError as exc:
+        status_code = exc.status_code
+        if (
+            status_code in _DEAD_KEY_STATUSES
+            or status_code == _MODEL_GONE_STATUS
+            or status_code >= 500
+        ):
+            raise LLMServiceError(f"LLM provider unavailable: {exc}") from exc
+        # Any other 4xx may be about this document, so it is not "service unavailable".
+        raise RuntimeError(f"LLM API call failed: {exc}") from exc
     except Exception as exc:
         status_code = 500
         raise RuntimeError(f"LLM API call failed: {exc}") from exc

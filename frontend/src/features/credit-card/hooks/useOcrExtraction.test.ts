@@ -3,7 +3,10 @@ import { renderHook, act } from '@testing-library/react'
 import { useOcrExtraction } from './useOcrExtraction'
 import type { ExtractResult } from '@/shared/api/ocr'
 
-vi.mock('@/shared/api/ocr', () => ({ extractFromFile: vi.fn() }))
+vi.mock('@/shared/api/ocr', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/shared/api/ocr')>()),
+  extractFromFile: vi.fn(),
+}))
 vi.mock('@/shared/lib/toast', () => ({ showToast: vi.fn() }))
 vi.mock('@/shared/constants', () => ({
   EMPTY_DETAIL_ROW: { desc: '', amount: 0, type: '' },
@@ -153,6 +156,20 @@ describe('useOcrExtraction', () => {
       expect(props.showModal).toHaveBeenCalledWith(
         expect.objectContaining({ title: expect.stringContaining('Too Many Requests') })
       )
+      expect(props.setStep).toHaveBeenCalledWith(1)
+    })
+
+    it.each([
+      ['llm_unavailable', 503, 'AI Service Unavailable'],
+      [undefined, 500, 'Server Error'],
+    ])('a %s %i is our fault, not the file: "%s"', async (code, status, title) => {
+      extractFromFile.mockRejectedValue(Object.assign(new Error('x'), { status, code }))
+      const props = makeProps()
+      const { result } = renderHook(() => useOcrExtraction(props))
+      await act(async () => {
+        await result.current.processFile([MOCK_FILE])
+      })
+      expect(props.showModal).toHaveBeenCalledWith(expect.objectContaining({ title }))
       expect(props.setStep).toHaveBeenCalledWith(1)
     })
 

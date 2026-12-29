@@ -34,7 +34,10 @@ const ERROR_RULES: [string, RegExp][] = [
     'llmBadJson',
     /unterminated string|expecting value|expecting .{1,12} delimiter|expecting property name|extra data|invalid control character|could not read this document/i,
   ],
-  ['llmUnavailable', /timed? out|timeout|service unavailable|503|rate.?limit/i],
+  [
+    'llmUnavailable',
+    /timed? out|timeout|service unavailable|provider unavailable|503|rate.?limit/i,
+  ],
   ['quotaExhausted', /quota|credit/i],
   ['carmenDown', /carmen/i],
 ]

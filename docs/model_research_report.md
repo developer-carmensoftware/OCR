@@ -2,6 +2,8 @@
 
 > แก้ไข 2026-11-25: ราคา/context/provider ตรวจซ้ำกับ OpenRouter API (`/api/v1/models`, `/models/{id}/endpoints`) แล้ว; ผล benchmark (หัวข้อ 3) **ไม่ใช่หลักฐานพอ** ตัดสินใจเปลี่ยนโมเดลไม่ได้ ดูหมายเหตุในหัวข้อนั้น
 
+> อัปเดต 2026-12-29: OpenRouter ถอด `google/gemini-3.1-flash-lite-preview` แล้ว (404) AP Invoice จึงย้ายไป `google/gemini-3.1-flash-lite` (GA) ตารางด้านล่างเป็นข้อมูล ณ 2026-11-25
+
 ## 1. วัตถุประสงค์ (Executive Summary)
 โปรเจกต์ OCR & AP Invoice Extraction ปัจจุบันมีโมเดล AI ทำงานหลักอยู่ 3 ส่วนตามที่กำหนดใน `.env`:
 1. **Receipt / Credit Card OCR Vision**: `google/gemini-2.5-flash-lite`
