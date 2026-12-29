@@ -10,6 +10,8 @@ export const en = {
   'tutorial.calm': 'Calm',
   'tutorial.calmHint': 'Turn off the zoom between steps',
   'tutorial.buyPackage': 'Buy a package',
+  'tutorial.queueTitle': 'How to use AI JV Automation',
+  'tutorial.howTo': 'How to use',
 } as const
 
 export const th: Record<keyof typeof en, string> = {
@@ -23,4 +25,6 @@ export const th: Record<keyof typeof en, string> = {
   'tutorial.calm': 'ลดการเคลื่อนไหว',
   'tutorial.calmHint': 'ปิดการซูมระหว่างเปลี่ยนขั้นตอน',
   'tutorial.buyPackage': 'ซื้อ Package',
+  'tutorial.queueTitle': 'วิธีใช้ AI JV Automation',
+  'tutorial.howTo': 'วิธีใช้',
 }

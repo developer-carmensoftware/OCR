@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react'
 import {
   AlertTriangle,
   Archive,
   CheckCircle2,
   FileCheck2,
   FileX2,
+  GraduationCap,
   RefreshCw,
   ScanLine,
   SearchX,
@@ -33,9 +34,19 @@ import {
   type QueueRange,
   type QueueSource,
 } from '@/features/credit-card/api/emailReview'
+import { useConsented } from '@/shared/components/common/ConsentGate'
+import { markQueueTourSeen, readQueueTourSeen } from '@/features/credit-card/lib/queueTourSeen'
 import { useRowsPerPage } from '@/shared/hooks/useRowsPerPage'
 import { useT } from '@/i18n/LanguageContext'
 import type { TKey } from '@/i18n/dict'
+
+// The tour opens by itself, so a chunk that fails to load (a tab left open across a deploy)
+// must cost the tour and not the queue: without the catch it reaches the app's ErrorBoundary.
+const QueueTutorial = lazy<ComponentType<{ open: boolean; onClose: () => void }>>(() =>
+  import('@/features/credit-card/components/tutorial/QueueTutorial').catch(() => ({
+    default: () => null,
+  }))
+)
 
 // Two chips (§24): the work, and the log. Today, Posted and Not posted are rows of the
 // Filters popover (Status, Date), and Posted / Not posted light the All chip, which is
@@ -290,6 +301,15 @@ export default function ReviewQueue() {
   const [reloading, setReloading] = useState(false)
   const [openId, setOpenId] = useState(() => docIdFromHash())
   const [openPms, setOpenPms] = useState(pmsIdFromHash)
+  const consented = useConsented()
+  // First visit only, and not for a reader who followed a link to one document.
+  const [tourDue, setTourDue] = useState(() => !openId && !openPms && !readQueueTourSeen())
+  const [tourAsked, setTourAsked] = useState(false)
+  const closeTour = () => {
+    markQueueTourSeen()
+    setTourDue(false)
+    setTourAsked(false)
+  }
 
   // main.tsx renders this same component for both routes, so the hash change that opens a
   // document does not remount anything — this is what notices it.
@@ -403,6 +423,15 @@ export default function ReviewQueue() {
           <button
             type="button"
             className="btn-icon"
+            onClick={() => setTourAsked(true)}
+            aria-label={t('tutorial.howTo')}
+            title={t('tutorial.howTo')}
+          >
+            <GraduationCap size={14} />
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
             onClick={refresh}
             disabled={loading}
             aria-label={t('review.refresh')}
@@ -506,6 +535,12 @@ export default function ReviewQueue() {
             />
           )}
         </>
+      )}
+
+      {(tourAsked || (tourDue && consented)) && (
+        <Suspense fallback={null}>
+          <QueueTutorial open onClose={closeTour} />
+        </Suspense>
       )}
 
       {openPms && (

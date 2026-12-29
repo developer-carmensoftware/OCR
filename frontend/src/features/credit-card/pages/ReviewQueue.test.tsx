@@ -23,6 +23,9 @@ vi.mock('@/shared/components/common/AppHeader', () => ({
   default: ({ children }: { children?: React.ReactNode }) => <header>{children}</header>,
 }))
 
+let consented = false
+vi.mock('@/shared/components/common/ConsentGate', () => ({ useConsented: () => consented }))
+
 const api = await import('@/features/credit-card/api/emailReview')
 
 function doc(over: Partial<ReviewDocument> = {}): ReviewDocument {
@@ -1286,5 +1289,59 @@ describe('a PMS day in the queue (CA-119)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review' }))
     expect(window.location.hash).toBe('#/CreditCardOCR/review?pms=p1')
     window.location.hash = '#/CreditCardOCR'
+  })
+})
+
+describe('the first-visit tour', () => {
+  const TOUR = /AI JV Automation/
+  const tour = () => screen.queryByRole('dialog', { name: TOUR })
+  const howTo = () => screen.getByRole('button', { name: /^(วิธีใช้|How to use)$/ })
+  const closeTour = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /ปิดคู่มือ|Close tutorial/ }))
+    await waitFor(() => expect(tour()).toBeNull())
+  }
+  /** Long enough for the lazy chunk, which an earlier test has already loaded. */
+  const settle = async () => {
+    await waitFor(() => expect(api.listActivity).toHaveBeenCalled())
+    await new Promise(r => setTimeout(r, 50))
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    window.location.hash = '#/CreditCardOCR'
+    consented = true
+  })
+  afterEach(() => {
+    consented = false
+    localStorage.clear()
+    window.location.hash = ''
+  })
+
+  it('opens by itself once, then only from the button', async () => {
+    const first = mount([doc()])
+    await waitFor(() => expect(tour()).not.toBeNull(), { timeout: 5000 })
+    await closeTour()
+    first.unmount()
+
+    mount([doc()])
+    await settle()
+    expect(tour()).toBeNull()
+
+    fireEvent.click(howTo())
+    await waitFor(() => expect(tour()).not.toBeNull())
+  })
+
+  it('waits for consent, which a dialog would cover', async () => {
+    consented = false
+    mount([doc()])
+    await settle()
+    expect(tour()).toBeNull()
+  })
+
+  it('stays out of the way of a link to one document', async () => {
+    window.location.hash = '#/CreditCardOCR/review?pms=p1'
+    mount([doc()])
+    await settle()
+    expect(tour()).toBeNull()
   })
 })
