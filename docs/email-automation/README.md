@@ -77,7 +77,7 @@ this folder adds the two cron-only routes that neither of the other documents co
 | Path | Role |
 |---|---|
 | `backend/app/services/email_automation/ingest.py` | The IMAP poll and forwarding-confirmation sweep: routes each attachment to its BU and hands it to the pipeline |
-| `backend/app/services/email_automation/pipeline.py` | One document end to end: open, charge, extract, GL-map, post — `_run_document()` and its refund boundary |
+| `backend/app/services/email_automation/pipeline.py` | One document end to end: open, charge, extract, GL-map, post — `_run_document()` is the outline, one function per step below it; `_charge_and_extract()` is the refund boundary |
 | `backend/app/services/email_automation/ledger.py` | Every `email_documents` state write: claim, park, finish, dedupe, `_review_flags()` |
 | `backend/app/services/email_automation/review.py` | The human's two verbs: `approve_document()` / `reject_document()` |
 | `backend/app/services/email_automation/ingest_settings.py` | Settings store and its validation, tag allocation, tax-ID checks, readiness |

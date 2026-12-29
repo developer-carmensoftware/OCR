@@ -172,6 +172,7 @@ class _Patches:
         open_password: str | None = None,
         open_side_effect=None,
         possibly_posted: str | None = None,
+        **collaborators: AsyncMock,
     ):
         self.extracted = extracted
         self.config = config
@@ -194,14 +195,24 @@ class _Patches:
         # posted. The patch is stopped by the time `_run` returns, so reaching for
         # `ingest.carmen.post_gljv` afterwards finds the real function again.
         self.post_gljv = AsyncMock(return_value=carmen_result, side_effect=carmen_side_effect)
+        self.assert_module_enabled = AsyncMock(return_value=None)
+        self.create_task = AsyncMock(return_value=MagicMock(id=uuid4()))
+        self.finalize_extraction = AsyncMock(return_value=extracted)
+        self.mark_task_failed = AsyncMock()
+        self.get_accounting_config = AsyncMock(return_value=config)
+        # Any of them can be replaced by name, for a test that needs one to answer by its
+        # arguments, to fail, or to run for real.
+        for name, mock in collaborators.items():
+            assert hasattr(self, name), f"_Patches has no collaborator called {name}"
+            setattr(self, name, mock)
         self._stack = []
 
     def __enter__(self):
         patches = [
-            patch.object(pipeline, "assert_module_enabled", AsyncMock(return_value=None)),
+            patch.object(pipeline, "assert_module_enabled", self.assert_module_enabled),
             patch.object(pipeline, "consume_document", self.consume_document),
             patch.object(pipeline, "refund_document", self.refund_document),
-            patch.object(pipeline, "create_task", AsyncMock(return_value=MagicMock(id=uuid4()))),
+            patch.object(pipeline, "create_task", self.create_task),
             patch.object(pipeline.ocr_service, "extract_stateless", self.extract),
             patch.object(pipeline, "_open_or_fail", self.open_or_fail),
             patch.object(ingest.es, "foreign_tax_id", self.foreign_tax_id),
@@ -209,10 +220,10 @@ class _Patches:
             patch.object(ingest.credential, "mark_token_unverified", self.mark_token_unverified),
             patch.object(pipeline, "_post_input_tax", self.post_input_tax),
             patch.object(pipeline, "_stamp_input_tax", self.stamp_input_tax),
-            patch.object(pipeline, "finalize_extraction", AsyncMock(return_value=self.extracted)),
-            patch.object(pipeline, "mark_task_failed", AsyncMock()),
+            patch.object(pipeline, "finalize_extraction", self.finalize_extraction),
+            patch.object(pipeline, "mark_task_failed", self.mark_task_failed),
             patch.object(pipeline, "_mark_submitted", self.mark_submitted),
-            patch.object(pipeline, "get_accounting_config", AsyncMock(return_value=self.config)),
+            patch.object(pipeline, "get_accounting_config", self.get_accounting_config),
             patch.object(pipeline, "_suggest_missing_mappings", self.suggest),
             patch.object(pipeline.carmen, "post_gljv", self.post_gljv),
         ]

@@ -342,7 +342,7 @@ async def approve_document(
         # sent, and it once let one BU stamp another's card (DEF-2).
         await _mark_submitted(tenant_id, task_id)
         # The settlement report files this claim itself (decision #28) — see
-        # `_run_document`'s identical call for why `total_row`, not `extracted.details`,
+        # `pipeline._post`'s identical call for why `total_row`, not `extracted.details`,
         # is what has anything to sum for this document type.
         ar_input_tax_details = [extracted.total_row] if extracted.total_row else []
         tax_details = ar_input_tax_details if doc_type == DocType.AR_RECONCILE else None

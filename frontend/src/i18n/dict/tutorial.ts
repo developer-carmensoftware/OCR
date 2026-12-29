@@ -10,6 +10,16 @@ export const en = {
   'tutorial.calm': 'Calm',
   'tutorial.calmHint': 'Turn off the zoom between steps',
   'tutorial.buyPackage': 'Buy a package',
+  'tutorial.queueTitle': "What's new in AI JV Automation",
+  'tutorial.howTo': 'How to use',
+  'tutorial.start': 'Get started',
+  'tutorial.newsBadge': 'New update',
+  'tutorial.newsNew': 'New',
+  'tutorial.newsMoved': 'Moved',
+  'tutorial.newsQueue': 'Document queue with the status of each document',
+  'tutorial.newsFind': 'Search and filters',
+  'tutorial.newsReview': 'Review page for email and PMS documents',
+  'tutorial.newsUpload': 'Upload documents button',
 } as const
 
 export const th: Record<keyof typeof en, string> = {
@@ -23,4 +33,14 @@ export const th: Record<keyof typeof en, string> = {
   'tutorial.calm': 'ลดการเคลื่อนไหว',
   'tutorial.calmHint': 'ปิดการซูมระหว่างเปลี่ยนขั้นตอน',
   'tutorial.buyPackage': 'ซื้อ Package',
+  'tutorial.queueTitle': 'มีอะไรใหม่ใน AI JV Automation',
+  'tutorial.howTo': 'วิธีใช้',
+  'tutorial.start': 'เริ่มใช้งาน',
+  'tutorial.newsBadge': 'อัปเดตใหม่',
+  'tutorial.newsNew': 'ใหม่',
+  'tutorial.newsMoved': 'ย้ายที่',
+  'tutorial.newsQueue': 'คิวเอกสารพร้อมสถานะของแต่ละเอกสาร',
+  'tutorial.newsFind': 'ค้นหาและตัวกรอง',
+  'tutorial.newsReview': 'หน้าตรวจเอกสารจากอีเมลและ PMS',
+  'tutorial.newsUpload': 'ปุ่มอัปโหลดเอกสาร',
 }

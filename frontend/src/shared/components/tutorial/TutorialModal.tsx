@@ -72,9 +72,11 @@ interface Props {
    * with it" — so `onClick` is only for what the module wants to do first.
    */
   finish?: { label: string; onClick?: () => void }
+  /** The last step's footer button, already translated. "Done" when omitted. */
+  doneLabel?: string
 }
 
-export default function TutorialModal({ open, onClose, title, steps, finish }: Props) {
+export default function TutorialModal({ open, onClose, title, steps, finish, doneLabel }: Props) {
   const { t, lang } = useT()
   const systemReduce = useReducedMotion()
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -320,7 +322,7 @@ export default function TutorialModal({ open, onClose, title, steps, finish }: P
             className="btn btn-sm btn-primary"
             onClick={() => (isLast ? requestClose() : go(index + 1))}
           >
-            {isLast ? t('tutorial.done') : t('tutorial.next')}
+            {isLast ? (doneLabel ?? t('tutorial.done')) : t('tutorial.next')}
             {!isLast && <ChevronRight size={14} />}
           </button>
         </div>

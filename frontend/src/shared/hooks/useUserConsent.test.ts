@@ -40,4 +40,20 @@ describe('useUserConsent', () => {
     expect(result.current.showConsent).toBe(false)
     expect(spy).not.toHaveBeenCalled()
   })
+
+  it('is never consented between a login and the server answer', async () => {
+    vi.spyOn(consentApi, 'getConsentStatus').mockResolvedValue(false)
+    const seen: boolean[] = []
+    const { result, rerender } = renderHook(
+      ({ u }: { u: AuthUser | null }) => {
+        const consent = useUserConsent(u)
+        if (u) seen.push(consent.consented)
+        return consent
+      },
+      { initialProps: { u: null as AuthUser | null } }
+    )
+    rerender({ u: user })
+    await waitFor(() => expect(result.current.showConsent).toBe(true))
+    expect(seen).not.toContain(true)
+  })
 })

@@ -126,8 +126,8 @@ call), `credit_ledger` (the charge, and any refund), and one `job_runs` row per 
 ## `reason_code` taxonomy
 
 Everything else in this folder points back to this table. It was cross-checked against
-every raise site in `_run_document()` / `_open_or_fail()` and the three `except` clauses at
-`email_automation/pipeline.py`.
+every `_Skip` raised in `email_automation/pipeline.py` and the `except` clauses at the foot of
+its `_run_document()`.
 
 | `reason_code` | Raised from | Charged first? | Refunded? | Final `status` |
 |---|---|---|---|---|
@@ -181,7 +181,7 @@ crash, and it stays a red row on `Not posted`.
 customer had paid for and left re-scanning the same file by hand as the only recovery. Now the
 reading is kept, the reason is recorded on the row, and the document lands in the queue,
 where a person can clear it. `_park_or_finish()` in
-`_run_document` is the whole of that rule.
+`pipeline.py` is the whole of that rule.
 
 Three post-extraction cases stay terminal, each for its own reason:
 
@@ -189,12 +189,12 @@ Three post-extraction cases stay terminal, each for its own reason:
   (`_mark_submitted` and `_post_input_tax` both run past that point), and an Approve button
   on a JV already in Carmen's books invites a double post.
 - The **refund boundary** stays terminal because the money went back and there is no reading to park.
-  `extracted` is dropped there before the re-raise, so that is true by construction.
+  `_charge_and_extract()` only ever returns the reading, so that is true by construction.
 - **`_already_pending`** stays terminal because the reviewable copy is already in the queue, and parking a
   second would put two identical rows in front of the reviewer. This is the only `_Skip`
   raised with `reviewable=False`.
 
-The single exception is the **refund boundary** in `_run_document()`: the `try` wrapping
+The single exception is the **refund boundary**, `_charge_and_extract()`: the `try` wrapping
 `create_task` + `extract_stateless` + `finalize_extraction`. Everything in it can fail
 without the model ever running, for example a dead pool connection or an OpenRouter socket that never
 opened. That is our failure to deliver, so the credit goes back. `_Skip` therefore
