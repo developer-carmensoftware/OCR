@@ -28,7 +28,13 @@ describe('queue tour figures', () => {
   // The reader looks for the bold words on the screen, so a renamed button must fail here.
   it.each(['en', 'th'] as const)('every label quoted in %s is on a figure', lang => {
     localStorage.setItem('lang', lang)
-    const screenText = QUEUE_TUTORIAL.map(s => mount(s).container.textContent).join(' ')
+    const screenText = QUEUE_TUTORIAL.map(s => {
+      const { container } = mount(s)
+      const named = [...container.querySelectorAll('[aria-label]')].map(e =>
+        e.getAttribute('aria-label')
+      )
+      return [container.textContent, ...named].join(' ')
+    }).join(' ')
     const quoted = QUEUE_TUTORIAL.flatMap(s => s[lang].body).flatMap(line =>
       [...line.matchAll(/\*\*(.+?)\*\*/g)].map(m => m[1].replace(/:$/, ''))
     )

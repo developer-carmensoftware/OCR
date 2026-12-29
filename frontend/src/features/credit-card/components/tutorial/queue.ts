@@ -1,35 +1,66 @@
 /**
- * Narration for the "How to use AI JV Automation" tour, shown from #/CreditCardOCR.
+ * Narration for the "What's new in AI JV Automation" tour, shown from #/CreditCardOCR.
  *
- * Every sentence has to hold for a BU with email or PMS on or off, with auto-post on or off,
- * and for someone who never saw the old upload-first screen.
+ * Written for someone who last saw the upload page there (prod before 0.1.2). "New" is only
+ * for what that version did not have. Once those readers know the queue, drop the first step
+ * and the "New" and "Moved" headings.
+ *
+ * Every sentence has to hold with email or PMS on or off, and with auto-post on or off.
  *
  * A bold phrase is a label on the screen, in the reader's language, and `screens.test.tsx`
  * fails when a figure does not show it.
  */
 
-import { ClipboardCheck, Inbox, ListChecks, Search, Upload } from 'lucide-react'
+import {
+  ClipboardCheck,
+  Inbox,
+  ListChecks,
+  PartyPopper,
+  Rocket,
+  Search,
+  Upload,
+} from 'lucide-react'
 import type { TutorialStepDefinition } from '@/shared/components/tutorial'
 
-export type QueueStep = TutorialStepDefinition & { screen: 'queue' | 'review' }
+export type QueueStep = TutorialStepDefinition & { screen: 'news' | 'queue' | 'review' }
 
 export const QUEUE_TUTORIAL: QueueStep[] = [
+  {
+    screen: 'news',
+    icon: PartyPopper,
+    en: {
+      title: 'New update',
+      heading: 'AI JV Automation has been updated',
+      body: [
+        'The first page and the way you check documents have changed.',
+        'Take a short look at what is new, and where the things you already use have moved.',
+      ],
+    },
+    th: {
+      title: 'อัปเดตใหม่',
+      heading: 'AI JV Automation อัปเดตใหม่แล้ว',
+      body: [
+        'หน้าแรกและวิธีตรวจเอกสารเปลี่ยนไปจากเดิม',
+        'ใช้เวลาดูสั้น ๆ ว่ามีอะไรใหม่ และของเดิมย้ายไปอยู่ตรงไหน',
+      ],
+    },
+  },
   {
     screen: 'queue',
     icon: Inbox,
     en: {
-      title: 'The document queue',
-      heading: 'AI JV Automation opens on the document queue',
+      title: 'New: the document queue',
+      heading: 'New: the first page is a document queue',
       body: [
-        'Documents you scan yourself are listed here.',
+        'It used to open on the upload page. Now you see your list of documents first.',
         'If your business unit uses email or PMS, documents from there arrive in this list too.',
       ],
     },
     th: {
-      title: 'คิวเอกสาร',
-      heading: 'หน้าแรกของ AI JV Automation คือคิวเอกสาร',
+      title: 'ใหม่: คิวเอกสาร',
+      heading: 'ใหม่: หน้าแรกเป็นคิวเอกสาร',
       body: [
-        'เอกสารที่ท่านสแกนเองจะแสดงอยู่ในหน้านี้',
+        'เดิมเปิดมาเจอหน้าอัปโหลด ตอนนี้เปิดมาเห็นรายการเอกสารก่อน',
         'ถ้าหน่วยธุรกิจของท่านเปิดใช้อีเมลหรือ PMS เอกสารจากช่องทางนั้นจะเข้ามาในรายการเดียวกัน',
       ],
     },
@@ -39,14 +70,17 @@ export const QUEUE_TUTORIAL: QueueStep[] = [
     spot: 'upload-btn',
     icon: Upload,
     en: {
-      title: 'Scan a document',
-      heading: 'To scan a document yourself, start here',
-      body: ['Click **Upload documents** to open the scan page and choose your file.'],
+      title: 'Moved: upload',
+      heading: 'Moved: uploading starts from this button',
+      body: [
+        'Click **Upload documents** to open the scan page.',
+        'The 4 scanning steps are the same as before.',
+      ],
     },
     th: {
-      title: 'สแกนเอกสาร',
-      heading: 'สแกนเอกสารเอง เริ่มที่ปุ่มนี้',
-      body: ['คลิก **อัปโหลดเอกสาร** เพื่อเปิดหน้าสแกน แล้วเลือกไฟล์ของท่าน'],
+      title: 'ย้ายที่: การอัปโหลด',
+      heading: 'ย้ายที่: การอัปโหลดอยู่ที่ปุ่มนี้',
+      body: ['คลิก **อัปโหลดเอกสาร** เพื่อเปิดหน้าสแกน', 'ขั้นตอนการสแกน 4 ขั้นยังเหมือนเดิม'],
     },
   },
   {
@@ -54,8 +88,8 @@ export const QUEUE_TUTORIAL: QueueStep[] = [
     spot: 'queue-table',
     icon: ListChecks,
     en: {
-      title: 'Read the status',
-      heading: 'See which documents are waiting for you',
+      title: 'New: document status',
+      heading: 'New: see the status of every document',
       body: [
         '• **Review:** not posted yet. The **Detail** column says what to check.',
         '• **Ready to post:** the system found nothing that needs fixing.',
@@ -63,8 +97,8 @@ export const QUEUE_TUTORIAL: QueueStep[] = [
       ],
     },
     th: {
-      title: 'อ่านสถานะ',
-      heading: 'ดูว่าเอกสารใดรอท่านอยู่',
+      title: 'ใหม่: สถานะเอกสาร',
+      heading: 'ใหม่: เห็นสถานะของทุกเอกสาร',
       body: [
         '• **รอตรวจ:** ยังไม่ได้โพสต์ ช่อง **รายละเอียด** บอกว่าต้องตรวจอะไร',
         '• **พร้อมโพสต์:** ระบบไม่พบจุดที่ต้องแก้',
@@ -77,16 +111,16 @@ export const QUEUE_TUTORIAL: QueueStep[] = [
     spot: 'queue-find',
     icon: Search,
     en: {
-      title: 'Find a document',
-      heading: 'Find an earlier document',
+      title: 'New: search',
+      heading: 'New: find earlier documents',
       body: [
         'Search by document number, file name or bank under the **All** tab.',
         'Click **Filter** to narrow the list by status, source, bank or date.',
       ],
     },
     th: {
-      title: 'ค้นหาเอกสาร',
-      heading: 'ค้นหาเอกสารก่อนหน้า',
+      title: 'ใหม่: ค้นหา',
+      heading: 'ใหม่: ค้นหาเอกสารย้อนหลังได้',
       body: [
         'ค้นหาด้วยเลขที่เอกสาร ชื่อไฟล์ หรือธนาคาร ในแท็บ **ทั้งหมด**',
         'คลิก **ตัวกรอง** เพื่อกรองตามสถานะ แหล่งที่มา ธนาคาร หรือวันที่',
@@ -97,25 +131,45 @@ export const QUEUE_TUTORIAL: QueueStep[] = [
     screen: 'review',
     icon: ClipboardCheck,
     en: {
-      title: 'Check and approve',
-      heading: 'Check the document, then approve it',
+      title: 'New: check and approve',
+      heading: 'New: check and correct accounts on one page',
       body: [
         'Click **Review** on a waiting document to open it.',
-        '• Check the amounts and accounts. The **AI** tag marks an account the AI chose.',
+        '• The **AI** tag marks an account the AI chose. Check it before you approve.',
         '• An account you correct is remembered for the next document.',
         '• Click **Approve and post** to send it to Carmen.',
         'If you click **Reject**, the document does not post and its credit is not refunded.',
       ],
     },
     th: {
-      title: 'ตรวจและอนุมัติ',
-      heading: 'ตรวจเอกสาร แล้วอนุมัติ',
+      title: 'ใหม่: ตรวจและอนุมัติ',
+      heading: 'ใหม่: ตรวจและแก้บัญชีได้ในหน้าเดียว',
       body: [
         'คลิก **ตรวจสอบ** ที่เอกสารที่รออยู่เพื่อเปิดดู',
-        '• ตรวจยอดเงินและบัญชี ป้าย **AI** คือบัญชีที่ AI เลือกให้',
+        '• ป้าย **AI** คือบัญชีที่ AI เลือกให้ ตรวจก่อนอนุมัติ',
         '• บัญชีที่ท่านแก้จะถูกจำไว้ใช้กับเอกสารถัดไป',
         '• คลิก **อนุมัติและโพสต์** เพื่อส่งเข้า Carmen',
         'ถ้าคลิก **ปฏิเสธ** เอกสารจะไม่ถูกโพสต์ และไม่คืนเครดิต',
+      ],
+    },
+  },
+  {
+    screen: 'queue',
+    icon: Rocket,
+    en: {
+      title: 'Get started',
+      heading: "You're ready. Let's get started",
+      body: [
+        'Click **Upload documents**, or open a document that is waiting for review.',
+        'To see this again, click **How to use**, the graduation cap beside the refresh button.',
+      ],
+    },
+    th: {
+      title: 'เริ่มใช้งาน',
+      heading: 'พร้อมแล้ว เริ่มใช้งานกันเลย',
+      body: [
+        'เริ่มจากคลิก **อัปโหลดเอกสาร** หรือเปิดเอกสารที่รอตรวจ',
+        'ถ้าอยากดูอีกครั้ง คลิก **วิธีใช้** ไอคอนหมวกรับปริญญาข้างปุ่มรีเฟรช',
       ],
     },
   },

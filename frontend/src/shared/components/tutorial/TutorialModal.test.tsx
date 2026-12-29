@@ -138,6 +138,16 @@ describe('TutorialModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    [undefined, 'Done'],
+    ['Get started', 'Get started'],
+  ])('names the last button (%s) only on the last step', (doneLabel, shown) => {
+    render(<TutorialModal open onClose={noop} title="Guide" steps={STEPS} doneLabel={doneLabel} />)
+    expect(screen.queryByRole('button', { name: shown })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /next/i }))
+    expect(screen.getByRole('button', { name: shown })).toBeInTheDocument()
+  })
+
   it('shows the finish action only on the last step', () => {
     const onClick = vi.fn()
     render(
