@@ -25,7 +25,15 @@
  *
  * English only, as CLAUDE.md makes English the default for a new surface.
  */
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import {
   AlertTriangle,
@@ -104,6 +112,26 @@ function jumpTo(id: string) {
   if (!el) return
   el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   el.focus({ preventScroll: true })
+}
+
+/** Asks before the tab closes or reloads on unsaved work. */
+function useUnloadWarning(active: boolean) {
+  useEffect(() => {
+    if (!active) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [active])
+}
+
+/** One failed request in a sentence. A status with one cause gets our words for it, since the
+ *  server's detail only repeats them. */
+function describeError(err: { status: number; message: string }): string {
+  if (err.status === 401)
+    return 'Carmen did not accept your sign-in. Reopen this page from Carmen to continue.'
+  if (err.status === 502) return 'Could not reach your Carmen to check your sign-in. Try again.'
+  if (err.status === 429) return 'Too many requests. Wait a minute, then try again.'
+  return err.message
 }
 
 /** Errors whose field starts with `prefix` (`tax_ids`, `rules[1].filename_patterns`),
@@ -217,7 +245,7 @@ function RuleRow({
           <span className="email-rule__bank">
             <span className="email-rule__code">{rule.bank_code || 'Other'}</span>
             <span className="email-rule__bankname">
-              {rule.bank_code ? bank?.name || 'Bank' : 'Any other bank'}
+              {rule.bank_code ? bank?.name : 'Any other bank'}
             </span>
             {ruleErrors.length > 0 && <span className="email-rule__alert">Needs attention</span>}
           </span>
@@ -241,6 +269,7 @@ function RuleRow({
           <ChevronRight className="email-rule__chevron" size={16} aria-hidden="true" />
         </button>
         <Switch
+          id={`email-rule-active-${index}`}
           checked={rule.is_active}
           disabled={saving}
           ariaLabel={`Rule ${n} active`}
@@ -277,6 +306,7 @@ function RuleDialog({
   errorIndex,
   initial,
   banks,
+  taken,
   errors,
   serverError,
   saving,
@@ -291,21 +321,30 @@ function RuleDialog({
   errorIndex: number
   initial: RuleDraft
   banks: BankCode[]
+  /** Bank codes the other rules use ('' = Other). One rule per bank. */
+  taken: string[]
   errors: Record<string, string>
   serverError: string | null
   saving: boolean
   onSave: (rule: RuleDraft) => Promise<boolean>
   onRemove: () => Promise<boolean>
-  onClose: () => void
+  /** `attempted`: this dialog's last save was refused, so what it reported goes with it. */
+  onClose: (attempted: boolean) => void
 }) {
   const [rule, setRule] = useState<RuleDraft>(initial)
   /** A page-level error is this dialog's to show only once this dialog has tried to save. */
   const [attempted, setAttempted] = useState(false)
+  /** Fields changed since the last save: what the server said about them is out of date. */
+  const [edited, setEdited] = useState<string[]>([])
   const dialogRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  const formId = useId()
   const isNew = index === null
   const prefix = `rules[${errorIndex}]`
-  const ruleErrors = Object.keys(errors).filter(f => f.startsWith(prefix))
+  const liveErrors = Object.fromEntries(
+    Object.entries(errors).filter(([f]) => !edited.some(k => f.startsWith(`${prefix}.${k}`)))
+  )
+  const ruleErrors = Object.keys(liveErrors).filter(f => f.startsWith(prefix))
   const touched = JSON.stringify(rule) !== JSON.stringify(initial)
   const isKbank = rule.bank_code === RECONCILE_BANK
   const reconciling = isKbank && rule.doc_type === 'ar_reconcile'
@@ -324,11 +363,21 @@ function RuleDialog({
   // every other bank still needs a pattern.
   const canSave =
     !saving &&
+    !taken.includes(rule.bank_code) &&
     (isKbank
       ? !reconciling || rule.merchant_id.replace(/\D/g, '').length >= 6
       : splitList(rule.filename_patterns).length > 0)
   const fieldId = (name: string) => `email-rule-dialog-${name}`
-  const set = (part: Partial<RuleDraft>) => setRule(prev => ({ ...prev, ...part }))
+  const set = (part: Partial<RuleDraft>) => {
+    setRule(prev => ({ ...prev, ...part }))
+    setEdited(prev => [...prev, ...Object.keys(part)])
+  }
+  // A stored password belongs to its bank: the server keeps it by bank code, so it does not
+  // follow the rule to another one.
+  const sameBank = rule.bank_code === initial.bank_code
+  const hasStored = rule.has_password && sameBank
+  const listed = banks.some(b => b.code === rule.bank_code)
+  useUnloadWarning(touched)
 
   // Open on the first field; give the keyboard back to the opener on close (unmount).
   useEffect(() => {
@@ -338,8 +387,20 @@ function RuleDialog({
   }, [])
 
   const close = () => {
+    // The save is already on its way, so there is nothing left to discard.
+    if (saving) return
     if (touched && !window.confirm('Discard this rule?')) return
-    onClose()
+    onClose(attempted)
+  }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!canSave) return
+    setAttempted(true)
+    setEdited([])
+    if (await onSave(rule)) onClose(false)
+    // Refused: the button was disabled mid-save, so focus fell out of the box.
+    else dialogRef.current?.focus()
   }
   const closeRef = useRef(close)
   useEffect(() => {
@@ -397,7 +458,7 @@ function RuleDialog({
           </h2>
         </header>
 
-        <div className="email-dialog__body">
+        <form id={formId} className="email-dialog__body" noValidate onSubmit={e => void submit(e)}>
           {attempted && !saving && serverError && ruleErrors.length === 0 && (
             <p className="email-dialog__error" role="alert">
               {serverError}
@@ -405,7 +466,9 @@ function RuleDialog({
           )}
           <div className="email-rule__grid">
             <div className="email-field">
-              <label htmlFor={fieldId('bank')}>Bank</label>
+              <div className="email-label-row">
+                <label htmlFor={fieldId('bank')}>Bank</label>
+              </div>
               <select
                 id={fieldId('bank')}
                 className="admin-form-input"
@@ -418,14 +481,21 @@ function RuleDialog({
                   })
                 }
               >
-                <option value="">Other (detect from the document)</option>
+                <option value="" disabled={taken.includes('')}>
+                  Other (detect from the document){taken.includes('') && ' (has a rule)'}
+                </option>
+                {/* A bank missing from the list still shows as itself, never as Other. */}
+                {rule.bank_code && !listed && (
+                  <option value={rule.bank_code}>{rule.bank_code}</option>
+                )}
                 {banks.map(b => (
-                  <option key={b.code} value={b.code}>
+                  <option key={b.code} value={b.code} disabled={taken.includes(b.code)}>
                     {b.code} · {b.name}
+                    {taken.includes(b.code) && ' (has a rule)'}
                   </option>
                 ))}
               </select>
-              <FieldError errors={errors} prefix={`${prefix}.bank_code`} />
+              <FieldError errors={liveErrors} prefix={`${prefix}.bank_code`} />
             </div>
 
             {/* KBANK's rule is a toggle, not a pattern list (decision-log #37): off reads
@@ -457,7 +527,7 @@ function RuleDialog({
                     onChange={on => set({ doc_type: on ? 'ar_reconcile' : 'fee_invoice' })}
                   />
                 </div>
-                <FieldError errors={errors} prefix={`${prefix}.doc_type`} />
+                <FieldError errors={liveErrors} prefix={`${prefix}.doc_type`} />
               </div>
             )}
 
@@ -480,7 +550,7 @@ function RuleDialog({
                   value={rule.merchant_id}
                   onChange={e => set({ merchant_id: e.target.value })}
                 />
-                <FieldError errors={errors} prefix={`${prefix}.merchant_id`} />
+                <FieldError errors={liveErrors} prefix={`${prefix}.merchant_id`} />
               </div>
             )}
 
@@ -496,17 +566,27 @@ function RuleDialog({
                 id={fieldId('sender')}
                 className="admin-form-input"
                 type="email"
-                placeholder="kmerchant@kasikornbank.com"
+                placeholder="noreply@bank.com"
                 value={rule.bank_sender_email}
                 onChange={e => set({ bank_sender_email: e.target.value })}
               />
-              <FieldError errors={errors} prefix={`${prefix}.bank_sender_email`} />
+              <FieldError errors={liveErrors} prefix={`${prefix}.bank_sender_email`} />
             </div>
 
             <div className="email-field">
               <div className="email-label-row">
                 <label htmlFor={fieldId('password')}>PDF password</label>
                 <InfoTip label="About PDF password" text="Only if the bank locks the file." />
+                {hasStored && !rule.pdf_password && (
+                  <button
+                    type="button"
+                    className="email-textbtn"
+                    aria-label={`${rule.clear_password ? 'Keep' : 'Remove'} stored password`}
+                    onClick={() => set({ clear_password: !rule.clear_password })}
+                  >
+                    {rule.clear_password ? 'Keep' : 'Remove'}
+                  </button>
+                )}
               </div>
               {/* A stored password is state, not explanation, so it shows in the field. */}
               <input
@@ -514,11 +594,23 @@ function RuleDialog({
                 className="admin-form-input"
                 type="password"
                 autoComplete="new-password"
-                placeholder={rule.has_password ? 'Stored. Leave blank to keep it.' : undefined}
+                placeholder={
+                  !hasStored
+                    ? undefined
+                    : rule.clear_password
+                      ? 'Removed when you save.'
+                      : 'Stored. Leave blank to keep it.'
+                }
                 value={rule.pdf_password}
                 onChange={e => set({ pdf_password: e.target.value })}
               />
-              <FieldError errors={errors} prefix={`${prefix}.pdf_password`} />
+              {rule.has_password && !sameBank && !rule.pdf_password && (
+                <p className="email-help">
+                  The stored password was for {initial.bank_code || 'Other'}. Type this bank&apos;s
+                  if it has one.
+                </p>
+              )}
+              <FieldError errors={liveErrors} prefix={`${prefix}.pdf_password`} />
             </div>
 
             {!isKbank && (
@@ -539,17 +631,17 @@ function RuleDialog({
                   value={rule.filename_patterns}
                   onChange={e => set({ filename_patterns: e.target.value })}
                 />
-                <FieldError errors={errors} prefix={`${prefix}.filename_patterns`} />
+                <FieldError errors={liveErrors} prefix={`${prefix}.filename_patterns`} />
               </div>
             )}
           </div>
 
           {otherErrors.map(f => (
             <p key={f} className="email-error" role="alert">
-              {errors[f]}
+              {liveErrors[f]}
             </p>
           ))}
-        </div>
+        </form>
 
         <footer className="email-dialog__foot">
           {!isNew && (
@@ -560,7 +652,7 @@ function RuleDialog({
               onClick={async () => {
                 if (!window.confirm(`Remove the ${initial.bank_code || 'Other'} rule?`)) return
                 setAttempted(true)
-                if (await onRemove()) onClose()
+                if (await onRemove()) onClose(false)
                 else dialogRef.current?.focus()
               }}
             >
@@ -571,17 +663,7 @@ function RuleDialog({
           <Button size="sm" onClick={close} disabled={saving}>
             Cancel
           </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={!canSave}
-            onClick={async () => {
-              setAttempted(true)
-              if (await onSave(rule)) onClose()
-              // Refused: the button was disabled mid-save, so focus fell out of the box.
-              else dialogRef.current?.focus()
-            }}
-          >
+          <Button type="submit" form={formId} size="sm" variant="primary" disabled={!canSave}>
             {saving ? 'Saving…' : isNew ? 'Add rule' : 'Save rule'}
           </Button>
         </footer>
@@ -620,15 +702,48 @@ export default function EmailSettings() {
   /** The rule dialog: closed, a new rule (`index: null`), or the rule at `index`. */
   const [dialog, setDialog] = useState<{ index: number | null } | null>(null)
 
-  // Closing or reloading the tab. Its one in-app link (Back to queue) asks on its own click.
+  // Closing or reloading the tab. The in-app links ask on their own click (`askToLeave`).
   // ponytail: the browser's Back button is a hashchange, which nothing guards — add a router
   // guard if someone loses an edit that way.
+  useUnloadWarning(dirty)
+  const askToLeave = (e: MouseEvent) => {
+    if (dirty && !window.confirm('Leave without saving your changes?')) e.preventDefault()
+  }
+
+  const err = ctrl.error
+  // Every field at fault carries its own message, so the summary only has to point at them.
+  const marked =
+    Object.keys(fieldErrors).length > 0 &&
+    Object.keys(fieldErrors).every(
+      f =>
+        /^(enabled|tax_ids|owner_emails)/.test(f) ||
+        draft.rules.some((_, i) => f.startsWith(`rules[${i}]`))
+    )
+  const problem = !err
+    ? null
+    : marked
+      ? 'Not saved. Fix the fields marked in red.'
+      : describeError(err)
+
+  // The banner sits at the top of a long page and Save at the bottom, so a refusal is also
+  // said where the user is looking. An open dialog shows its own.
+  const announced = useRef<typeof err>(null)
   useEffect(() => {
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+    if (!err || err === announced.current) return
+    announced.current = err
+    if (!settings || dialog || !problem) return
+    showToast(problem, 'error')
+    if (marked) document.querySelector('.email-error')?.scrollIntoView?.({ block: 'center' })
+  }, [err, settings, dialog, problem, marked])
+
+  // A control that is disabled while it saves, or removed by it, drops keyboard focus to the
+  // page. Put it back once the save is over.
+  const refocus = useRef<string | null>(null)
+  useEffect(() => {
+    if (saving || dialog || !refocus.current) return
+    if (document.activeElement === document.body) document.getElementById(refocus.current)?.focus()
+    refocus.current = null
+  }, [saving, dialog])
 
   // Every rule change saves at once (`saveRules`), so `draft.rules` is always the server's
   // list and its indexes are the ones a refusal's `rules[i]` errors name.
@@ -642,12 +757,16 @@ export default function EmailSettings() {
 
   const removeRule = async (index: number) => {
     const ok = await ctrl.saveRules(draft.rules.filter((_, i) => i !== index))
-    if (ok) showToast('Rule removed', 'success')
+    if (ok) {
+      showToast('Rule removed', 'success')
+      refocus.current = 'email-add-rule'
+    }
     return ok
   }
 
   const toggleActive = async (index: number, is_active: boolean) => {
     const name = draft.rules[index].bank_code || 'Other'
+    refocus.current = `email-rule-active-${index}`
     const ok = await ctrl.saveRules(
       draft.rules.map((r, i) => (i === index ? { ...r, is_active } : r))
     )
@@ -660,27 +779,28 @@ export default function EmailSettings() {
 
   if (ctrl.loading) return <Skeleton />
 
-  const err = ctrl.error
-  // Up here, not only on the credential card at the foot of the page: minting the token that
-  // failed to store already killed the old one, so nothing posts until this is fixed.
+  // Up here, not only on the credential card at the foot of the page: a refused token means
+  // Carmen turned down the one we held too, so nothing posts until this is fixed.
+  const tokenError = ctrl.tokenError
+  const tokenReason = tokenError?.message.replace(/\.$/, '')
   const banner = err ? (
     <div className="email-banner" role="alert" data-tone={err.status === 409 ? 'warn' : undefined}>
       <AlertTriangle size={16} aria-hidden="true" />
-      <span>
-        {err.status === 401 &&
-          'Carmen did not accept your sign-in. Reopen this page from Carmen to continue. '}
-        {err.status === 502 && 'Could not reach your Carmen to check your sign-in. Try again. '}
-        {err.status === 429 && 'Too many requests. Wait a minute, then try again. '}
-        {err.message}
-      </span>
+      <span>{problem}</span>
     </div>
   ) : (
-    ctrl.tokenError && (
-      <div className="email-banner" role="alert">
+    tokenError && (
+      <div
+        className="email-banner"
+        role="alert"
+        data-tone={tokenError.refused ? undefined : 'warn'}
+      >
         <AlertTriangle size={16} aria-hidden="true" />
         <span>
-          The posting token Carmen just sent could not be stored: {ctrl.tokenError}. Nothing will
-          post until it is. Press Reload to try again, or reopen this page from Carmen&apos;s menu.
+          The posting token Carmen just sent could not be stored: {tokenReason}.{' '}
+          {tokenError.refused
+            ? "Nothing will post until it is. Press Reload to try again, or reopen this page from Carmen's menu."
+            : 'Press Reload to try again.'}
         </span>
       </div>
     )
@@ -693,21 +813,16 @@ export default function EmailSettings() {
         actions={
           <>
             {/* The fix buttons arrive here in the queue's own tab, so the way back is a
-                link rather than the browser's Back — and it is the one exit that can ask. */}
-            <a
-              className="btn btn-outline btn-sm"
-              href="#/CreditCardOCR"
-              onClick={e => {
-                if (dirty && !window.confirm('Leave without saving your changes?')) {
-                  e.preventDefault()
-                }
-              }}
-            >
+                link rather than the browser's Back, which cannot ask first. */}
+            <a className="btn btn-outline btn-sm" href="#/CreditCardOCR" onClick={askToLeave}>
               Back to queue
             </a>
             <Button
               size="sm"
-              onClick={() => void ctrl.reload()}
+              onClick={() => {
+                if (dirty && !window.confirm('Reload and lose your unsaved changes?')) return
+                void ctrl.reload()
+              }}
               disabled={saving}
               aria-label="Reload settings"
             >
@@ -748,11 +863,17 @@ export default function EmailSettings() {
   const entitled = settings.entitled !== false
   const token = ctrl.tokenStatus
   const tokenTone =
-    ctrl.tokenError || (token?.configured && !token.verified_at)
+    tokenError?.refused || (token?.configured && !token.verified_at)
       ? 'bad'
       : token?.configured
         ? 'ok'
         : 'warn'
+
+  // A new rule starts on Other, or on the first bank without a rule once Other has one.
+  const used = new Set(draft.rules.map(r => r.bank_code))
+  const newRule = used.has('')
+    ? { ...EMPTY_RULE, bank_code: ctrl.banks.find(b => !used.has(b.code))?.code ?? '' }
+    : EMPTY_RULE
 
   return (
     <div className="email-settings-page">
@@ -784,7 +905,7 @@ export default function EmailSettings() {
               return (
                 <li key={b}>
                   {step.href ? (
-                    <a className="email-step" href={step.href}>
+                    <a className="email-step" href={step.href} onClick={askToLeave}>
                       {step.text}
                     </a>
                   ) : (
@@ -833,8 +954,10 @@ export default function EmailSettings() {
                 so this is only ever reached if they go back to printing a code. */}
             {settings.gmail_confirm && !settings.gmail_confirmed_at && (
               <p className="email-meta" data-tone="warn">
-                Gmail asked for a confirmation code: <code>{settings.gmail_confirm.code}</code>.
-                Paste it into the forwarding screen of your own Gmail.
+                <span>
+                  Gmail asked for a confirmation code: <code>{settings.gmail_confirm.code}</code>.
+                  Paste it into the forwarding screen of your own Gmail.
+                </span>
               </p>
             )}
           </div>
@@ -856,7 +979,10 @@ export default function EmailSettings() {
               </div>
               {!entitled && !draft.enabled && (
                 <p className="email-row__note">
-                  Needs an active monthly package. <a href="#/pricing">View plans</a>
+                  Needs an active monthly package.{' '}
+                  <a href="#/pricing" onClick={askToLeave}>
+                    View plans
+                  </a>
                 </p>
               )}
               <FieldError errors={fieldErrors} prefix="enabled" />
@@ -938,10 +1064,15 @@ export default function EmailSettings() {
               size="sm"
               aria-haspopup="dialog"
               onClick={() => setDialog({ index: null })}
-              disabled={saving}
+              disabled={saving || ctrl.banksFailed}
             >
               <Plus size={14} aria-hidden="true" /> Add rule
             </Button>
+            {ctrl.banksFailed && (
+              <p className="email-help">
+                Could not load the bank list. Press Reload before adding a rule.
+              </p>
+            )}
           </div>
         </Section>
 
@@ -1009,13 +1140,15 @@ export default function EmailSettings() {
             <p className="email-cred" data-tone={tokenTone}>
               <span className="email-dot" aria-hidden="true" />
               <strong>
-                {ctrl.tokenError
+                {tokenError?.refused
                   ? 'New token from Carmen not stored'
                   : tokenTone === 'ok'
                     ? 'Connected'
                     : tokenTone === 'bad'
                       ? 'No longer accepted by Carmen'
-                      : 'Not connected'}
+                      : token
+                        ? 'Not connected'
+                        : 'Status not available'}
               </strong>
               {token?.configured && token.fingerprint && (
                 <span className="email-mono email-cred__fp">{token.fingerprint}</span>
@@ -1026,8 +1159,9 @@ export default function EmailSettings() {
             </p>
             {tokenTone !== 'ok' && (
               <p className="email-help">
-                Nothing can post until Carmen connects this business unit. Reopen this page from
-                Carmen&apos;s menu.
+                {token || tokenError?.refused
+                  ? "Nothing can post until Carmen connects this business unit. Reopen this page from Carmen's menu."
+                  : 'Could not check whether Carmen is connected. Press Reload to check again.'}
               </p>
             )}
           </div>
@@ -1056,16 +1190,20 @@ export default function EmailSettings() {
         <RuleDialog
           index={dialog.index}
           errorIndex={dialog.index ?? draft.rules.length}
-          initial={dialog.index === null ? EMPTY_RULE : draft.rules[dialog.index]}
+          initial={dialog.index === null ? newRule : draft.rules[dialog.index]}
           banks={ctrl.banks}
+          taken={draft.rules.filter((_, i) => i !== dialog.index).map(r => r.bank_code)}
           errors={fieldErrors}
-          serverError={err?.message ?? null}
+          serverError={err && describeError(err)}
           saving={saving}
           onSave={rule => saveRule(dialog.index, rule)}
           onRemove={() =>
             dialog.index === null ? Promise.resolve(false) : removeRule(dialog.index)
           }
-          onClose={() => setDialog(null)}
+          onClose={attempted => {
+            if (attempted) ctrl.clearRuleErrors()
+            setDialog(null)
+          }}
         />
       )}
     </div>

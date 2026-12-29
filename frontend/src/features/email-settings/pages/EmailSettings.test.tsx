@@ -7,6 +7,7 @@ import {
   type Draft,
   type RuleDraft,
 } from '@/features/email-settings/hooks/useEmailSettings'
+import { showToast } from '@/shared/lib/toast'
 import type { EmailRule } from '@/features/email-settings/api/emailAutomation'
 
 /**
@@ -28,8 +29,13 @@ const save = vi.fn(async () => true)
 /** The rule dialog and row switch save the whole rules list at once through this. */
 const saveRules = vi.fn(async (_rules: RuleDraft[]) => true)
 const removeToken = vi.fn()
+const reload = vi.fn()
+const clearRuleErrors = vi.fn()
 let tokenStatus: unknown = null
-let tokenError: string | null = null
+let tokenError: { message: string; refused: boolean } | null = null
+let error: { status: number; message: string } | null = null
+let banksFailed = false
+let saving = false
 let fieldErrors: Record<string, string> = {}
 let rules: EmailRule[] = []
 /** The draft the page is editing, owned here so `patch` behaves like the real hook. */
@@ -59,17 +65,20 @@ vi.mock('@/features/email-settings/hooks', async importOriginal => {
         draft,
         dirty: JSON.stringify(draft) !== JSON.stringify(seedDraft(settings as never)),
         loading: false,
-        saving: false,
-        error: null,
+        saving,
+        error,
         fieldErrors,
         host: 'hotel.carmenwork.com',
         bu: 'hq',
         tokenStatus,
         tokenError,
-        banks: [
-          { code: 'KBANK', name: 'Kasikornbank' },
-          { code: 'KTC', name: 'Krungthai Card' },
-        ],
+        banks: banksFailed
+          ? []
+          : [
+              { code: 'KBANK', name: 'Kasikornbank' },
+              { code: 'KTC', name: 'Krungthai Card' },
+            ],
+        banksFailed,
         patch: (p: Partial<Draft>) => {
           draft = { ...draft, ...p }
           rerender?.()
@@ -82,7 +91,8 @@ vi.mock('@/features/email-settings/hooks', async importOriginal => {
         },
         saveToken: vi.fn(),
         removeToken,
-        reload: vi.fn(),
+        reload,
+        clearRuleErrors,
       }
     },
   }
@@ -121,6 +131,9 @@ beforeEach(() => {
   vi.clearAllMocks()
   tokenStatus = null
   tokenError = null
+  error = null
+  banksFailed = false
+  saving = false
   fieldErrors = {}
   rules = []
   draft = seedDraft(null)
@@ -350,7 +363,126 @@ describe('a refused save', () => {
   })
 })
 
-describe('the two exits that lose something', () => {
+const KTC: EmailRule = {
+  bank_code: 'KTC',
+  bank_sender_email: null,
+  filename_patterns: ['.pdf'],
+  is_active: true,
+  has_password: true,
+}
+
+describe('a stored PDF password', () => {
+  it('can be removed', async () => {
+    mountWith([KTC])
+    openRule(1)
+    fireEvent.click(dialog().getByRole('button', { name: 'Remove stored password' }))
+    fireEvent.click(dialog().getByRole('button', { name: 'Save rule' }))
+    await waitFor(() => expect(sentRules()[0].clear_password).toBe(true))
+  })
+
+  it('is not promised to a different bank', () => {
+    mountWith([KTC])
+    openRule(1)
+    const field = () => dialog().getByLabelText('PDF password')
+    expect(field()).toHaveAttribute('placeholder', expect.stringMatching(/Stored/))
+    fireEvent.change(dialog().getByLabelText('Bank'), { target: { value: '' } })
+    expect(field()).not.toHaveAttribute('placeholder')
+    expect(dialog().getByText(/stored password was for KTC/)).toBeInTheDocument()
+  })
+})
+
+describe('the rule dialog', () => {
+  it('offers only banks without a rule', () => {
+    mountWith([KTC, { ...KTC, bank_code: null }])
+    fireEvent.click(screen.getByRole('button', { name: /Add rule/i }))
+    expect(dialog().getByLabelText('Bank')).toHaveValue('KBANK')
+    expect(dialog().getByRole('option', { name: /KTC/ })).toBeDisabled()
+    expect(dialog().getByRole('option', { name: /Other/ })).toBeDisabled()
+  })
+
+  it('shows the rule’s own bank when the bank list could not be read', () => {
+    banksFailed = true
+    mountWith([KTC])
+    expect(screen.getByText(/Could not load the bank list/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Add rule/i })).toBeDisabled()
+    openRule(1)
+    expect(dialog().getByRole('option', { name: 'KTC' })).toHaveProperty('selected', true)
+  })
+
+  it('saves on Enter', async () => {
+    mountWith([KTC])
+    openRule(1)
+    fireEvent.submit(dialog().getByLabelText(/^Filename patterns/i))
+    await waitFor(() => expect(saveRules).toHaveBeenCalledTimes(1))
+  })
+
+  it('Escape closes an open explanation first, then the dialog', () => {
+    mountWith([KTC])
+    openRule(1)
+    const info = dialog().getByRole('button', { name: 'About PDF password' })
+    fireEvent.focus(info)
+    fireEvent.keyDown(info, { key: 'Escape' })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    fireEvent.keyDown(info, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('stays open while its save is on the way', () => {
+    mountWith([KTC])
+    openRule(1)
+    saving = true
+    rerender?.()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('takes its refusal with it when it is cancelled', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    mountWith([KTC])
+    openRule(1)
+    fireEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
+    expect(clearRuleErrors).not.toHaveBeenCalled() // nothing was tried
+
+    saveRules.mockResolvedValueOnce(false)
+    openRule(1)
+    fireEvent.click(dialog().getByRole('button', { name: 'Save rule' }))
+    await waitFor(() => expect(saveRules).toHaveBeenCalled())
+    fireEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
+    expect(clearRuleErrors).toHaveBeenCalledTimes(1)
+    confirm.mockRestore()
+  })
+})
+
+describe('a failure is said once, where the user is', () => {
+  it('in a toast as well as the banner at the top of the page', () => {
+    fieldErrors = { 'tax_ids[0]': 'Tax ID 1 is already registered to another BU' }
+    error = { status: 409, message: 'Tax ID 1 is already registered to another BU' }
+    mountWith([])
+    expect(screen.getByText(/already registered/)).toBeInTheDocument() // under its field, once
+    expect(showToast).toHaveBeenCalledTimes(1)
+    expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/marked in red/), 'error')
+  })
+
+  it('does not call a credential dead because its status could not be read', () => {
+    mountWith([])
+    expect(screen.getByText('Status not available')).toBeInTheDocument()
+    expect(screen.queryByText(/Nothing can post/)).not.toBeInTheDocument()
+  })
+})
+
+describe('the exits that lose something', () => {
+  it('asks before Reload drops an unsaved edit', () => {
+    mountWith([])
+    fireEvent.change(screen.getByLabelText(/^Company tax IDs/i), { target: { value: '999' } })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Reload settings' }))
+    expect(reload).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Reload settings' }))
+    expect(reload).toHaveBeenCalledTimes(1)
+    confirm.mockRestore()
+  })
+
   it('asks before Back to queue drops an unsaved edit', () => {
     // The queue's fix buttons land here in the same tab, so this link is how a reviewer
     // goes home — and a hash change fires no beforeunload to catch an unsaved form.
@@ -373,7 +505,7 @@ describe('the two exits that lose something', () => {
       carmen_uri: 'https://hotel.carmenwork.com',
       verified_at: '2026-10-01T00:00:00Z',
     }
-    tokenError = 'Carmen rejected this token'
+    tokenError = { message: 'Carmen rejected this token', refused: true }
     mountWith([])
 
     expect(screen.getByRole('alert')).toHaveTextContent(/Carmen rejected this token/)
