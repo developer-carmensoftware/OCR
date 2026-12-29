@@ -5,7 +5,7 @@ import {
   detectBankFromCompanyName,
   detectBankFromExtracted,
 } from '@/shared/constants'
-import { extractFromFile } from '@/shared/api/ocr'
+import { extractFromFile, serverErrorCopy } from '@/shared/api/ocr'
 import { showToast } from '@/shared/lib/toast'
 import { appKey, readAccountingConfig, writeAccountingConfig } from '@/shared/lib/storage'
 import type { ModalConfig } from '@/shared/hooks/useModal'
@@ -238,7 +238,7 @@ export function useOcrExtraction({
         'success'
       )
     } catch (err) {
-      const e = err as { status?: number; message: string }
+      const e = err as { status?: number; code?: string; message: string }
       if (e.status === 402) {
         showModal({
           title: 'Out of Documents',
@@ -298,6 +298,16 @@ export function useOcrExtraction({
         showModal({
           title: 'Connection Error',
           message: 'Could not reach the server — please check your network and try again.',
+          type: 'warning',
+          confirmText: 'Close',
+          onConfirm: () => {
+            closeModal()
+            clearFiles()
+          },
+        })
+      } else if (e.status && e.status >= 500) {
+        showModal({
+          ...serverErrorCopy(e.code),
           type: 'warning',
           confirmText: 'Close',
           onConfirm: () => {

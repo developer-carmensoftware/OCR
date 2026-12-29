@@ -11,6 +11,7 @@ import {
   getPdfInfo,
   getFilePreview,
   PDF_PASSWORD_REQUIRED,
+  serverErrorCopy,
   type ApiError,
   type PdfInfoResult,
 } from '@/shared/api/ocr'
@@ -121,7 +122,8 @@ async function _fetchExtract(
       const body = (await res.json?.().catch(() => ({}))) as { detail?: string }
       throw Object.assign(new Error('HTTP 403'), { detail: body?.detail })
     }
-    throw new Error(`HTTP ${res.status}`)
+    const body = (await res.json?.().catch(() => ({}))) as { code?: string } | undefined
+    throw Object.assign(new Error(`HTTP ${res.status}`), { code: body?.code })
   }
   return (await res.json()) as Record<string, unknown>
 }
@@ -406,13 +408,12 @@ export function useAPExtraction({ setStep, setModal, loadVendors }: APExtraction
       }
       // A server fault is not the user's document — don't tell them to rescan it.
       if (/HTTP 5\d\d/.test(e.message)) {
-        toast.error('Server error')
+        const copy = serverErrorCopy((err as ApiError).code)
+        toast.error(copy.title)
         setModal({
           show: true,
           type: 'warning',
-          title: 'Server Error',
-          message:
-            'The server could not process this document right now. This is not a problem with your file — please try again in a moment.',
+          ...copy,
           confirmText: 'Close',
           onConfirm: () => {
             setModal({ show: false })

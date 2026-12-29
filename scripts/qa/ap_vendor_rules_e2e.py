@@ -54,7 +54,7 @@ POLAR_BEAR = Path(
     )
 )
 POLAR_BEAR_TIN = "0105559082715"
-MODELS = ("google/gemini-3.1-flash-lite-preview", "google/gemini-2.5-flash-lite")
+MODELS = ("google/gemini-3.1-flash-lite", "google/gemini-2.5-flash-lite")
 
 
 def ap_samples() -> list[Path]:

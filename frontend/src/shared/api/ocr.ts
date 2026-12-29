@@ -43,6 +43,24 @@ export interface ApiError extends Error {
 /** Machine-readable code returned by the backend when an encrypted PDF needs a password. */
 export const PDF_PASSWORD_REQUIRED = 'pdf_password_required'
 
+/** `code` on the 503 sent when the AI provider cannot serve us (LLMServiceError). */
+export const LLM_UNAVAILABLE = 'llm_unavailable'
+
+/** Modal copy for a failure on our side: name the AI service when it is the cause. */
+export function serverErrorCopy(code?: string): { title: string; message: string } {
+  return code === LLM_UNAVAILABLE
+    ? {
+        title: 'AI Service Unavailable',
+        message:
+          'The AI service is temporarily unavailable. This is not a problem with your file. Please try again later.',
+      }
+    : {
+        title: 'Server Error',
+        message:
+          'The server could not process this document right now. This is not a problem with your file — please try again in a moment.',
+      }
+}
+
 export interface PdfInfoResult {
   page_count: number
   thumbnails: string[]

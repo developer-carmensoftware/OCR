@@ -61,8 +61,8 @@ class Settings(BaseSettings):
     # Max seconds a request waits for a free slot before LLMCapacityError (429 +
     # Retry-After). 0 = wait indefinitely.
     llm_max_queue_wait_seconds: float = 10.0
-    openrouter_ocr_model: str = "google/gemini-2.0-flash-001"
-    openrouter_ap_invoice_model: str = "google/gemini-2.0-flash-001"
+    openrouter_ocr_model: str = "google/gemini-2.5-flash-lite"
+    openrouter_ap_invoice_model: str = "google/gemini-3.1-flash-lite"
     # Non-Google on purpose: `llm_text_provider_allowlist` below names no provider that
     # serves a Google model, so a Google model here 404s (`text_model_unroutable`).
     openrouter_suggestion_model: str = "deepseek/deepseek-v4-flash"
