@@ -1,30 +1,12 @@
 """
-Database setup — single shared PostgreSQL database: carmen_ai (Neon-compatible).
+Database setup: one shared PostgreSQL database, multi-tenant via tenant_id FKs.
 
-Architecture: Single Database, Multi-Tenant via Foreign Keys
-  All tenants share one database.
-  Data plane tables reference tenants.id (FK) — business_units table was dropped.
-  Control plane tables are global.
+The app never creates the database or its schema; schema is owned by
+supabase/migrations/*.sql (`supabase db push`).
 
-Fresh start requirement:
-  The carmen_ai database must be created in Neon's console (or any other
-  Postgres provider) before the app starts. The app does NOT create databases
-  automatically — managed Postgres providers reserve that operation.
-
-  Local reset:
-    psql "$DATABASE_URL" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
-    uvicorn app.main:app --reload
-
-Engine:
-  Single AsyncEngine with connection pool, created lazily on first use.
-  Pool sized conservatively for Neon free tier (shared compute, ~100 conn cap).
-
-Session:
-  async_session()  — returns a session; use as `async with async_session() as db:`
-  get_db()         — FastAPI dependency yielding a committed session.
-
-Migrations:
-  Schema is owned by supabase/migrations/*.sql — apply with `supabase db push`.
+Engine: one AsyncEngine, created lazily, pool sized for Supavisor's connection cap.
+async_session() returns a session (`async with async_session() as db:`); get_db() is the
+FastAPI dependency yielding a committed session.
 """
 
 import logging
@@ -37,9 +19,6 @@ from sqlalchemy.orm import DeclarativeBase
 from app.config import settings
 
 logger = logging.getLogger(__name__)
-
-
-# ── URL helpers (kept for backward-compat logging only) ──────────────────────
 
 
 def _db_root_url() -> str:
@@ -55,8 +34,6 @@ def _db_root_url() -> str:
     return url
 
 
-# ── Single Engine ─────────────────────────────────────────────────────────────
-
 _ENGINE = None
 _SESSION_FACTORY: async_sessionmaker[AsyncSession] | None = None
 
@@ -64,8 +41,7 @@ _SESSION_FACTORY: async_sessionmaker[AsyncSession] | None = None
 def _get_engine():
     global _ENGINE, _SESSION_FACTORY
     if _ENGINE is None:
-        # Supabase / Neon connection poolers (e.g. PgBouncer, Supavisor on port 6543)
-        # require disabling prepared statements in asyncpg.
+        # Transaction-mode poolers (Supavisor on 6543) cannot take prepared statements.
         connect_args: dict = {}
         db_url = settings.database_url
         if "pooler" in db_url or "6543" in db_url:
@@ -79,30 +55,22 @@ def _get_engine():
             db_url,
             echo=settings.app_debug,
             pool_pre_ping=True,
-            # Supabase Supavisor session mode (port 5432) holds one Postgres backend per
-            # pooled connection, so pool_size+max_overflow must stay under the project's
-            # Supavisor connection limit (15). 5+5=10 leaves 5 slack for load-test direct
-            # connections, background tasks, and admin sessions; prevents EMAXCONNSESSION.
+            # Supavisor session mode (port 5432) holds one Postgres backend per pooled
+            # connection, so pool_size+max_overflow must stay under the project's limit
+            # of 15. 5+5=10 leaves slack for scripts and admin sessions; prevents
+            # EMAXCONNSESSION (docs/LOAD_TEST_REPORT_V2.md section 6.1).
             pool_size=5,
             max_overflow=5,
-            pool_recycle=1800,  # Recycle before Supabase/pooler idle timeout drops the conn.
+            pool_recycle=1800,  # before the pooler's idle timeout drops the connection
             connect_args=connect_args,
         )
 
-        # Hard ceiling on any single query, admin analytics included — with only 10
-        # pooled connections total, a query that hangs holds one of them open
-        # indefinitely; a few concurrent hangs exhausts the pool for the whole app
-        # (OCR extraction too). 30s is generous for any legitimate query today; one
-        # that needs longer should be paginated/bounded instead.
+        # Hard ceiling on any query, admin analytics included: with 10 pooled
+        # connections, a few hung queries exhaust the pool for the whole app.
         #
-        # Deliberately NOT passed as connect_args={"server_settings": {...}} — verified
-        # empirically that Supabase's Supavisor pooler silently drops that startup-packet
-        # parameter (a known pgbouncer-family limitation). A "connect"-only listener isn't
-        # enough either — also verified empirically that Supavisor resets session-level
-        # GUCs on a *reused* pooled connection between logical sessions (same physical
-        # connection object, same TCP socket, `SET` still doesn't survive) — so this is
-        # re-applied on every "checkout" (one extra trivial round-trip per checkout,
-        # negligible next to what it protects against).
+        # Not connect_args server_settings, and not a "connect" listener: Supavisor drops
+        # startup-packet parameters and resets session GUCs on a reused pooled connection
+        # between logical sessions (verified), so the SET is re-applied on every checkout.
         @event.listens_for(_ENGINE.sync_engine, "checkout")
         def _set_statement_timeout(dbapi_connection, connection_record, connection_proxy):
             cursor = dbapi_connection.cursor()
@@ -115,9 +83,6 @@ def _get_engine():
         )
         logger.debug("Engine created for carmen_ai")
     return _ENGINE
-
-
-# ── Public Session Factories ──────────────────────────────────────────────────
 
 
 def async_session() -> AsyncSession:
@@ -138,24 +103,15 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
-# ── ORM Base ─────────────────────────────────────────────────────────────────
-
-
 class Base(DeclarativeBase):
     pass
 
-
-# ── DB Provisioning ───────────────────────────────────────────────────────────
 
 _DB_INITIALIZED = False
 
 
 async def ensure_db() -> None:
-    """
-    Verify DB connectivity at startup. Schema is managed by Supabase CLI migrations —
-    this function no longer creates tables or runs migrations.
-    Runs once at startup; subsequent calls are no-ops.
-    """
+    """Verify DB connectivity at startup; later calls are no-ops."""
     global _DB_INITIALIZED
     if _DB_INITIALIZED:
         return
@@ -165,9 +121,6 @@ async def ensure_db() -> None:
         await conn.execute(text("SELECT 1"))
 
     _DB_INITIALIZED = True
-
-
-# ── Backward-compat aliases ───────────────────────────────────────────────────
 
 
 async def provision_tenant(_tenant: str = "") -> None:

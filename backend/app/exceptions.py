@@ -1,33 +1,25 @@
-"""
-Typed application exceptions.
-
-Raise these instead of generic RuntimeError so the global handler
-can map them to correct HTTP status codes.
-
-HTTP mapping (see main.py):
-  400  — bad user input (validation, missing fields)
-  404  — requested resource does not exist
-  409  — conflict (duplicate document, resource in the wrong state for this action)
-  402  — payment required (free quota exhausted, no top-up credits left)
-  413  — payload too large (file size)
-  422  — unprocessable entity (LLM parse error, post-process failure)
-  429  — too many requests (quota or IP rate limit)
-  500  — unexpected internal error (everything else, incl. programming bugs)
-  503  — upstream service unavailable (LLM API down, Carmen unreachable)
-"""
+"""Typed application exceptions; the global handler in factory.py maps each to its HTTP status."""
 
 
 class LLMServiceError(RuntimeError):
-    """LLM API call failed (network, auth, rate-limit). → 503"""
+    """The LLM provider cannot serve us (network, key, rate limit, retired model). → 503
+
+    `str(exc)` is the cause, kept for the log and `ocr_tasks.error_message`; the response
+    carries `public_message` instead, and `code` lets the wizards name the AI service.
+    """
+
+    code = "llm_unavailable"
+    public_message = (
+        "The AI service is temporarily unavailable. This is not a problem with your file. "
+        "Please try again later."
+    )
 
 
 class LLMParseError(RuntimeError):
     """LLM returned content that could not be parsed as JSON. → 422
 
-    The default message is what the end user reads: `_error_response` puts
-    `str(exc)` straight into the response `detail`, so a bare json.JSONDecodeError
-    here surfaces as "Unterminated string starting at: line 34 column 22" on an
-    accountant's screen.
+    The default message is what the end user reads: `_error_response` puts `str(exc)`
+    straight into the response `detail`.
     """
 
     def __init__(
@@ -42,8 +34,7 @@ class LLMParseError(RuntimeError):
 class ModuleDisabled(RuntimeError):
     """This module has been turned off for the tenant by an admin. → 403
 
-    Opt-out: enforced only when tenant_modules carries an explicit enabled=False
-    row. No row means allowed — most tenants have never had a row written.
+    Opt-out: enforced only on an explicit enabled=False tenant_modules row; no row means allowed.
     """
 
     def __init__(self, module_id: str = ""):
@@ -56,7 +47,13 @@ class ExtractionError(RuntimeError):
 
 
 class DuplicateDocumentError(RuntimeError):
-    """Document number already exists and overwrite was not requested. → 409"""
+    """Document number already exists and overwrite was not requested. → 409
+
+    Its `code` rides in the error body, so a client can tell "this is a copy" from the other
+    409s (a lost race, a claim someone else holds) without reading the sentence.
+    """
+
+    code = "duplicate_document"
 
 
 class CarmenServiceError(RuntimeError):
@@ -70,8 +67,8 @@ class ValidationError(RuntimeError):
 class FieldValidationError(ValidationError):
     """One or more per-field failures → 422 with an `errors` list.
 
-    Distinct from ValidationError (a single 400 message) because Carmen's settings
-    screen renders these inline against the field that caused them.
+    Distinct from ValidationError (a single 400 message) because the settings screen
+    renders these inline against the field that caused them.
     """
 
     def __init__(self, errors: list[dict]):
@@ -87,21 +84,10 @@ class ConflictError(RuntimeError):
     """Resource is in a state that conflicts with the requested action. → 409"""
 
 
-class RateLimitExceeded(RuntimeError):
-    """Business unit has exceeded its allocated LLM call quota. → 429"""
-
-    def __init__(self, bu_name: str, limit: int):
-        self.bu_name = bu_name
-        self.limit = limit
-        super().__init__(f"BU '{bu_name}' has exceeded its monthly quota of {limit} LLM calls.")
-
-
 class InsufficientCredits(RuntimeError):
     """Subscription allowance spent (or absent) and the credit balance is empty. → 402
 
-    Distinct from RateLimitExceeded (429): this signals the tenant should buy
-    documents, not that they are being throttled. Nothing here resets on its own —
-    the balance only moves when someone tops up.
+    Distinct from RequestRateLimitExceeded (429): the tenant should buy documents, not slow down.
     """
 
     def __init__(self, tenant_id: str):
@@ -113,10 +99,7 @@ class InsufficientCredits(RuntimeError):
 
 
 class RequestRateLimitExceeded(RuntimeError):
-    """Caller has exceeded per-IP request rate limit. → 429
-
-    Distinct from RateLimitExceeded (tenant quota) — this is short-window IP throttling.
-    """
+    """Caller has exceeded per-IP request rate limit. → 429"""
 
     def __init__(
         self, message: str = "Too many requests — please slow down.", retry_after: int = 60
@@ -126,13 +109,9 @@ class RequestRateLimitExceeded(RuntimeError):
 
 
 class LLMCapacityError(RuntimeError):
-    """All LLM key slots are saturated (in-flight) for longer than the configured
-    max queue wait. → 429 + Retry-After.
+    """All LLM key slots stayed saturated past llm_max_queue_wait_seconds. → 429 + Retry-After
 
-    This is the safety valve at the very edge of the capacity envelope: under normal
-    load the key pool has free slots and this is never raised. Distinct from
-    RequestRateLimitExceeded (per-IP throttle) and RateLimitExceeded (tenant quota) —
-    this signals the LLM concurrency pool itself is momentarily full.
+    Distinct from RequestRateLimitExceeded (per-IP): the LLM concurrency pool itself is full.
     """
 
     def __init__(self, retry_after: int = 5):
@@ -147,8 +126,7 @@ class FileTooLargeError(ValidationError):
 class PdfPasswordRequired(ValidationError):
     """PDF is encrypted and no correct password was supplied. → 400
 
-    Carries a machine-readable ``code`` so the frontend can distinguish this
-    from other validation errors and prompt the user for the PDF password.
+    Its ``code`` lets the frontend prompt for the password.
     """
 
     code = "pdf_password_required"
@@ -158,9 +136,4 @@ class PdfPasswordRequired(ValidationError):
 
 
 class TenantContextMissing(RuntimeError):
-    """Programmer error — service called without tenant context being set.
-
-    Raised by require_tenant() in app/context.py. Maps to 500 because the
-    middleware/dependency should have established context before this point;
-    reaching a service without it indicates a wiring bug, not user error.
-    """
+    """Service called without tenant context: a wiring bug, hence 500. Raised by require_tenant()."""

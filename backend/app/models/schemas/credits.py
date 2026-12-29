@@ -3,6 +3,7 @@
 import re
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -25,6 +26,24 @@ class CreditPackResponse(BaseModel):
     sort_order: int = 0
 
 
+# `jv` is every Credit Card (AI JV Automation) module: credit_card_ocr, cc_ar_reconcile.
+AiModule = Literal["ap_invoice", "jv"]
+
+
+class AiTrial(BaseModel):
+    used: int  # of `total`, read off the credit balance (trial_used)
+    total: int  # SIGNUP_GRANT_CREDITS
+
+
+class AiStatusOut(BaseModel):
+    """What Carmen needs to pick a BU's AI sales popup. The rule is Carmen's, not ours."""
+
+    paid: bool  # an active plan, or any top-up ever bought
+    trial: AiTrial | None = None  # None once paid: bought credits make 30 − balance meaningless
+    # Documents per product, all time, as #/admin counts them; a product with none is absent.
+    modules: dict[AiModule, int] = {}
+
+
 class CreditOrderResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -34,7 +53,7 @@ class CreditOrderResponse(BaseModel):
     amount_thb: float
     billing_period: str = "monthly"  # 'monthly' | 'annual'
     status: str
-    # Surfaced for the admin slip-review queue; harmless on the tenant's own list.
+    # For the admin slip-review queue.
     tenant_id: str | None = None
     tenant_name: str | None = None  # populated by the admin queue join only
     created_at: datetime | None = None
@@ -100,15 +119,12 @@ class CreditLedgerEntry(BaseModel):
         return v.isoformat() if hasattr(v, "isoformat") else v
 
 
-# ── Billing / QR payment ─────────────────────────────────────────────────────
-
-
 class BuyerInfoInput(BaseModel):
     """Optional buyer company info supplied or edited by the user at order time.
 
-    This prints on the tax invoice and keys Carmen AR posting, so it's validated
-    at the trust boundary — but stays lenient (empty allowed; Carmen/last-invoice
-    fills gaps) and only rejects malformed non-empty input.
+    This prints on the proforma and keys Carmen AR posting, so it is validated at the trust
+    boundary, leniently: empty is allowed (Carmen/last-invoice fills gaps), only malformed
+    non-empty input is rejected.
     # ponytail: field_validator, not a validation framework.
     """
 
@@ -291,9 +307,6 @@ class HoldBatchResultItem(BaseModel):
 
 class HoldBatchResponse(BaseModel):
     results: list[HoldBatchResultItem]
-
-
-# ── AR Customer Profiles ────────────────────────────────────────────────────
 
 
 class ArCustomerProfileResponse(BaseModel):

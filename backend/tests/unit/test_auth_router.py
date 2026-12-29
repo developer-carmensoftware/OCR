@@ -18,8 +18,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-# ── validate_uri ─────────────────────────────────────────────────────────────
-
 
 class TestValidateUri:
     """SSRF protection — every case here is a security-critical boundary."""
@@ -30,8 +28,6 @@ class TestValidateUri:
 
         with patch.object(settings, "app_debug", app_debug):
             return validate_uri(uri)
-
-    # ── Happy path ────────────────────────────────────────────────────────────
 
     def test_valid_https_returns_normalised_origin(self):
         result = self._call("https://erp.carmenwork.com/some/path")
@@ -48,8 +44,6 @@ class TestValidateUri:
     def test_strips_fragment(self):
         result = self._call("https://erp.carmenwork.com/path#section")
         assert result == "https://erp.carmenwork.com"
-
-    # ── Scheme enforcement ────────────────────────────────────────────────────
 
     def test_http_raises_400(self):
         with pytest.raises(HTTPException) as exc:
@@ -76,8 +70,6 @@ class TestValidateUri:
         with pytest.raises(HTTPException) as exc:
             self._call("https://")
         assert exc.value.status_code == 400
-
-    # ── SSRF: loopback / private IP blocking ──────────────────────────────────
 
     def test_localhost_blocked(self):
         with pytest.raises(HTTPException) as exc:
@@ -131,9 +123,6 @@ class TestValidateUri:
             self._call("https://ip6-localhost/api")
 
 
-# ── _carmen_base ──────────────────────────────────────────────────────────────
-
-
 class TestCarmenBase:
     def _call(self, uri: str) -> str:
         from app.routers.auth import _carmen_base
@@ -154,9 +143,6 @@ class TestCarmenBase:
         assert self._call("https://erp.carmenwork.com///") == (
             "https://erp.carmenwork.com/Carmen.API/api/interface"
         )
-
-
-# ── InMemoryRateLimiter ───────────────────────────────────────────────────────
 
 
 class TestExchangeRateLimit:
@@ -225,9 +211,6 @@ class TestExchangeRateLimit:
         assert "unknown" in limiter._calls
 
 
-# ── ExchangeRequest schema ────────────────────────────────────────────────────
-
-
 class TestExchangeInputValidation:
     """Schema validation — no live Carmen server needed."""
 
@@ -267,9 +250,6 @@ class TestExchangeInputValidation:
         assert req.user == "john.doe"
 
 
-# ── extract_user_id_from_token ────────────────────────────────────────────────
-
-
 class TestExtractUserIdEdgeCases:
     def _call(self, token: str) -> str:
         from app.auth.session import extract_user_id_from_token
@@ -292,9 +272,6 @@ class TestExtractUserIdEdgeCases:
 
     def test_pipe_at_start_returns_right_segment(self):
         assert self._call("|uuid-part") == "uuid-part"
-
-
-# ── decode_session_jwt / create_session_jwt ───────────────────────────────────
 
 
 class TestSessionJwt:
@@ -350,9 +327,6 @@ class TestSessionJwt:
             decode_session_jwt("", self._SECRET)
 
 
-# ── encrypt_carmen_token / decrypt_carmen_token ───────────────────────────────
-
-
 class TestCarmenTokenEncryption:
     def _key(self) -> str:
         from cryptography.fernet import Fernet
@@ -387,9 +361,6 @@ class TestCarmenTokenEncryption:
         tampered = ciphertext[:-4] + "XXXX"
         with pytest.raises(ValueError):
             decrypt_carmen_token(tampered, key)
-
-
-# ── revoke_session endpoint ───────────────────────────────────────────────────
 
 
 class TestRevokeSessionEndpoint:
@@ -485,9 +456,6 @@ class TestRevokeSessionEndpoint:
         assert result == {"ok": True}
 
 
-# ── _upsert_tenant (race-safe create) ─────────────────────────────────────────
-
-
 class TestUpsertTenant:
     """_upsert_tenant returns (tenant, created): an existing tenant or one created via
     INSERT … ON CONFLICT DO NOTHING, then re-selects so concurrent first-logins can't
@@ -553,3 +521,43 @@ class TestUpsertTenant:
         # The loser of the race must NOT grant — the winner already did.
         assert created is False
         assert db.execute.call_count == 3
+
+
+class TestUsageEndpoint:
+    """GET /auth/usage — one `get_usage` call feeds both halves of the answer."""
+
+    async def test_shapes_balance_and_subscription_from_one_call(self):
+        from datetime import UTC, datetime
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+
+        from app.routers import auth as auth_router
+
+        sub = SimpleNamespace(
+            plan_code="sub_pro",
+            doc_allowance=100,
+            docs_used=30,
+            period_start=datetime(2026, 6, 24, tzinfo=UTC),
+            period_end=datetime(2026, 7, 23, tzinfo=UTC),
+            billing_period="monthly",
+            status="active",
+        )
+        usage = AsyncMock(return_value=(9, sub))
+        with patch("app.services.shared.credits.get_usage", usage):
+            out = await auth_router.get_usage(_session=SimpleNamespace(tenant_id="t-001"))
+
+        usage.assert_awaited_once_with("t-001")
+        assert out["usage"]["credit_balance"] == 9
+        assert out["usage"]["subscription"]["docs_remaining"] == 70
+        assert out["usage"]["subscription"]["plan_code"] == "sub_pro"
+
+    async def test_no_subscription_is_null_not_an_error(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+
+        from app.routers import auth as auth_router
+
+        with patch("app.services.shared.credits.get_usage", AsyncMock(return_value=(0, None))):
+            out = await auth_router.get_usage(_session=SimpleNamespace(tenant_id="t-001"))
+
+        assert out == {"usage": {"credit_balance": 0, "subscription": None}}

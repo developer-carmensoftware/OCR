@@ -1,0 +1,46 @@
+export const en = {
+  // — Tutorial modal — chrome shared by every module's tour. The narration
+  //   itself lives in content/tutorials/.
+  'tutorial.title': 'How to buy a package',
+  'tutorial.stepOf': 'Step {n} / {total}',
+  'tutorial.prev': 'Back',
+  'tutorial.next': 'Next',
+  'tutorial.done': 'Done',
+  'tutorial.close': 'Close tutorial',
+  'tutorial.calm': 'Calm',
+  'tutorial.calmHint': 'Turn off the zoom between steps',
+  'tutorial.buyPackage': 'Buy a package',
+  'tutorial.queueTitle': "What's new in AI JV Automation",
+  'tutorial.howTo': 'How to use',
+  'tutorial.start': 'Get started',
+  'tutorial.newsBadge': 'New update',
+  'tutorial.newsNew': 'New',
+  'tutorial.newsMoved': 'Moved',
+  'tutorial.newsQueue': 'Document queue with the status of each document',
+  'tutorial.newsFind': 'Search and filters',
+  'tutorial.newsReview': 'Review page for email and PMS documents',
+  'tutorial.newsUpload': 'Upload documents button',
+} as const
+
+export const th: Record<keyof typeof en, string> = {
+  // — Tutorial modal —
+  'tutorial.title': 'คู่มือการซื้อแพ็กเกจ',
+  'tutorial.stepOf': 'ขั้นตอนที่ {n} / {total}',
+  'tutorial.prev': 'ย้อนกลับ',
+  'tutorial.next': 'ถัดไป',
+  'tutorial.done': 'เสร็จสิ้น',
+  'tutorial.close': 'ปิดคู่มือ',
+  'tutorial.calm': 'ลดการเคลื่อนไหว',
+  'tutorial.calmHint': 'ปิดการซูมระหว่างเปลี่ยนขั้นตอน',
+  'tutorial.buyPackage': 'ซื้อ Package',
+  'tutorial.queueTitle': 'มีอะไรใหม่ใน AI JV Automation',
+  'tutorial.howTo': 'วิธีใช้',
+  'tutorial.start': 'เริ่มใช้งาน',
+  'tutorial.newsBadge': 'อัปเดตใหม่',
+  'tutorial.newsNew': 'ใหม่',
+  'tutorial.newsMoved': 'ย้ายที่',
+  'tutorial.newsQueue': 'คิวเอกสารพร้อมสถานะของแต่ละเอกสาร',
+  'tutorial.newsFind': 'ค้นหาและตัวกรอง',
+  'tutorial.newsReview': 'หน้าตรวจเอกสารจากอีเมลและ PMS',
+  'tutorial.newsUpload': 'ปุ่มอัปโหลดเอกสาร',
+}

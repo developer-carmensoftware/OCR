@@ -11,12 +11,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.services.carmen_service import get_jv_by_source, get_vendor_invoices
+from app.services.shared.carmen import get_jv_by_source, get_vendor_invoices
 
-SVC = "app.services.carmen_service"
-
-
-# ── Helpers ──────────────────────────────────────────────────────────────────
+SVC = "app.services.shared.carmen"
 
 
 def _mock_resp(status=200, body=b"", json_data=None):
@@ -48,9 +45,6 @@ def _patch_carmen(resp, method="get"):
         patch(f"{SVC}._base_url", return_value="http://fake"),
         patch(f"{SVC}._headers", return_value={"Authorization": "Bearer tok"}),
     ]
-
-
-# ── get_vendor_invoices ──────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -92,7 +86,7 @@ async def test_vendor_invoices_404_returns_empty_list():
 
 @pytest.mark.asyncio
 async def test_vendor_invoices_500_raises():
-    from app.services.carmen_service import CarmenAPIError
+    from app.services.shared.carmen import CarmenAPIError
 
     patches = _patch_carmen(_mock_resp(500, b"Internal Server Error"))
     for p in patches:
@@ -103,9 +97,6 @@ async def test_vendor_invoices_500_raises():
     finally:
         for p in patches:
             p.stop()
-
-
-# ── get_jv_by_source ────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -133,15 +124,14 @@ async def test_jv_by_source_valid_json():
             p.stop()
 
 
-# ── post_input_tax ──────────────────────────────────────────────────────────
 #
-# A rejection with a JSON body used to be handed back as if it were the created record,
-# so the wizard toasted "Input Tax added" over a document Carmen never filed.
+# A rejection with a JSON body must raise, not be handed back as if it were the created
+# record, or the wizard toasts "Input Tax added" over a document Carmen never filed.
 
 
 @pytest.mark.asyncio
 async def test_post_input_tax_rejection_with_json_body_raises():
-    from app.services.carmen_service import CarmenAPIError, post_input_tax
+    from app.services.shared.carmen import CarmenAPIError, post_input_tax
 
     patches = _patch_carmen(
         _mock_resp(400, json_data={"Code": -1, "UserMessage": "TaxId required"}), method="post"
@@ -156,9 +146,39 @@ async def test_post_input_tax_rejection_with_json_body_raises():
             p.stop()
 
 
+#
+# Every write call must read the status, not just `return resp.json()`: a 401 answered with
+# `{"Message": "Authorization has been denied…"}` would reach the email pipeline as an ordinary
+# result with no `Code`, and documents would be filed as "Carmen rejected the JV" when the BU's
+# posting token was simply dead. Reverting `_json_or_raise` fails here.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call", ["post_gljv", "put_gljv", "post_invoice", "put_input_tax"])
+async def test_write_calls_raise_on_401_with_json_body(call):
+    import app.services.shared.carmen as svc
+
+    resp = _mock_resp(401, json_data={"Message": "Authorization has been denied for this request."})
+    resp.text = '{"Message": "Authorization has been denied for this request."}'
+    patches = _patch_carmen(resp, method="put" if call.startswith("put") else "post")
+    for p in patches:
+        p.start()
+    try:
+        args = (1, {}, "tok") if call.startswith("put") else ({}, "tok")
+        with pytest.raises(svc.CarmenAPIError) as exc:
+            await getattr(svc, call)(*args)
+        assert exc.value.status_code == 401
+        # The status must survive into the message — it is what tells a reader to go fix
+        # the credential instead of the document.
+        assert "401" in str(exc.value)
+    finally:
+        for p in patches:
+            p.stop()
+
+
 @pytest.mark.asyncio
 async def test_post_input_tax_success_returns_body():
-    from app.services.carmen_service import post_input_tax
+    from app.services.shared.carmen import post_input_tax
 
     data = {"Code": 0, "InternalMessage": "42"}
     patches = _patch_carmen(_mock_resp(json_data=data), method="post")
@@ -171,12 +191,9 @@ async def test_post_input_tax_success_returns_body():
             p.stop()
 
 
-# ── fetch_vendor_history ─────────────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_fetch_vendor_history_empty_body_graceful(ctx):
-    from app.services.ap_vendor_history_service import _CACHE, fetch_vendor_history
+    from app.services.ap_invoice.vendor_history import _CACHE, fetch_vendor_history
 
     _CACHE.clear()
     patches = _patch_carmen(_mock_resp(200, b""))
@@ -191,7 +208,7 @@ async def test_fetch_vendor_history_empty_body_graceful(ctx):
 
 @pytest.mark.asyncio
 async def test_fetch_vendor_history_invalid_json_graceful(ctx):
-    from app.services.ap_vendor_history_service import _CACHE, fetch_vendor_history
+    from app.services.ap_invoice.vendor_history import _CACHE, fetch_vendor_history
 
     _CACHE.clear()
     resp = MagicMock()

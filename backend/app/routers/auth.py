@@ -17,6 +17,7 @@ import logging
 import uuid
 from urllib.parse import urlparse
 
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -35,19 +36,17 @@ from app.constants import BlockedHosts
 from app.database import async_session, get_db, provision_tenant
 from app.models.orm import OcrSession, Tenant
 from app.models.schemas import ExchangeRequest, ExchangeResponse
-from app.services.credit_service import grant_signup_credits
-from app.services.rate_limit_service import InMemoryRateLimiter
+from app.services.shared.credits import grant_signup_credits
+from app.services.shared.rate_limit import InMemoryRateLimiter
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
-# A liveness probe, not a real query: 3s is generous for it, and it caps how long an
-# unauthenticated caller can pin a worker waiting on a host they chose.
+# Caps how long an unauthenticated caller can pin a worker on a host they chose.
 _VALIDATE_TIMEOUT = 3.0
 
-# Brute-force guard on the pre-auth SSO exchange. Now that get_client_ip resolves
-# the real client (trust_proxy), this is genuinely per-client — keep it tight.
-# NOTE: in-memory per-process; move to Redis if running multiple replicas.
+# Brute-force guard on the pre-auth SSO exchange, per client (get_client_ip).
+# ponytail: in-memory per process; move to Redis if running multiple replicas.
 _exchange_limiter = InMemoryRateLimiter(max_calls=5, window_seconds=60.0)
 
 
@@ -91,7 +90,7 @@ def validate_uri(uri: str) -> str:
     if hostname in BlockedHosts.LOOPBACK:
         raise HTTPException(status_code=400, detail="uri hostname not allowed")
 
-    # Primary control: only permit explicitly allowlisted Carmen hosts (when set).
+    # Primary SSRF control, when configured.
     allowlist = settings.allowed_carmen_hosts_list
     if allowlist and hostname not in allowlist:
         logger.warning("Rejected Carmen uri host not on allowlist: %s", hostname)
@@ -103,14 +102,11 @@ def validate_uri(uri: str) -> str:
         addr = None
 
     if addr is not None:
-        # Literal IP in the URI — check it directly.
         if _is_internal_ip(addr):
             raise HTTPException(status_code=400, detail="uri hostname not allowed")
     else:
-        # Hostname — resolve and reject if ANY resolved address is internal.
-        # (Defence-in-depth; the host allowlist above is the primary control.)
-        # Fail open on resolution errors: a name that can't be resolved here can't
-        # be connected to either, so the IP-literal check + allowlist still hold.
+        # Reject if ANY resolved address is internal. Fails open on resolution errors:
+        # a name that cannot be resolved here cannot be connected to either.
         try:
             infos = _socket.getaddrinfo(hostname, parsed.port or 443, proto=_socket.IPPROTO_TCP)
         except OSError:
@@ -140,14 +136,11 @@ def _active_tenant_query(host: str, bu_code: str):
 async def _upsert_tenant(db: AsyncSession, host: str, bu_code: str) -> tuple[Tenant, bool]:
     """Return (tenant, created) for this (host, bu_code), creating one on first encounter.
 
-    The create path is race-safe: a Core INSERT ... ON CONFLICT DO NOTHING against the
-    partial unique index uq_tenants_host_bu_active means two concurrent first-logins for
-    the same (host, bu_code) both resolve to a single tenant row, instead of one of them
-    failing the whole /exchange with an IntegrityError.
+    Race-safe: INSERT ... ON CONFLICT DO NOTHING against uq_tenants_host_bu_active makes
+    two concurrent first-logins resolve to one row instead of an IntegrityError.
 
-    `created` is True only for the caller that actually inserted the row — the loser of
-    that race gets False. It gates the signup credit grant, so exactly one grant per
-    tenant follows from the same guarantee that gives exactly one tenant row.
+    `created` is True only for the caller that inserted the row; it gates the signup
+    credit grant, so exactly one grant follows from exactly one row.
     """
     tenant = (await db.execute(_active_tenant_query(host, bu_code))).scalar_one_or_none()
     if tenant:
@@ -173,21 +166,40 @@ async def _upsert_tenant(db: AsyncSession, host: str, bu_code: str) -> tuple[Ten
     if created is not None:
         logger.info("Auto-registered new tenant: host=%s bu=%s id=%s", host, bu_code, created[0])
 
-    # Re-select so we return a session-managed ORM Tenant — this covers both the row we
-    # just inserted and a row a concurrent transaction may have committed first.
+    # Re-select for a session-managed Tenant, whether we inserted it or a concurrent transaction did.
     tenant = (await db.execute(_active_tenant_query(host, bu_code))).scalar_one()
     return tenant, created is not None
 
 
+async def ensure_tenant(db: AsyncSession, host: str, bu_code: str) -> Tenant:
+    """The (host, bu_code) tenant, created with its free trial on first encounter.
+
+    Used by `/exchange` and by Carmen's PMS settings API (`routers/pms_carmen.py`), which
+    can meet a BU that never opened the app. The grant shares the tenant INSERT's
+    transaction, so it can be neither granted twice nor lost. The caller commits.
+    """
+    tenant, created = await _upsert_tenant(db, host, bu_code)
+    if created:
+        await grant_signup_credits(db, str(tenant.id))
+    return tenant
+
+
 async def validate_token(token: str, carmen_uri: str) -> None:
-    from app.services.carmen_service import get_http_client
+    from app.services.shared.carmen import get_http_client
 
     headers = {"Authorization": token, "User-Agent": "OCR-SSO-Validator"}
-    resp = await get_http_client().get(
-        f"{_carmen_base(carmen_uri)}/department",
-        headers=headers,
-        timeout=_VALIDATE_TIMEOUT,
-    )
+    try:
+        resp = await get_http_client().get(
+            f"{_carmen_base(carmen_uri)}/department",
+            headers=headers,
+            timeout=_VALIDATE_TIMEOUT,
+        )
+    except httpx.RequestError as exc:
+        # A Carmen that does not answer in time is "cannot reach", not our own 500.
+        logger.warning("Carmen validation probe failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502, detail="Cannot reach Carmen to validate token"
+        ) from exc
     if resp.status_code == 401:
         raise HTTPException(
             status_code=401, detail="Carmen token rejected — please re-login to Carmen"
@@ -195,9 +207,6 @@ async def validate_token(token: str, carmen_uri: str) -> None:
     if resp.status_code not in (200, 204):
         logger.warning("Carmen validation probe returned %s", resp.status_code)
         raise HTTPException(status_code=502, detail="Cannot reach Carmen to validate token")
-
-
-# ── Endpoints ─────────────────────────────────────────────────────────────────
 
 
 @router.post("/exchange", response_model=ExchangeResponse)
@@ -211,9 +220,8 @@ async def exchange_sso_token(request: Request, body: ExchangeRequest):
     if not token or not bu:
         raise HTTPException(status_code=400, detail="token and bu are required")
 
-    # In a thread: validate_uri ends in a blocking socket.getaddrinfo, and this
-    # endpoint is unauthenticated by definition — a slow DNS answer left on the event
-    # loop stalls every other request this worker is serving.
+    # In a thread: validate_uri ends in a blocking getaddrinfo, and a slow DNS answer on
+    # the event loop would stall this unauthenticated endpoint's whole worker.
     carmen_uri = await asyncio.to_thread(validate_uri, body.uri)
     host = urlparse(carmen_uri).hostname or ""
 
@@ -224,18 +232,13 @@ async def exchange_sso_token(request: Request, body: ExchangeRequest):
     username = body.user or carmen_user_id
 
     try:
-        encrypted = encrypt_carmen_token(token, settings.session_encryption_key)
+        encrypted = encrypt_carmen_token(token)
     except Exception:
         logger.exception("Token encryption failed")
         raise HTTPException(status_code=500, detail="Session creation failed")
 
     async with async_session() as db:
-        tenant, created = await _upsert_tenant(db, host, bu)
-        if created:
-            # Same transaction as the tenant INSERT on purpose: the free trial exists
-            # exactly as long as the tenant does, so it can neither be granted twice
-            # nor be lost by a tenant that survived a half-failed login.
-            await grant_signup_credits(db, str(tenant.id))
+        tenant = await ensure_tenant(db, host, bu)
 
         session_id = uuid.uuid4()
         db.add(
@@ -304,11 +307,9 @@ async def revoke_session(
 async def get_usage(_session: SessionInfo = Depends(get_current_session)):
     """Get credit balance + active subscription for the tenant — the two pools
     consume_document() charges, in the order it charges them."""
-    from app.services.credit_service import get_active_subscription, get_credit_balance
+    from app.services.shared.credits import get_usage as get_credit_usage
 
-    credit_balance = await get_credit_balance(_session.tenant_id)
-
-    sub = await get_active_subscription(_session.tenant_id)
+    credit_balance, sub = await get_credit_usage(_session.tenant_id)
     subscription = (
         {
             "plan_code": sub.plan_code,

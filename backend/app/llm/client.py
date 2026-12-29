@@ -8,13 +8,21 @@ Never construct AsyncOpenAI elsewhere.
 import asyncio
 import json
 import logging
+import math
 import random
 import time
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import httpx
-from openai import APIConnectionError, APITimeoutError, AsyncOpenAI, RateLimitError
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    AsyncOpenAI,
+    RateLimitError,
+    Timeout,
+)
 
 from app.config import settings
 from app.exceptions import LLMCapacityError, LLMParseError, LLMServiceError
@@ -23,9 +31,13 @@ logger = logging.getLogger(__name__)
 
 _RETRYABLE = (APITimeoutError, APIConnectionError, RateLimitError)
 _MAX_ATTEMPTS = 3
+# A key OpenRouter refuses outright: invalid (401), out of credit (402), forbidden (403).
+# Another pooled key may be funded, so the call moves on; waiting will not revive this one.
+_DEAD_KEY_STATUSES = frozenset({401, 402, 403})
+# 404: no provider serves the model (retired, or the privacy routing leaves none).
+_MODEL_GONE_STATUS = 404
 
-# Hard timeout per LLM call. Vision extractions typically finish in 2-10s;
-# 120s leaves headroom for multi-page documents while preventing indefinite worker stall.
+# Hard timeout per LLM call: vision usually takes 2-10s; 120s covers multi-page documents.
 _LLM_TIMEOUT_SECONDS = 120.0
 
 _Kind = Literal["vision", "text"]
@@ -89,7 +101,7 @@ async def _guard_provider(provider: str | None, module_id: str | None) -> None:
         )
         from app.context import current_tenant_id
         from app.models.enums import AlertSeverity
-        from app.services import anomaly_service
+        from app.services.shared import anomaly as anomaly_service
 
         await anomaly_service.open_alert_if_absent(
             tenant_id=current_tenant_id.get() or "system",
@@ -102,14 +114,9 @@ async def _guard_provider(provider: str | None, module_id: str | None) -> None:
         logger.error("_guard_provider failed: %s", exc)
 
 
-# ── Multi-key capacity pool ───────────────────────────────────────────────────
-# Each OpenRouter key gets its OWN cached client + separate vision/text semaphores.
-# OpenRouter rate-limits per key, so spreading in-flight calls across N keys yields
-# ~N× headroom. Vision (OCR) and text (suggestion) have independent slot pools so a
-# burst of suggestions never starves OCR extractions (head-of-line blocking).
-#
-# In-memory, per-process — like middleware/rate_limit.py. Under `--workers N` the real
-# cap per key is N × the configured per-key concurrency. See config.py sizing note.
+# Each OpenRouter key gets its own cached client and separate vision/text semaphores:
+# OpenRouter rate-limits per key, and a suggestion burst must not starve extractions.
+# In-memory, per process: under `--workers N` the real cap per key is N × the config.
 
 
 @dataclass
@@ -149,13 +156,14 @@ _POOL: list[_KeyState] = []  # lazily populated by _get_pool() on first use
 
 
 def _build_client(api_key: str) -> AsyncOpenAI:
-    # Explicit per-call timeout — the OpenAI SDK default is 600s, which means a
-    # hung OpenRouter request would tie up an ASGI task + DB connection for 10 minutes.
+    # The OpenAI SDK default timeout is 600s: a hung request would hold an ASGI task and
+    # a DB connection for 10 minutes. The SDK's own Timeout: since 3.46 it runs on httpx2
+    # and refuses an httpx.Timeout.
     return AsyncOpenAI(
         api_key=api_key,
         base_url=settings.openrouter_base_url,
-        timeout=httpx.Timeout(_LLM_TIMEOUT_SECONDS, connect=10.0),
-        max_retries=0,  # we handle retries via _with_retry + cross-key failover
+        timeout=Timeout(_LLM_TIMEOUT_SECONDS, connect=10.0),
+        max_retries=0,  # retries are _with_retry + cross-key failover
     )
 
 
@@ -190,28 +198,23 @@ def _get_pool() -> list[_KeyState]:
 
 
 async def _acquire(kind: _Kind, exclude: frozenset[str] = frozenset()) -> _KeyState:
-    """Reserve one in-flight slot on the least-loaded key, releasing the caller's
-    obligation to call _release() afterwards.
+    """Reserve one in-flight slot on the least-loaded key; the caller must _release() it.
 
-    Fast path: if any (non-excluded) key has a free slot, take the least-loaded one
-    immediately. Slow path: all candidate keys are saturated — wait on the least-loaded
-    one for up to llm_max_queue_wait_seconds, then raise LLMCapacityError (→ 429).
-    A 0 wait means "wait indefinitely" (legacy queue-and-wait, never 429 from the pool).
+    If every candidate key is saturated, wait on the least-loaded one for up to
+    llm_max_queue_wait_seconds, then raise LLMCapacityError (429). 0 waits indefinitely.
     """
     pool = [ks for ks in _get_pool() if ks.label not in exclude]
     if not pool:
         raise LLMCapacityError()
 
-    # Fast path — a free slot exists. No await between the check and acquire(), so the
-    # event loop can't hand the slot to another coroutine in between; acquire() returns
-    # without suspending when the semaphore has capacity.
+    # No await between the check and acquire(), and acquire() does not suspend when the
+    # semaphore has capacity, so no other coroutine can take the slot in between.
     for ks in sorted(pool, key=lambda k: k.inflight(kind)):
         if ks.inflight(kind) < ks.limit(kind):
             await ks.sem(kind).acquire()
             ks.incr(kind)
             return ks
 
-    # Slow path — everything is full. Wait on the least-loaded key, bounded.
     ks = min(pool, key=lambda k: k.inflight(kind))
     max_wait = settings.llm_max_queue_wait_seconds
     try:
@@ -244,13 +247,23 @@ async def _call_with_pool(kind: _Kind, build_call, label: str):
     key by _with_retry. Only when ALL keys are throttled in a sweep do we back off and
     sweep again (up to _MAX_ATTEMPTS rounds) — this mirrors the old single-key backoff.
 
+    A key refused outright (_DEAD_KEY_STATUSES, e.g. 402 when its account is out of credit)
+    also fails over at once, and stays out of later rounds. Without this, least-loaded
+    routing sent every call that overlapped another to the dead key, and it failed there
+    (QA, 2026-11-11: two of three PMS days at once got no AI picks).
+
     Returns (response, key_label). Raises the last RateLimitError when every key stays
-    throttled across all rounds, or LLMCapacityError when no slot can be reserved in time.
+    throttled across all rounds, the last refusal when every key is dead, or
+    LLMCapacityError when no slot can be reserved in time.
     """
     n = len(_get_pool())
     last_rate_exc: RateLimitError | None = None
+    last_dead_exc: APIStatusError | None = None
+    # ponytail: dead keys are found again on every call (one fast refused request each);
+    # remember them across calls for a while if a dead key is ever left in a pool for long.
+    dead: set[str] = set()
     for round_idx in range(_MAX_ATTEMPTS):
-        tried: set[str] = set()
+        tried: set[str] = set(dead)
         while len(tried) < n:
             ks = await _acquire(kind, exclude=frozenset(tried))
             try:
@@ -260,11 +273,25 @@ async def _call_with_pool(kind: _Kind, build_call, label: str):
                 last_rate_exc = exc
                 tried.add(ks.label)
                 logger.warning("LLM key %s rate-limited; failing over to next key", ks.label)
+            except APIStatusError as exc:
+                if exc.status_code not in _DEAD_KEY_STATUSES:
+                    raise
+                last_dead_exc = exc
+                dead.add(ks.label)
+                tried.add(ks.label)
+                logger.warning(
+                    "LLM key %s refused (HTTP %d); failing over to next key",
+                    ks.label,
+                    exc.status_code,
+                )
             finally:
                 _release(ks, kind)
-        # Every key was throttled this sweep. Back off (3s, 6s) then sweep again, unless
-        # this was the final round — re-raise the original RateLimitError so the caller's
-        # `except (*_RETRYABLE, ...)` maps it to 503.
+        if len(dead) == n:  # every key refused outright: backing off revives none
+            assert last_dead_exc is not None
+            logger.error("All %d LLM key(s) refused (last HTTP %d)", n, last_dead_exc.status_code)
+            raise last_dead_exc
+        # Every live key was throttled: back off, then sweep again. The final round
+        # re-raises the RateLimitError so the caller maps it to 503.
         if round_idx == _MAX_ATTEMPTS - 1:
             assert last_rate_exc is not None
             logger.error("All %d LLM key(s) rate-limited after %d rounds", n, _MAX_ATTEMPTS)
@@ -279,7 +306,7 @@ async def _call_with_pool(kind: _Kind, build_call, label: str):
             _MAX_ATTEMPTS,
         )
         await asyncio.sleep(wait)
-    # Unreachable (loop either returns or raises), but keeps type-checkers happy.
+    # Unreachable; satisfies type-checkers.
     assert last_rate_exc is not None
     raise last_rate_exc
 
@@ -318,15 +345,6 @@ async def _with_retry(coro_factory, label: str):
 _OPENROUTER_OUTBOUND_URL = f"{settings.openrouter_base_url}/chat/completions"
 
 
-def get_client() -> AsyncOpenAI:
-    """Backward-compatible accessor — returns the first pooled key's cached client.
-
-    Internal call paths use the per-key clients via the capacity pool; this remains for
-    external callers importing from app.llm. It no longer constructs a fresh client per call.
-    """
-    return _get_pool()[0].client
-
-
 def _strip_code_fences(text: str) -> str:
     """Remove ```json / ``` wrappers that some models add around JSON output."""
     if not text.startswith("```"):
@@ -337,6 +355,21 @@ def _strip_code_fences(text: str) -> str:
     last = lines[-1].strip()
     inner = lines[1:-1] if last == "```" else lines[1:]
     return "\n".join(inner).strip()
+
+
+def _loads_object(raw: str) -> Any:
+    """JSON, or a JSON object whose last `}` the model left off.
+
+    The suggestion model sometimes ends a complete object without its closing brace: 3 of 5
+    PMS answers on 2026-11-10, with `finish_reason` "stop" and every entry whole. One brace is
+    added, and only when that alone makes it parse. An answer cut mid-entry still fails.
+    """
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        if not raw.startswith("{"):
+            raise
+        return json.loads(raw + "}")
 
 
 def parse_vision_json(result_text: str) -> dict:
@@ -361,6 +394,20 @@ def parse_vision_json(result_text: str) -> dict:
     return parsed
 
 
+def _usage_cost(usage) -> float | None:
+    """OpenRouter's billed cost for this call (`usage.cost`, USD), or None if absent.
+
+    The openai SDK keeps unknown fields in `model_extra`. Anything that is not a finite,
+    non-negative number is treated as absent so the caller falls back to the catalog.
+    """
+    raw = getattr(usage, "cost", None)
+    if raw is None:
+        raw = (getattr(usage, "model_extra", None) or {}).get("cost")
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    return float(raw) if math.isfinite(raw) and raw >= 0 else None
+
+
 async def call_vision_llm(
     system_prompt: str,
     user_content: list[Any],
@@ -376,8 +423,8 @@ async def call_vision_llm(
     Charging a document is the caller's responsibility (routers call consume_document()).
     """
     from app.context import current_request_id
-    from app.services.outbound_log_service import log_outbound
-    from app.services.usage_service import log_llm_usage
+    from app.services.shared.llm_usage_logger import schedule_llm_usage
+    from app.services.shared.outbound_log import log_outbound
 
     start = time.perf_counter()
     status_code = 200
@@ -416,15 +463,23 @@ async def call_vision_llm(
         provider = getattr(response, "provider", None)
         await _guard_provider(provider, module_id)
     except LLMCapacityError:
-        # Pool saturated past the max queue wait → 429 (Retry-After). Propagate as-is so
-        # the global handler maps it; do NOT wrap into 503/500.
+        # Propagate as-is: the global handler maps it to 429 (Retry-After).
         status_code = 429
         raise
     except (*_RETRYABLE, httpx.HTTPError) as exc:
-        # Upstream LLM provider unavailable/slow after retries → 503 so the client
-        # knows to retry, rather than a generic 500 that looks like our bug.
+        # 503 so the client retries, rather than a 500 that looks like our bug.
         status_code = 503
         raise LLMServiceError(f"LLM provider unavailable: {exc}") from exc
+    except APIStatusError as exc:
+        status_code = exc.status_code
+        if (
+            status_code in _DEAD_KEY_STATUSES
+            or status_code == _MODEL_GONE_STATUS
+            or status_code >= 500
+        ):
+            raise LLMServiceError(f"LLM provider unavailable: {exc}") from exc
+        # Any other 4xx may be about this document, so it is not "service unavailable".
+        raise RuntimeError(f"LLM API call failed: {exc}") from exc
     except Exception as exc:
         status_code = 500
         raise RuntimeError(f"LLM API call failed: {exc}") from exc
@@ -441,7 +496,7 @@ async def call_vision_llm(
         )
 
     if response.usage:
-        await log_llm_usage(
+        schedule_llm_usage(
             model=model,
             prompt_tokens=response.usage.prompt_tokens,
             completion_tokens=response.usage.completion_tokens,
@@ -451,6 +506,7 @@ async def call_vision_llm(
             duration_ms=(time.perf_counter() - start) * 1000,
             count_quota=count_quota,
             call_type="extract",
+            cost_usd=_usage_cost(response.usage),
         )
 
     content = (
@@ -490,8 +546,8 @@ async def call_text_llm(
     Returns None on any failure (never raises to callers).
     """
     from app.context import current_request_id
-    from app.services.outbound_log_service import log_outbound
-    from app.services.usage_service import log_llm_usage
+    from app.services.shared.llm_usage_logger import schedule_llm_usage
+    from app.services.shared.outbound_log import log_outbound
 
     target_model = model or settings.openrouter_suggestion_model
 
@@ -523,8 +579,7 @@ async def call_text_llm(
         provider = getattr(response, "provider", None)
         await _guard_provider(provider, module_id)
     except LLMCapacityError as exc:
-        # Suggestion is best-effort — under pool saturation, degrade to "no suggestion"
-        # rather than surfacing a 429. The caller already handles None.
+        # Suggestion is best-effort: degrade to None instead of surfacing a 429.
         status_code = 429
         logger.warning("Text LLM skipped — pool at capacity: %s", exc)
         return None
@@ -546,7 +601,7 @@ async def call_text_llm(
         )
 
     if response.usage:
-        await log_llm_usage(
+        schedule_llm_usage(
             model=target_model,
             prompt_tokens=response.usage.prompt_tokens,
             completion_tokens=response.usage.completion_tokens,
@@ -554,11 +609,10 @@ async def call_text_llm(
             task_id=task_id,
             module_id=module_id,
             duration_ms=duration_ms,
-            # Every caller of the text path is a GL-mapping suggestion today
-            # (gl_suggestion_service, ap_invoice_service.suggest_for_items). If a
-            # non-suggestion text call ever lands here, give it its own call_type
-            # rather than letting it inherit this one.
+            # Every text caller is a GL-mapping suggestion (services/credit_card/gl_suggestion.py,
+            # services/ap_invoice/service.py suggest_for_items); a new kind needs its own call_type.
             call_type="suggest",
+            cost_usd=_usage_cost(response.usage),
         )
 
     content = (
@@ -571,7 +625,7 @@ async def call_text_llm(
 
     raw = _strip_code_fences(content.strip())
     try:
-        parsed = json.loads(raw)
+        parsed = _loads_object(raw)
         if settings.app_debug:
             logger.debug(
                 "[LLM text] done model=%s duration=%.0fms tokens=%s parsed_keys=%s",

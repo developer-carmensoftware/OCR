@@ -1,0 +1,32 @@
+# Local run only. Production is Render (backend) + Vercel (frontend), which build natively.
+# The database is whatever DATABASE_URL in backend/.env points at; there is no DB service here.
+#   docker compose up -d --build   →  http://localhost:3010  (API on :8010)
+services:
+  backend:
+    build:
+      context: ./backend
+      additional_contexts:
+        repo: .
+    env_file:
+      - path: ./backend/.env
+        format: raw   # no $-interpolation: the DB password contains a literal $
+    ports:
+      - "8010:8010"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/api/v1/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      additional_contexts:
+        repo: .
+    ports:
+      - "3010:80"
+    depends_on:
+      - backend
+    restart: unless-stopped

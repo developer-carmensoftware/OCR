@@ -2,15 +2,15 @@
   "$comment": [
     "CONTRACT FIXTURE — the credit-card JV body, pinned across two implementations.",
     "",
-    "The wizard builds its JV in the browser (frontend/src/lib/ccJv.ts +",
-    "hooks/credit-card/useOcrSubmission.ts) because a human reviews it there. Email",
-    "automation has no browser, so backend/app/services/cc_jv.py builds the same body.",
+    "The wizard builds its JV in the browser (frontend/src/features/credit-card/lib/ccJv.ts +",
+    "features/credit-card/hooks/useOcrSubmission.ts) because a human reviews it there. Email",
+    "automation has no browser, so backend/app/services/credit_card/jv.py builds the same body.",
     "Both suites tested their own side; nothing tested that the two agreed, and drift",
     "there posts wrong money silently. This file is the single source both read.",
     "",
     "Readers:",
     "  backend/tests/unit/test_cc_jv.py::test_contract_fixture",
-    "  frontend/src/lib/ccJv.contract.test.ts",
+    "  frontend/src/features/credit-card/lib/ccJv.contract.test.ts",
     "",
     "SHAPE NOTE — the two builders take mappings differently, which is why this file",
     "keeps them apart instead of pre-merging:",
@@ -38,28 +38,27 @@
   ],
 
   "bankSourceMap": {
-    "$comment": "Bank code to Carmen GL source. A third copy of this table lives in frontend/src/constants/banks.ts (BANK_SOURCE_MAP, keyed by display name via OCR_BANK_MAP) and a second in cc_jv.py. Both tests assert their own map reproduces this one.",
-    "BBL": "ACBB",
-    "KBANK": "ACKB",
-    "SCB": "ACSC",
-    "BAY": "ACBY",
-    "KTC": "ACKC",
-    "GHL": "ACGH",
-    "PAYPAL": "ACPP",
-    "SIAMPAY": "ACSP"
+    "$comment": "Bank code to Carmen GL source. A third copy of this table lives in frontend/src/shared/constants/banks.ts (BANK_SOURCE_MAP, keyed by display name via OCR_BANK_MAP) and a second in credit_card/jv.py. Both tests assert their own map reproduces this one.",
+    "BBL": "AICCBBL",
+    "KBANK": "AICCKBANK",
+    "SCB": "AICCSCB",
+    "BAY": "AICCBAY",
+    "KTC": "AICCKTC",
+    "GHL": "AICCGHL",
+    "PAYPAL": "AICCPAYPAL",
+    "SIAMPAY": "AICCSPAY"
   },
 
   "cases": [
     {
       "name": "bank statement — two payment types, VAT, net settlement",
-      "why": "The main path. Credit legs stay one per payment type; the debit side collapses to the three canonical buckets, summed. Total debit must equal total credit (15000.00).",
+      "why": "The main path. Credit legs stay one per payment type; the debit side collapses to the three canonical buckets, summed. Total debit must equal total credit (15000.00). The description has no tag, so it posts exactly as saved: nothing is appended (no auto date since 2026-09-30).",
       "bankCode": "BBL",
       "docDate": "25/08/2026",
       "config": {
         "filePrefix": "IC",
         "fileSource": "ACZZ",
-        "description": "Credit card settlement",
-        "bankDescriptions": {}
+        "bankDescriptions": { "BBL": "Credit card settlement" }
       },
       "mappings": {
         "commission": { "dept": "1000", "acc": "5310" },
@@ -91,9 +90,9 @@
         "JvhSeq": -1,
         "Prefix": "IC",
         "JvhNo": "Auto",
-        "JvhSource": "ACBB",
+        "JvhSource": "AICCBBL",
         "Status": "Draft",
-        "Description": "Credit card settlement - 25/08/2026",
+        "Description": "Credit card settlement",
         "Detail": [
           { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "1000", "AccCode": "1210", "Description": "VISA", "CurCode": "THB", "CurRate": 1, "CrAmount": 10000, "CrBase": 10000, "DrAmount": 0, "DrBase": 0, "DimList": {} },
           { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "1000", "AccCode": "1211", "Description": "MASTERCARD", "CurCode": "THB", "CurRate": 1, "CrAmount": 5000, "CrBase": 5000, "DrAmount": 0, "DrBase": 0, "DimList": {} },
@@ -107,13 +106,12 @@
 
     {
       "name": "gateway fee invoice — net = 0, per-bank description",
-      "why": "A processor fee invoice settles nothing, so the Bank Account leg is 0.00. Step 3 still SHOWS that row for a uniform layout, but it must never reach Carmen as an empty GL line — Detail has 3 entries, not 4. Also pins the per-bank description override winning over the BU default.",
+      "why": "A processor fee invoice settles nothing, so the Bank Account leg is 0.00. Step 3 still SHOWS that row for a uniform layout, but it must never reach Carmen as an empty GL line — Detail has 3 entries, not 4. Also pins that a bank's own description is what posts.",
       "bankCode": "PAYPAL",
       "docDate": "01/07/2026",
       "config": {
         "filePrefix": "IC",
         "fileSource": "",
-        "description": "Gateway fees",
         "bankDescriptions": { "PAYPAL": "PayPal monthly fees" }
       },
       "mappings": {
@@ -138,9 +136,9 @@
         "JvhSeq": -1,
         "Prefix": "IC",
         "JvhNo": "Auto",
-        "JvhSource": "ACPP",
+        "JvhSource": "AICCPAYPAL",
         "Status": "Draft",
-        "Description": "PayPal monthly fees - 01/07/2026",
+        "Description": "PayPal monthly fees",
         "Detail": [
           { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "2000", "AccCode": "1220", "Description": "PayPal Fee", "CurCode": "THB", "CurRate": 1, "CrAmount": 1070, "CrBase": 1070, "DrAmount": 0, "DrBase": 0, "DimList": {} },
           { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "2000", "AccCode": "5320", "Description": "Credit card commission", "CurCode": "THB", "CurRate": 1, "CrAmount": 0, "CrBase": 0, "DrAmount": 1000, "DrBase": 1000, "DimList": {} },
@@ -152,13 +150,12 @@
 
     {
       "name": "unknown bank code + no description — both fallbacks",
-      "why": "JvhSource falls back to the saved config only when the bank code is not in the source map, and an empty description must stay empty rather than becoming a bare ' - 31/12/2026'.",
+      "why": "JvhSource falls back to the saved config only when the bank code is not in the source map, and a bank with no description of its own posts none (there is no BU-wide fallback since 2026-09-30).",
       "bankCode": "XXX",
       "docDate": "31/12/2026",
       "config": {
         "filePrefix": "",
         "fileSource": "ACZZ",
-        "description": "",
         "bankDescriptions": {}
       },
       "mappings": {
@@ -198,14 +195,13 @@
 
     {
       "name": "Buddhist-era date",
-      "why": "Both sides convert a year > 2400 by subtracting 543. A drift here dates every JV 543 years out. Note the Description keeps the BE string verbatim — only JvhDate is converted.",
+      "why": "Both sides convert a year > 2400 by subtracting 543. A drift here dates every JV 543 years out. Note the Description keeps the BE string verbatim — {Settlement_Date} fills with the document's own date string; only JvhDate is converted.",
       "bankCode": "KBANK",
       "docDate": "25/08/2569",
       "config": {
         "filePrefix": "IC",
         "fileSource": "",
-        "description": "BE date",
-        "bankDescriptions": {}
+        "bankDescriptions": { "KBANK": "BE date - {Settlement_Date}" }
       },
       "mappings": {
         "commission": { "dept": "1000", "acc": "5310" },
@@ -229,7 +225,7 @@
         "JvhSeq": -1,
         "Prefix": "IC",
         "JvhNo": "Auto",
-        "JvhSource": "ACKB",
+        "JvhSource": "AICCKBANK",
         "Status": "Draft",
         "Description": "BE date - 25/08/2569",
         "Detail": [
@@ -237,6 +233,232 @@
           { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "1000", "AccCode": "5310", "Description": "Credit card commission", "CurCode": "THB", "CurRate": 1, "CrAmount": 0, "CrBase": 0, "DrAmount": 20, "DrBase": 20, "DimList": {} },
           { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "1000", "AccCode": "1180", "Description": "Input Tax", "CurCode": "THB", "CurRate": 1, "CrAmount": 0, "CrBase": 0, "DrAmount": 1.4, "DrBase": 1.4, "DimList": {} },
           { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "1000", "AccCode": "1110", "Description": "Bank Account", "CurCode": "THB", "CurRate": 1, "CrAmount": 0, "CrBase": 0, "DrAmount": 978.6, "DrBase": 978.6, "DimList": {} }
+        ],
+        "DimHList": { "Dim": [] }
+      }
+    },
+
+    {
+      "name": "settlement report, Detail — one credit leg per printed type",
+      "why": "KB1P554V2 21/07/2026, real figures. Each printed payment type is its own key; the three debit legs are read off the report's total row (its per-type lines print those columns as dashes), not summed. Credit legs first, debit legs last.",
+      "bankCode": "KBANK",
+      "docDate": "21/07/2026",
+      "config": {
+        "filePrefix": "AR",
+        "fileSource": "",
+        "bankDescriptions": { "KBANK": "KBANK settlement {Settlement_Date}" }
+      },
+      "mappings": {
+        "commission": { "dept": "GEN", "acc": "6080008" },
+        "tax": { "dept": "GEN", "acc": "1022004" },
+        "net": { "dept": "GEN", "acc": "1011001" }
+      },
+      "paymentTypes": {
+        "VS INTER NON-PREM": { "dept": "GEN", "acc": "1021004" },
+        "VS INTER PREM": { "dept": "GEN", "acc": "1021004" },
+        "VS INTER UP PREM": { "dept": "GEN", "acc": "1021004" },
+        "MC INTER NON-PREM": { "dept": "GEN", "acc": "1021005" },
+        "MC INTER PREM": { "dept": "GEN", "acc": "1021005" },
+        "MC INTER UP PREM": { "dept": "GEN", "acc": "1021005" },
+        "JCB PREM": { "dept": "GEN", "acc": "1021008" }
+      },
+      "settlement": {
+        "postType": "Detail",
+        "totalRow": {
+          "Transaction": "TOTAL",
+          "PayAmt": "25,091.00",
+          "CommisAmt": "582.99",
+          "TaxAmt": "40.81",
+          "Total": "24,467.20"
+        }
+      },
+      "details": [
+        {
+          "Transaction": "VS INTER NON-PREM",
+          "PayAmt": "2,200.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "VS INTER PREM",
+          "PayAmt": "3,251.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "VS INTER UP PREM",
+          "PayAmt": "10,020.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "MC INTER NON-PREM",
+          "PayAmt": "1,000.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "MC INTER PREM",
+          "PayAmt": "5,945.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "MC INTER UP PREM",
+          "PayAmt": "2,375.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "JCB PREM",
+          "PayAmt": "300.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        }
+      ],
+      "expectedJvhDateUtc": "2026-07-21T00:00:00.000Z",
+      "expected": {
+        "JvhSeq": -1,
+        "Prefix": "AR",
+        "JvhNo": "Auto",
+        "JvhSource": "AICCKBANK",
+        "Status": "Draft",
+        "Description": "KBANK settlement 21/07/2026",
+        "Detail": [
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021004", "Description": "VS INTER NON-PREM", "CurCode": "THB", "CurRate": 1, "CrAmount": 2200.0, "CrBase": 2200.0, "DrAmount": 0.0, "DrBase": 0.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021004", "Description": "VS INTER PREM", "CurCode": "THB", "CurRate": 1, "CrAmount": 3251.0, "CrBase": 3251.0, "DrAmount": 0.0, "DrBase": 0.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021004", "Description": "VS INTER UP PREM", "CurCode": "THB", "CurRate": 1, "CrAmount": 10020.0, "CrBase": 10020.0, "DrAmount": 0.0, "DrBase": 0.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021005", "Description": "MC INTER NON-PREM", "CurCode": "THB", "CurRate": 1, "CrAmount": 1000.0, "CrBase": 1000.0, "DrAmount": 0.0, "DrBase": 0.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021005", "Description": "MC INTER PREM", "CurCode": "THB", "CurRate": 1, "CrAmount": 5945.0, "CrBase": 5945.0, "DrAmount": 0.0, "DrBase": 0.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021005", "Description": "MC INTER UP PREM", "CurCode": "THB", "CurRate": 1, "CrAmount": 2375.0, "CrBase": 2375.0, "DrAmount": 0.0, "DrBase": 0.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021008", "Description": "JCB PREM", "CurCode": "THB", "CurRate": 1, "CrAmount": 300.0, "CrBase": 300.0, "DrAmount": 0.0, "DrBase": 0.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "6080008", "Description": "Credit card commission", "CurCode": "THB", "CurRate": 1, "CrAmount": 0.0, "CrBase": 0.0, "DrAmount": 582.99, "DrBase": 582.99, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1022004", "Description": "Input Tax", "CurCode": "THB", "CurRate": 1, "CrAmount": 0.0, "CrBase": 0.0, "DrAmount": 40.81, "DrBase": 40.81, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1011001", "Description": "Bank Account", "CurCode": "THB", "CurRate": 1, "CrAmount": 0.0, "CrBase": 0.0, "DrAmount": 24467.2, "DrBase": 24467.2, "DimList": {} }
+        ],
+        "DimHList": { "Dim": [] }
+      }
+    },
+
+    {
+      "name": "settlement report, Summary — schemes fold, a refund nets negative",
+      "why": "Same report folded onto first tokens (VS / MC / JCB), plus an AMEX refund that nets negative and so swaps to the debit side at its absolute value, and a line printed at zero that produces nothing. The total row's net is 50.00 lower to match.",
+      "bankCode": "KBANK",
+      "docDate": "21/07/2026",
+      "config": {
+        "filePrefix": "AR",
+        "fileSource": "",
+        "bankDescriptions": { "KBANK": "KBANK settlement {Settlement_Date}" }
+      },
+      "mappings": {
+        "commission": { "dept": "GEN", "acc": "6080008" },
+        "tax": { "dept": "GEN", "acc": "1022004" },
+        "net": { "dept": "GEN", "acc": "1011001" }
+      },
+      "paymentTypes": {
+        "VS": { "dept": "GEN", "acc": "1021004" },
+        "MC": { "dept": "GEN", "acc": "1021005" },
+        "JCB": { "dept": "GEN", "acc": "1021008" },
+        "AMEX": { "dept": "GEN", "acc": "1021009" }
+      },
+      "settlement": {
+        "postType": "Summary",
+        "totalRow": {
+          "Transaction": "TOTAL",
+          "PayAmt": "25,041.00",
+          "CommisAmt": "582.99",
+          "TaxAmt": "40.81",
+          "Total": "24,417.20"
+        }
+      },
+      "details": [
+        {
+          "Transaction": "VS INTER NON-PREM",
+          "PayAmt": "2,200.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "VS INTER PREM",
+          "PayAmt": "3,251.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "VS INTER UP PREM",
+          "PayAmt": "10,020.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "MC INTER NON-PREM",
+          "PayAmt": "1,000.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "MC INTER PREM",
+          "PayAmt": "5,945.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "MC INTER UP PREM",
+          "PayAmt": "2,375.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "JCB PREM",
+          "PayAmt": "300.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "AMEX REFUND",
+          "PayAmt": "-50.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        },
+        {
+          "Transaction": "UP PREM",
+          "PayAmt": "0.00",
+          "CommisAmt": "",
+          "TaxAmt": "",
+          "Total": ""
+        }
+      ],
+      "expectedJvhDateUtc": "2026-07-21T00:00:00.000Z",
+      "expected": {
+        "JvhSeq": -1,
+        "Prefix": "AR",
+        "JvhNo": "Auto",
+        "JvhSource": "AICCKBANK",
+        "Status": "Draft",
+        "Description": "KBANK settlement 21/07/2026",
+        "Detail": [
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021004", "Description": "VS", "CurCode": "THB", "CurRate": 1, "CrAmount": 15471.0, "CrBase": 15471.0, "DrAmount": 0.0, "DrBase": 0.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021005", "Description": "MC", "CurCode": "THB", "CurRate": 1, "CrAmount": 9320.0, "CrBase": 9320.0, "DrAmount": 0.0, "DrBase": 0.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021008", "Description": "JCB", "CurCode": "THB", "CurRate": 1, "CrAmount": 300.0, "CrBase": 300.0, "DrAmount": 0.0, "DrBase": 0.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1021009", "Description": "AMEX", "CurCode": "THB", "CurRate": 1, "CrAmount": 0.0, "CrBase": 0.0, "DrAmount": 50.0, "DrBase": 50.0, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "6080008", "Description": "Credit card commission", "CurCode": "THB", "CurRate": 1, "CrAmount": 0.0, "CrBase": 0.0, "DrAmount": 582.99, "DrBase": 582.99, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1022004", "Description": "Input Tax", "CurCode": "THB", "CurRate": 1, "CrAmount": 0.0, "CrBase": 0.0, "DrAmount": 40.81, "DrBase": 40.81, "DimList": {} },
+          { "JvhSeq": -1, "JvdSeq": -1, "DeptCode": "GEN", "AccCode": "1011001", "Description": "Bank Account", "CurCode": "THB", "CurRate": 1, "CrAmount": 0.0, "CrBase": 0.0, "DrAmount": 24417.2, "DrBase": 24417.2, "DimList": {} }
         ],
         "DimHList": { "Dim": [] }
       }

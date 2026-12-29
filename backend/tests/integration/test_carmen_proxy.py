@@ -60,12 +60,9 @@ def _ok(payload=None):
 
 
 def _err(status: int, detail: str = "upstream error"):
-    from app.services.carmen_service import CarmenAPIError
+    from app.services.shared.carmen import CarmenAPIError
 
     return AsyncMock(side_effect=CarmenAPIError(status, detail))
-
-
-# ── GET /account-codes ────────────────────────────────────────────────────────
 
 
 def test_account_codes_200():
@@ -85,9 +82,6 @@ def test_account_codes_forwards_401():
     assert resp.status_code == 401
 
 
-# ── GET /departments ──────────────────────────────────────────────────────────
-
-
 def test_departments_200():
     mock_db = make_mock_db()
     with _patch_service("get_departments", _ok({"Data": [{"Code": "FIN"}]})):
@@ -105,7 +99,7 @@ def test_departments_forwards_502():
     assert resp.status_code == 502
 
 
-# ── GET /gl-prefix (soft error — returns degraded response) ──────────────────
+# GET /gl-prefix (soft error — returns degraded response)
 
 
 def test_gl_prefix_200_even_on_carmen_error():
@@ -118,9 +112,6 @@ def test_gl_prefix_200_even_on_carmen_error():
     body = resp.json()
     assert "Data" in body
     assert "upstream_503" in body.get("Status", "")
-
-
-# ── POST /gljv ────────────────────────────────────────────────────────────────
 
 
 def test_gljv_200():
@@ -140,9 +131,6 @@ def test_gljv_forwards_409():
             resp = client.post(f"{BASE}/gljv", json={}, headers=AUTH)
     assert resp.status_code == 409
     assert "Carmen" in resp.json().get("detail", "")
-
-
-# ── POST /gljv — duplicate-submit guard ──────────────────────────────────────
 
 
 def _card(*, submitted: bool, bank_code: str | None = "KBANK"):
@@ -207,8 +195,8 @@ def test_gljv_rejects_a_second_document_with_the_same_doc_no():
 
 
 def test_gljv_guards_a_card_whose_bank_was_never_identified():
-    """The guard used to require a bank_code to run at all, so a card the detector could
-    not name skipped the duplicate check entirely — the one case most likely to be
+    """The guard must not require a bank_code to run, or a card the detector could
+    not name skips the duplicate check entirely — the one case most likely to be
     re-scanned by a confused user."""
     card = _card(submitted=False, bank_code=None)
     mock_db = make_mock_db(execute_rows=[card])
@@ -251,6 +239,34 @@ def test_gljv_posts_and_stamps_when_not_a_duplicate():
     assert resp.json().get("Code") == 0
     post.assert_awaited_once()
     assert card.submitted_at is not None  # stamped, so the next submit is rejected
+
+
+def test_gljv_rejection_does_not_stamp_submitted_at():
+    """A rejection must leave the document re-submittable.
+
+    The stamp condition was `Code >= 0`, so a rejected JV was recorded as submitted and
+    the user's retry was answered with "already submitted to Carmen" — the duplicate
+    guard reporting a failure it caused itself, over Carmen's real complaint.
+    """
+    card = _card(submitted=False)
+    mock_db = make_mock_db(execute_rows=[card])
+    post = _ok({"Code": 1, "UserMessage": "Period is closed"})
+
+    with (
+        _patch_service("post_gljv", post),
+        _patch_service("has_submitted_doc", AsyncMock(return_value=False)),
+        make_test_client(mock_db) as client,
+    ):
+        _use_uuid_tenant_session()
+        resp = client.post(
+            f"{BASE}/gljv?credit_card_id={card.id}&doc_no=INV-123&bank_code=KBANK",
+            json={"JvhSeq": -1, "Detail": []},
+            headers=AUTH,
+        )
+
+    assert resp.status_code == 200
+    assert resp.json().get("UserMessage") == "Period is closed"
+    assert card.submitted_at is None
 
 
 def test_gljv_non_uuid_credit_card_id_does_not_500():

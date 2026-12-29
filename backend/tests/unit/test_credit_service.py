@@ -1,5 +1,5 @@
 """
-Unit tests for services/credit_service.py — subscription allowance first, then credits.
+Unit tests for services/shared/credits.py — subscription allowance first, then credits.
 Mocks DB session, transaction, and context vars.
 """
 
@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.exceptions import InsufficientCredits, ValidationError
-from app.models.enums import CreditLedgerReason, SubscriptionStatus
+from app.exceptions import ConflictError, InsufficientCredits, ValidationError
+from app.models.enums import CreditLedgerReason, CreditOrderStatus, SubscriptionStatus
 from app.models.orm import CreditLedger, TenantSubscription
-from app.services import credit_service
+from app.services.shared import credits as credit_service
 from tests.conftest import set_context
 
 
@@ -38,9 +38,6 @@ def _session_ctx(mock_db):
     return ctx
 
 
-# ── _try_consume_subscription ─────────────────────────────────────────────────
-
-
 class TestTryConsumeSubscription:
     async def test_true_when_active_window_has_allowance(self):
         db = AsyncMock()
@@ -51,9 +48,6 @@ class TestTryConsumeSubscription:
         db = AsyncMock()
         db.execute.return_value = _result(first=None)  # lapsed / exhausted / none
         assert await credit_service._try_consume_subscription(db, "t-001", 1) is False
-
-
-# ── _consume_credits ────────────────────────────────────────────────────────
 
 
 class TestConsumeCredits:
@@ -77,9 +71,6 @@ class TestConsumeCredits:
         with pytest.raises(InsufficientCredits):
             await credit_service._consume_credits(db, "t-001", 1)
         db.add.assert_not_called()
-
-
-# ── consume_document orchestration ────────────────────────────────────────────
 
 
 class TestConsumeDocument:
@@ -156,9 +147,6 @@ class TestConsumeDocument:
             assert cc.call_args[0][2] == 30
 
 
-# ── refund_document ───────────────────────────────────────────────────────────
-
-
 class TestRefundDocument:
     async def test_none_is_noop(self):
         with patch.object(credit_service, "async_session") as sess:
@@ -192,8 +180,8 @@ class TestRefundDocument:
             gc.assert_not_called()
 
     async def test_legacy_free_charge_gives_nothing_back(self):
-        """A charge the pre-merge code made mid-deploy: the counter it moved no longer
-        gates anything, so the refund must be a no-op rather than a free credit."""
+        """A charge made by older code mid-deploy: the counter it moved does not
+        gate anything, so the refund must be a no-op rather than a free credit."""
         set_context("t-001")
         db = AsyncMock()
         db.begin = MagicMock(return_value=_begin_ctx())
@@ -210,9 +198,6 @@ class TestRefundDocument:
         set_context("t-001")
         with patch.object(credit_service, "async_session", side_effect=RuntimeError("db down")):
             await credit_service.refund_document("credit")  # must not raise
-
-
-# ── grant_credits ─────────────────────────────────────────────────────────────
 
 
 class TestGrantCredits:
@@ -256,7 +241,51 @@ class TestGrantCredits:
         assert params["credits_purchased"] == 0
 
 
-# ── get_active_subscription — display-reset on cycle roll ────────────────────
+# topup_order — an order is credited once, from an open status only
+
+
+def _order(status):
+    order = MagicMock()
+    order.tenant_id = "t-001"
+    order.status = status
+    order.id = "o-1"
+    return order
+
+
+class TestTopupOrder:
+    @pytest.mark.parametrize(
+        "status", [CreditOrderStatus.PAID, CreditOrderStatus.COMPLETE, CreditOrderStatus.VOID]
+    )
+    async def test_closed_order_is_never_credited_again(self, status):
+        """PAID and COMPLETE (posted to Carmen AR) were credited already; VOID never
+        will be. Flipping any of them back to PAID would grant the pack a second time."""
+        db = AsyncMock()
+        db.add = MagicMock()
+        order = _order(status)
+        db.execute.side_effect = [_result(scalar=MagicMock(credits=100)), _result(scalar=order)]
+
+        with pytest.raises(ConflictError):
+            await credit_service.topup_order(db, "t-001", "p100", "o-1", "admin@x")
+
+        assert order.status == status
+        db.add.assert_not_called()
+
+    @pytest.mark.parametrize("status", [CreditOrderStatus.IN_PROGRESS, CreditOrderStatus.ON_HOLD])
+    async def test_open_order_is_credited_and_marked_paid(self, status):
+        db = AsyncMock()
+        db.add = MagicMock()
+        order = _order(status)
+        db.execute.side_effect = [
+            _result(scalar=MagicMock(credits=100, code="p100")),
+            _result(scalar=order),
+            _result(scalar=100),  # grant_credits' RETURNING balance
+        ]
+
+        balance = await credit_service.topup_order(db, "t-001", "p100", "o-1", "admin@x")
+
+        assert balance == 100
+        assert order.status == CreditOrderStatus.PAID
+        assert db.add.call_args[0][0].ref == "o-1"
 
 
 def _make_sub(*, period_start, period_end, cycle_start, docs_used=42, billing_period="annual"):
@@ -371,7 +400,83 @@ class TestGetActiveSubscriptionDisplayReset:
         assert result is None
 
 
-# ── proration_credit ─────────────────────────────────────────────────────────
+class TestGetUsage:
+    """GET /auth/usage reads both pools on ONE session — one pool checkout, not two."""
+
+    async def test_opens_one_session_for_balance_and_subscription(self):
+        start = datetime(2026, 6, 24, tzinfo=UTC)
+        sub = _make_sub(
+            period_start=start,
+            period_end=datetime(2026, 7, 23, tzinfo=UTC),
+            cycle_start=start,
+            billing_period="monthly",
+        )
+        mock_db = AsyncMock()
+        # balance, then the cycle lookup for the subscription
+        mock_db.execute = AsyncMock(side_effect=[_result(scalar=7), _result(scalar=start)])
+        mock_db.expunge = MagicMock()
+        opener = MagicMock(return_value=_session_ctx(mock_db))
+
+        with (
+            patch.object(credit_service, "async_session", opener),
+            patch.object(credit_service, "active_subscription", AsyncMock(return_value=sub)),
+        ):
+            balance, got = await credit_service.get_usage("t-001")
+
+        assert opener.call_count == 1
+        assert balance == 7
+        assert got is sub
+
+    async def test_a_failed_balance_does_not_hide_the_subscription(self):
+        """Each half is fail-soft on its own, as the two single-purpose functions are."""
+        start = datetime(2026, 6, 24, tzinfo=UTC)
+        sub = _make_sub(
+            period_start=start,
+            period_end=datetime(2026, 7, 23, tzinfo=UTC),
+            cycle_start=start,
+            billing_period="monthly",
+        )
+        mock_db = AsyncMock()
+        mock_db.execute = AsyncMock(side_effect=[RuntimeError("boom"), _result(scalar=start)])
+        mock_db.expunge = MagicMock()
+
+        with (
+            patch.object(credit_service, "async_session", return_value=_session_ctx(mock_db)),
+            patch.object(credit_service, "active_subscription", AsyncMock(return_value=sub)),
+        ):
+            balance, got = await credit_service.get_usage("t-001")
+
+        assert balance == 0
+        assert got is sub
+        # A failed statement aborts the transaction: it must be rolled back before the next read.
+        mock_db.rollback.assert_awaited_once()
+
+    async def test_a_failed_subscription_keeps_the_balance(self):
+        mock_db = AsyncMock()
+        mock_db.execute = AsyncMock(return_value=_result(scalar=12))
+
+        with (
+            patch.object(credit_service, "async_session", return_value=_session_ctx(mock_db)),
+            patch.object(
+                credit_service, "active_subscription", AsyncMock(side_effect=RuntimeError("boom"))
+            ),
+        ):
+            balance, got = await credit_service.get_usage("t-001")
+
+        assert balance == 12
+        assert got is None
+        mock_db.rollback.assert_awaited_once()
+
+    async def test_an_unreachable_database_answers_zero_and_none(self):
+        opener = MagicMock(side_effect=RuntimeError("no pool"))
+        with patch.object(credit_service, "async_session", opener):
+            assert await credit_service.get_usage("t-001") == (0, None)
+
+    async def test_empty_tenant_costs_no_session(self):
+        opener = MagicMock()
+        with patch.object(credit_service, "async_session", opener):
+            assert await credit_service.get_usage("") == (0, None)
+        opener.assert_not_called()
 
 
 class TestProrationCredit:
@@ -418,43 +523,6 @@ class TestProrationCredit:
         t = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
         result = credit_service.proration_credit(Decimal("100.00"), t, t, t)
         assert result == Decimal("0.00")
-
-
-# ── purchase_block_reason ─────────────────────────────────────────────────────
-
-
-class TestPurchaseBlockReason:
-    # tiers by doc allowance: starter 200 < standard 500 < pro 1500
-    def test_downgrade_blocked(self):
-        r = credit_service.purchase_block_reason("monthly", 1500, "monthly", 200)
-        assert r is not None and "Downgrade" in r
-
-    def test_annual_to_monthly_same_tier_blocked(self):
-        r = credit_service.purchase_block_reason("annual", 200, "monthly", 200)
-        assert r is not None and "annual" in r.lower()
-
-    def test_annual_to_monthly_higher_tier_blocked(self):
-        # the forfeiture case: annual starter → monthly pro
-        r = credit_service.purchase_block_reason("annual", 200, "monthly", 1500)
-        assert r is not None and "annual" in r.lower()
-
-    def test_annual_to_annual_upgrade_allowed(self):
-        assert credit_service.purchase_block_reason("annual", 200, "annual", 1500) is None
-
-    def test_annual_to_annual_renew_allowed(self):
-        assert credit_service.purchase_block_reason("annual", 500, "annual", 500) is None
-
-    def test_monthly_to_monthly_upgrade_allowed(self):
-        assert credit_service.purchase_block_reason("monthly", 200, "monthly", 1500) is None
-
-    def test_monthly_to_annual_allowed(self):
-        assert credit_service.purchase_block_reason("monthly", 200, "annual", 200) is None
-
-    def test_monthly_renew_allowed(self):
-        assert credit_service.purchase_block_reason("monthly", 500, "monthly", 500) is None
-
-
-# ── active_subscription_map (bulk) ────────────────────────────────────────────
 
 
 class TestActiveSubscriptionMap:

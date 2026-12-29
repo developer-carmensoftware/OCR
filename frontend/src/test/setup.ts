@@ -1,7 +1,12 @@
 import '@testing-library/jest-dom'
 import { vi } from 'vitest'
+import { registerDict } from '@/i18n/dict'
+import { adminDict } from '@/features/admin/i18n'
 
-// Stub sessionStorage / localStorage for all tests
+// The app registers the admin copy when the admin chunk loads; tests render admin
+// components without going through that chunk's entry, so register it up front.
+registerDict(adminDict)
+
 const makeStorage = () => {
   let store: Record<string, string> = {}
   return {
@@ -46,9 +51,8 @@ if (dialog && !dialog.showModal) {
   }
 }
 
-// jsdom has no ResizeObserver, and useFitRows measures with one. Nothing lays out
-// under jsdom anyway (every box is 0×0), so a stub that never fires is honest: the
-// hook falls back to its initial row count, which is what the tests assert against.
+// jsdom has no ResizeObserver and several components observe with one. Nothing lays out
+// under jsdom anyway (every box is 0×0), so a stub that never fires is honest.
 globalThis.ResizeObserver ??= class {
   observe() {}
   unobserve() {}

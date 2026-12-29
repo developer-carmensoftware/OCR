@@ -3,7 +3,7 @@ import json as _json
 import logging
 import sys
 
-# ── Force UTF-8 on Windows (prevents 'charmap' codec errors with Thai text) ──
+# Windows consoles default to a codec that fails on Thai text ('charmap').
 if sys.platform == "win32":
     for _stream_name in ("stdout", "stderr"):
         _stream = getattr(sys, _stream_name)
@@ -23,7 +23,7 @@ from app.context import RequestIdFilter as _RIF  # noqa: E402
 
 
 class _JsonLogFormatter(logging.Formatter):
-    """Structured JSON formatter for cloud log aggregation (ELK / Datadog / GCP)."""
+    """Structured JSON formatter for cloud log aggregation."""
 
     def format(self, record: logging.LogRecord) -> str:
         entry: dict = {
@@ -64,17 +64,10 @@ for _h in logging.getLogger().handlers:
 
 logger = logging.getLogger(__name__)
 
-from app.sentry import init_sentry  # noqa: E402
-
-init_sentry()
-
 from app.factory import create_app  # noqa: E402
 from app.lifecycle import lifespan  # noqa: E402
 
 app = create_app(lifespan=lifespan)
-
-
-# ── Health (k8s-style) ───────────────────────────────────────────────────────
 
 
 @app.get("/livez", tags=["Health"], include_in_schema=False)
@@ -97,10 +90,11 @@ async def readiness():
         return {"status": "ok"}
     except Exception as exc:
         logger.warning("Readiness check failed: %s", exc)
-        return JSONResponse(status_code=503, content={"status": "unavailable", "detail": str(exc)})
+        return JSONResponse(
+            status_code=503, content={"status": "unavailable", "detail": "database unreachable"}
+        )
 
 
-# ── Root ──
 @app.get("/", tags=["Root"])
 async def root():
     return {
@@ -111,21 +105,18 @@ async def root():
     }
 
 
-# ── Version ──
 @app.get("/api/version", tags=["Root"])
 async def version():
     """Returns app version and registered prompt versions for audit/traceability."""
     from app.llm.prompts import _PROMPT_VERSIONS
 
-    # Note: CORS config (allowed_origins / regex) is intentionally NOT exposed here —
-    # it is internal deployment detail and only aids reconnaissance for an attacker.
+    # CORS config is deliberately not exposed: it only aids reconnaissance.
     return {
         "app_version": _cfg_early.app_version,
         "prompt_versions": _PROMPT_VERSIONS,
     }
 
 
-# ── Debug ──
 @app.get("/api/v1/debug-llm", tags=["Debug"], include_in_schema=False)
 async def debug_last_llm_response():
     """Return the most recent raw LLM response (any module). Gated by APP_DEBUG."""

@@ -10,11 +10,23 @@ import pytest
 
 from app.models.enums import TaskStatus
 from app.models.orm import OCRTask
-from app.services.carmen_service import CarmenAPIError
+from app.services.shared.carmen import CarmenAPIError
 from tests.integration.conftest import FAKE_SESSION, make_test_client
 
 BASE_URL = "/api/v1/ap-invoice"
 AUTH_HEADERS = {"Authorization": "Bearer dummy"}
+
+
+@pytest.fixture(autouse=True)
+def _module_enabled():
+    """None of these tests are about module gating — they exercise extraction and
+    per-page charging. Without this, `assert_module_enabled` (called ahead of
+    `consume_document` in the router) reaches its own un-mocked `async_session` and
+    makes a real DB call that only "passes" today because it fails open and the dev
+    DB happens to be reachable — see module_gate.py's own docstring on that behavior.
+    """
+    with patch("app.routers.ap_invoice.assert_module_enabled", new_callable=AsyncMock):
+        yield
 
 
 def _valid_pdf_bytes(pages: int = 1) -> bytes:
@@ -49,9 +61,6 @@ def mock_session():
     ctx.__aenter__.return_value = db
     ctx.__aexit__.return_value = None
     return ctx, db
-
-
-# ── POST /extract ─────────────────────────────────────────────────────────────
 
 
 class TestExtractAPInvoice:
@@ -209,9 +218,6 @@ class TestExtractAPInvoice:
         assert dummy_task.error_message == "LLM Failure"
 
 
-# ── Per-page charging ─────────────────────────────────────────────────────────
-
-
 class TestPerPageCharging:
     """One credit per page actually sent to the LLM — and the refund gives back the same."""
 
@@ -291,7 +297,6 @@ class TestPerPageCharging:
         consume.assert_awaited_once_with(increment=2)
         refund.assert_awaited_once_with("credit", increment=2)
 
-    # ── the task records what it cost ────────────────────────────────────────
     # Nothing else can: a subscription-funded scan writes no ledger row, and a
     # credit-funded one refers to the file by name, not by task id.
 
@@ -304,9 +309,6 @@ class TestPerPageCharging:
         # blocking extraction, and nothing was taken, so the task must not claim it was.
         _, _, create = self._run(mock_session, pdf=VALID_PDF_3P, charged=None)
         assert create.call_args.kwargs["charged_docs"] == 0
-
-
-# ── POST /suggest ─────────────────────────────────────────────────────────────
 
 
 class TestSuggestGL:

@@ -5,8 +5,8 @@ Two permissions, deliberately: balance/topup/adjust/ledger (the Credits page) ne
 `order_reviewer` account can work the queue without touching balances or quotas.
 
 Thin HTTP layer: auth deps, per-request tenant-scope assertion, and response mapping.
-Business logic lives in services/credit_service.py (balance/topup/adjust/ledger) and
-services/credit_order_service.py (credit-orders queue, AR profiles, AR posting, KPIs).
+Business logic lives in services/shared/credits.py (balance/topup/adjust/ledger) and
+services/billing/ (credit-orders queue, AR profiles, AR posting, KPIs).
 """
 
 import logging
@@ -25,6 +25,7 @@ from app.models.schemas import (
     CreditBalanceResponse,
     CreditLedgerEntry,
     CreditOrderResponse,
+    CreditPackResponse,
     HoldBatchRequest,
     HoldBatchResponse,
     HoldRequest,
@@ -36,27 +37,22 @@ from app.models.schemas import (
     RejectRequest,
     TopupRequest,
 )
-from app.services import (  # noqa: F401
-    ar_posting_service,
-    credit_order_service,
-    notification_service,
-    storage_service,
-)
-from app.services import billing_document_service as bds
-from app.services.credit_service import (
+from app.services.billing import ar_posting as ar_posting_service
+from app.services.billing import documents as bds
+from app.services.billing import orders as credit_order_service
+from app.services.billing import slip_storage as storage_service  # noqa: F401
+from app.services.billing.slip_storage import StorageError
+from app.services.shared import notification as notification_service
+from app.services.shared.credits import (
     adjust_balance,
     get_credit_balance,
     get_ledger,
+    list_active_packs,
     topup_order,
 )
-from app.services.storage_service import StorageError
 
-# ar_posting_service and storage_service are unused directly here (their calls now
-# live in credit_order_service) but stay imported under this module's name because
-# tests/integration/test_admin_credits_api.py patches them at
-# "app.routers.admin.credits.{ar_posting_service,storage_service}.*" — patching a
-# module attribute mutates the shared module object, so it still takes effect
-# wherever credit_order_service calls it.
+# storage_service is unused here, but tests/integration/test_admin_credits_api.py patches it at
+# "app.routers.admin.credits.storage_service.*".
 from ._query import ListQuery, list_query
 from .deps import require_permission
 
@@ -70,9 +66,6 @@ def _assert_scope(admin: AdminPrincipal, tenant_id: str) -> None:
         raise HTTPException(status_code=403, detail="Tenant out of scope")
 
 
-# ── Balance / topup / adjust / ledger ────────────────────────────────────────
-
-
 @router.get("/tenants/{tenant_id}/credits", response_model=CreditBalanceResponse)
 async def get_balance(
     tenant_id: str,
@@ -82,6 +75,16 @@ async def get_balance(
     _assert_scope(admin, tenant_id)
     balance = await get_credit_balance(tenant_id)
     return CreditBalanceResponse(tenant_id=tenant_id, balance=balance)
+
+
+@router.get("/credit-packs", response_model=list[CreditPackResponse])
+async def list_credit_packs(
+    db: AsyncSession = Depends(get_db),
+    _admin: AdminPrincipal = Depends(require_permission("quotas", "read")),
+):
+    """The live catalog, for the Credits page's top-up menu — same read as the buyer's
+    /credits/packs, so the menu can never show a price the database doesn't."""
+    return await list_active_packs(db)
 
 
 @router.post("/tenants/{tenant_id}/credits/topup", response_model=CreditBalanceResponse)
@@ -130,9 +133,6 @@ async def ledger(
         offset=lq.offset,
         data=[CreditLedgerEntry.model_validate(r) for r in rows],
     )
-
-
-# ── Slip review queue ─────────────────────────────────────────────────────────
 
 
 @router.get("/credit-orders", response_model=Page[CreditOrderResponse])
@@ -285,11 +285,9 @@ async def hold_batch(
     admin: AdminPrincipal = Depends(require_permission("orders", "write")),
 ):
     """
-    Batch-park in-progress orders to on_hold. A manual, on-demand version of the
-    hourly expiry sweep (fn_hold_expired_orders) — admin pulls an order out of the
-    active To Review queue today instead of waiting out the 14-day window. Distinct
-    from `hold_order` above, which only edits the admin_note and never changes
-    status; this endpoint changes status and nothing else (no note).
+    Batch-park in-progress orders to on_hold: the on-demand version of the hourly sweep
+    (fn_hold_expired_orders). Unlike `hold_order` above, which only edits the admin_note,
+    this changes status and nothing else.
     """
     results = await credit_order_service.hold_batch(
         db, body.order_ids, is_global=admin.is_global, tenant_scope=admin.tenant_scope
@@ -323,15 +321,11 @@ async def list_order_documents(
     db: AsyncSession = Depends(get_db),
     admin: AdminPrincipal = Depends(require_permission("orders", "read")),
 ):
-    """Return all billing documents for an order (proforma; legacy orders may also
-    carry an internal tax invoice from before this system stopped issuing them)."""
+    """Return all billing documents for an order (legacy orders may also carry an internal tax invoice)."""
     order = await credit_order_service.get_order(db, order_id)
     _assert_scope(admin, str(order.tenant_id))
     docs = await credit_order_service.list_order_documents(db, order_id)
     return [BillingDocumentResponse.model_validate(d) for d in docs]
-
-
-# ── AR Customer Profiles ─────────────────────────────────────────────────────
 
 
 @router.get("/ar-customer-profiles", response_model=list[ArCustomerProfileResponse])
@@ -339,12 +333,14 @@ async def list_ar_profiles(
     search: str | None = Query(None),
     unmapped_only: bool = Query(False),
     db: AsyncSession = Depends(get_db),
-    _admin: AdminPrincipal = Depends(require_permission("orders", "read")),
+    admin: AdminPrincipal = Depends(require_permission("orders", "read")),
 ):
     """List AR customer profiles for Carmen AR code mapping."""
-    rows = await credit_order_service.list_ar_profiles(
-        db, search=search, unmapped_only=unmapped_only
-    )
+    # Global-only, not `_assert_scope`: `ar_customer_profiles` has no `tenant_id` (keyed
+    # on buyer_tax_id + branch; one buyer can be the AR customer of several BUs).
+    if not admin.is_global:
+        raise HTTPException(status_code=403, detail="Global admin required")
+    rows = await ar_posting_service.list_ar_profiles(db, search=search, unmapped_only=unmapped_only)
     return [ArCustomerProfileResponse.model_validate(r) for r in rows]
 
 
@@ -356,7 +352,10 @@ async def update_ar_profile(
     admin: AdminPrincipal = Depends(require_permission("orders", "write")),
 ):
     """Set or update the Carmen AR code for a customer profile."""
-    profile = await credit_order_service.update_ar_profile(db, profile_id, body.carmen_ar_code)
+    # Global-only: see list_ar_profiles.
+    if not admin.is_global:
+        raise HTTPException(status_code=403, detail="Global admin required")
+    profile = await ar_posting_service.update_ar_profile(db, profile_id, body.carmen_ar_code)
     await db.commit()
     await db.refresh(profile)
     logger.info(
@@ -371,15 +370,15 @@ async def update_ar_profile(
 @router.post("/ar-customer-profiles/sync")
 async def sync_ar_profiles(
     db: AsyncSession = Depends(get_db),
-    _admin: AdminPrincipal = Depends(require_permission("orders", "write")),
+    admin: AdminPrincipal = Depends(require_permission("orders", "write")),
 ):
     """Re-scan billing_documents for new unique buyers and upsert into ar_customer_profiles."""
-    result = await credit_order_service.sync_ar_profiles(db)
+    # Global-only: see list_ar_profiles.
+    if not admin.is_global:
+        raise HTTPException(status_code=403, detail="Global admin required")
+    result = await ar_posting_service.sync_ar_profiles(db)
     await db.commit()
     return result
-
-
-# ── Carmen AR Posting ────────────────────────────────────────────────────────
 
 
 @router.post("/credit-orders/post-ar", response_model=PostArResponse)
@@ -389,14 +388,11 @@ async def post_ar_batch(
     admin: AdminPrincipal = Depends(require_permission("orders", "write")),
 ):
     """Batch-post paid orders to Carmen ERP as AR entries."""
-    results = await credit_order_service.post_ar_batch(
+    results = await ar_posting_service.post_ar_batch(
         db, body.order_ids, is_global=admin.is_global, tenant_scope=admin.tenant_scope
     )
     await db.commit()
     return PostArResponse(results=results)
-
-
-# ── KPI Summary ──────────────────────────────────────────────────────────────
 
 
 @router.get("/credit-orders/kpi", response_model=KpiSummaryResponse)

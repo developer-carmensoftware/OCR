@@ -10,10 +10,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-        # HSTS — only effective over HTTPS; harmless over HTTP
+        # HSTS only takes effect over HTTPS.
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        # CSP — backend serves only JSON/API (no HTML UI), so lock everything down.
-        # Skip the Swagger/ReDoc docs pages, which legitimately load scripts/styles.
+        # The backend serves only JSON, so lock the CSP down, except the Swagger/ReDoc pages.
         path = request.url.path
         if not (path.startswith("/docs") or path.startswith("/redoc")):
             response.headers.setdefault(

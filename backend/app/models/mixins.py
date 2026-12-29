@@ -26,23 +26,16 @@ class SoftDeleteMixin:
 
 
 class WriterMixin:
-    """Who created / last-modified a row. See orm.py module docstring for value format."""
+    """Who created / last modified a row: the Carmen user id (see `_current_actor`)."""
 
     created_by = Column(String(100), nullable=True, index=True)
     updated_by = Column(String(100), nullable=True)
 
 
 class TenantFKMixin:
-    """
-    FK-based tenancy for business data tables.
-    Each tenant row is a unique (host, bu_code) pair; BU separation is achieved
-    by the tenant row itself, so a single tenant_id FK suffices.
-    """
+    """FK-based tenancy: each tenant row is a unique (host, bu_code) pair, so one tenant_id FK suffices."""
 
     tenant_id = Column(PGUUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
-
-
-# ── Auto-populate created_by / updated_by from request context ────────────────
 
 
 def _current_actor() -> str | None:

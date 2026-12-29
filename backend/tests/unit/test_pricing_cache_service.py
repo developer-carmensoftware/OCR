@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.services import pricing_cache_service as pcs
+from app.services.shared import pricing_cache as pcs
 
 
 @pytest.fixture(autouse=True)
@@ -30,9 +30,6 @@ def _session_returning(row):
     ctx.__aenter__ = AsyncMock(return_value=db)
     ctx.__aexit__ = AsyncMock(return_value=False)
     return ctx, db
-
-
-# ── Cost arithmetic ───────────────────────────────────────────────────────────
 
 
 def test_cost_is_per_million_tokens():
@@ -61,9 +58,6 @@ def test_cost_keeps_six_decimal_places():
 
 def test_zero_tokens_costs_nothing():
     assert pcs.estimate_cost(0, 0, (Decimal("2"), Decimal("6"))) == Decimal("0")
-
-
-# ── Lookup + cache ────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio

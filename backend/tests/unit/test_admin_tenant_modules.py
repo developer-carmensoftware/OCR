@@ -2,10 +2,9 @@
 Unit tests for the module list on the admin Tenants page.
 
 tenant_modules is OPT-OUT — the only writer is the admin toggle, nothing seeds it,
-so "no row" means enabled. The detail endpoint used to inner-join on enabled=True,
-which rendered "Modules (0) / no modules enabled" for every tenant in the pilot
-even though nobody had disabled anything. These tests pin the opt-out reading so
-the inner join cannot come back.
+so "no row" means enabled. The detail endpoint must not inner-join on enabled=True,
+which would render "Modules (0) / no modules enabled" for every tenant in the pilot
+even though nobody had disabled anything. These tests pin the opt-out reading.
 
 Mocked AsyncSession, direct async calls — no HTTP stack, matching the other admin tests.
 """
@@ -29,7 +28,7 @@ def _catalog_row(module_id, display_name, enabled):
     """One row of the catalog ⟕ tenant_modules outer join.
 
     enabled is None when the tenant has no tenant_modules row at all — the common
-    case, and the one the old query dropped.
+    case, and the one an inner join drops.
     """
     r = MagicMock()
     r.id = module_id
@@ -79,7 +78,7 @@ async def _detail(mod_rows):
 
 class TestTenantDetailModules:
     async def test_no_tenant_module_rows_means_all_enabled(self):
-        # The bug: every pilot tenant has zero tenant_modules rows and showed 0 modules.
+        # Every pilot tenant has zero tenant_modules rows: that reads as all modules on, not 0.
         res = await _detail(
             [
                 _catalog_row("credit_card_ocr", "Credit Card OCR", None),

@@ -19,9 +19,6 @@ AUTH_HEADERS = {"Authorization": "Bearer dummy"}
 BASE_URL = "/api/v1/credit-card/mapping"
 
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-
 def _jv(desc: str, dept: str, acc: str) -> dict:
     """One JV detail line as returned by Carmen /spGetListJvBySource."""
     return {"JvdDesc": desc, "DeptCode": dept, "AccCode": acc}
@@ -29,15 +26,13 @@ def _jv(desc: str, dept: str, acc: str) -> dict:
 
 def _patch_jv_rows(rows: list[dict]):
     """Patch the Carmen JV fetch + clear the module cache for a clean read."""
-    from app.services import mapping_history_service as svc
+    from app.services.credit_card import mapping_history as svc
 
     svc._CACHE.clear()
     return patch.object(svc, "get_jv_by_source", new_callable=AsyncMock, return_value=rows)
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# 1. mapping_history_service — derives confirmed mappings from Carmen JVs
-# ═══════════════════════════════════════════════════════════════════════════════
+# 1. mapping_history — derives confirmed mappings from Carmen JVs
 
 
 class TestGetConfirmedMappings:
@@ -46,7 +41,7 @@ class TestGetConfirmedMappings:
     @pytest.mark.asyncio
     async def test_returns_empty_without_source_or_token(self):
         set_context(TENANT_ID)
-        from app.services.mapping_history_service import get_confirmed_mappings
+        from app.services.credit_card.mapping_history import get_confirmed_mappings
 
         assert await get_confirmed_mappings("BBL", ["Input Tax"], "", "tok") == {}
         assert await get_confirmed_mappings("BBL", ["Input Tax"], "acbb", "") == {}
@@ -54,7 +49,7 @@ class TestGetConfirmedMappings:
     @pytest.mark.asyncio
     async def test_returns_empty_when_no_jv_history(self):
         set_context(TENANT_ID)
-        from app.services.mapping_history_service import get_confirmed_mappings
+        from app.services.credit_card.mapping_history import get_confirmed_mappings
 
         with _patch_jv_rows([]):
             result = await get_confirmed_mappings(
@@ -71,7 +66,7 @@ class TestGetConfirmedMappings:
             _jv("Input Tax", "GEN", "1022005"),
             _jv("Credit card commission", "GEN", "6080008"),
         ]
-        from app.services.mapping_history_service import get_confirmed_mappings
+        from app.services.credit_card.mapping_history import get_confirmed_mappings
 
         with _patch_jv_rows(rows):
             result = await get_confirmed_mappings(
@@ -96,7 +91,7 @@ class TestGetConfirmedMappings:
             _jv("Bank Account", "GEN", "1011001"),
             _jv("Bank Account", "GEN", "1011001"),
         ]
-        from app.services.mapping_history_service import get_confirmed_mappings
+        from app.services.credit_card.mapping_history import get_confirmed_mappings
 
         with _patch_jv_rows(rows):
             result = await get_confirmed_mappings("BBL", ["Bank Account"], "acbb", "tok")
@@ -107,7 +102,7 @@ class TestGetConfirmedMappings:
     async def test_matches_payment_type_label(self):
         set_context(TENANT_ID)
         rows = [_jv("VSA-INT-P", "GEN", "1021004")]
-        from app.services.mapping_history_service import get_confirmed_mappings
+        from app.services.credit_card.mapping_history import get_confirmed_mappings
 
         with _patch_jv_rows(rows):
             result = await get_confirmed_mappings("BBL", ["VSA-INT-P"], "acbb", "tok")
@@ -115,20 +110,16 @@ class TestGetConfirmedMappings:
         assert result["VSA-INT-P"] == {"dept": "GEN", "acc": "1021004", "confirmed_count": 1}
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
 # 2. BYPASS_THRESHOLD constant
-# ═══════════════════════════════════════════════════════════════════════════════
 
 
 def test_bypass_threshold_is_3():
-    from app.services.mapping_history_service import BYPASS_THRESHOLD
+    from app.services.credit_card.mapping_history import BYPASS_THRESHOLD
 
     assert BYPASS_THRESHOLD == 3
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
 # 3. POST /suggest — bypass / hint / merge logic
-# ═══════════════════════════════════════════════════════════════════════════════
 
 _ACCOUNTS = [{"code": "5100-00", "name": "Commission", "type": "income"}]
 _DEPARTMENTS = [{"code": "GEN", "name": "General"}]
@@ -143,7 +134,7 @@ class TestSuggestEndpoint:
             "departments": _DEPARTMENTS,
         }
 
-    # ── Full bypass (all fields confirmed >= 3) ────────────────────────────────
+    # Full bypass (all fields confirmed >= 3)
 
     def test_all_bypass_skips_llm(self):
         history_data = {
@@ -155,11 +146,11 @@ class TestSuggestEndpoint:
 
         with (
             patch(
-                "app.routers.mapping.get_confirmed_mappings",
+                "app.routers.credit_card.mapping.get_confirmed_mappings",
                 new_callable=AsyncMock,
                 return_value=history_data,
             ),
-            patch("app.routers.mapping.map_gl.suggest_fixed_fields") as mock_llm,
+            patch("app.routers.credit_card.mapping.map_gl.suggest_fixed_fields") as mock_llm,
             make_test_client(db) as client,
         ):
             resp = client.post(
@@ -171,8 +162,6 @@ class TestSuggestEndpoint:
         assert body["source"] == "history"
         assert body["suggestions"]["Credit card commission"]["acc"] == "5100-00"
         mock_llm.assert_not_called()
-
-    # ── Partial bypass + LLM for remaining ────────────────────────────────────
 
     def test_partial_bypass_calls_llm_for_remaining(self):
         history_data = {
@@ -191,12 +180,12 @@ class TestSuggestEndpoint:
 
         with (
             patch(
-                "app.routers.mapping.get_confirmed_mappings",
+                "app.routers.credit_card.mapping.get_confirmed_mappings",
                 new_callable=AsyncMock,
                 return_value=history_data,
             ),
             patch(
-                "app.routers.mapping.map_gl.suggest_fixed_fields",
+                "app.routers.credit_card.mapping.map_gl.suggest_fixed_fields",
                 new_callable=AsyncMock,
                 return_value=ai_return,
             ) as mock_llm,
@@ -211,8 +200,6 @@ class TestSuggestEndpoint:
         # bypass result wins over AI
         body = resp.json()
         assert body["suggestions"]["Credit card commission"]["acc"] == "5100-00"
-
-    # ── Bypass wins over AI on conflict ───────────────────────────────────────
 
     def test_bypass_wins_over_ai_on_same_field(self):
         history_data = {
@@ -230,12 +217,12 @@ class TestSuggestEndpoint:
 
         with (
             patch(
-                "app.routers.mapping.get_confirmed_mappings",
+                "app.routers.credit_card.mapping.get_confirmed_mappings",
                 new_callable=AsyncMock,
                 return_value=history_data,
             ),
             patch(
-                "app.routers.mapping.map_gl.suggest_fixed_fields",
+                "app.routers.credit_card.mapping.map_gl.suggest_fixed_fields",
                 new_callable=AsyncMock,
                 return_value=ai_return,
             ),
@@ -247,8 +234,6 @@ class TestSuggestEndpoint:
 
         body = resp.json()
         assert body["suggestions"]["Credit card commission"]["acc"] == "BYPASS-ACC"
-
-    # ── No history → pure AI ──────────────────────────────────────────────────
 
     def test_no_history_falls_through_to_llm(self):
         ai_return = MagicMock()
@@ -263,12 +248,12 @@ class TestSuggestEndpoint:
 
         with (
             patch(
-                "app.routers.mapping.get_confirmed_mappings",
+                "app.routers.credit_card.mapping.get_confirmed_mappings",
                 new_callable=AsyncMock,
                 return_value={},
             ),
             patch(
-                "app.routers.mapping.map_gl.suggest_fixed_fields",
+                "app.routers.credit_card.mapping.map_gl.suggest_fixed_fields",
                 new_callable=AsyncMock,
                 return_value=ai_return,
             ) as mock_llm,
@@ -280,8 +265,6 @@ class TestSuggestEndpoint:
 
         assert resp.status_code == 200
         mock_llm.assert_called_once()
-
-    # ── hint_text is built from low-count entries ──────────────────────────────
 
     def test_hint_text_passed_for_low_count_history(self):
         """confirmed_count < BYPASS_THRESHOLD → should appear as hint_text, not bypass."""
@@ -300,11 +283,14 @@ class TestSuggestEndpoint:
 
         with (
             patch(
-                "app.routers.mapping.get_confirmed_mappings",
+                "app.routers.credit_card.mapping.get_confirmed_mappings",
                 new_callable=AsyncMock,
                 return_value=history_data,
             ),
-            patch("app.routers.mapping.map_gl.suggest_fixed_fields", side_effect=capture_suggest),
+            patch(
+                "app.routers.credit_card.mapping.map_gl.suggest_fixed_fields",
+                side_effect=capture_suggest,
+            ),
             make_test_client(db) as client,
         ):
             client.post(f"{BASE_URL}/suggest", json=self._suggest_body(), headers=AUTH_HEADERS)
@@ -313,9 +299,7 @@ class TestSuggestEndpoint:
         assert "1510-01" in captured_hint.get("hint", "")
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
 # 4. POST /suggest-payment-types — same bypass / hint / merge logic
-# ═══════════════════════════════════════════════════════════════════════════════
 
 
 class TestSuggestPaymentTypesEndpoint:
@@ -337,11 +321,11 @@ class TestSuggestPaymentTypesEndpoint:
 
         with (
             patch(
-                "app.routers.mapping.get_confirmed_mappings",
+                "app.routers.credit_card.mapping.get_confirmed_mappings",
                 new_callable=AsyncMock,
                 return_value=history_data,
             ),
-            patch("app.routers.mapping.map_gl.suggest_payment_types") as mock_llm,
+            patch("app.routers.credit_card.mapping.map_gl.suggest_payment_types") as mock_llm,
             make_test_client(db) as client,
         ):
             resp = client.post(
@@ -367,12 +351,12 @@ class TestSuggestPaymentTypesEndpoint:
 
         with (
             patch(
-                "app.routers.mapping.get_confirmed_mappings",
+                "app.routers.credit_card.mapping.get_confirmed_mappings",
                 new_callable=AsyncMock,
                 return_value=history_data,
             ),
             patch(
-                "app.routers.mapping.map_gl.suggest_payment_types",
+                "app.routers.credit_card.mapping.map_gl.suggest_payment_types",
                 new_callable=AsyncMock,
                 return_value=ai_return,
             ),
@@ -396,12 +380,12 @@ class TestSuggestPaymentTypesEndpoint:
 
         with (
             patch(
-                "app.routers.mapping.get_confirmed_mappings",
+                "app.routers.credit_card.mapping.get_confirmed_mappings",
                 new_callable=AsyncMock,
                 return_value={},
             ),
             patch(
-                "app.routers.mapping.map_gl.suggest_payment_types",
+                "app.routers.credit_card.mapping.map_gl.suggest_payment_types",
                 new_callable=AsyncMock,
                 return_value=ai_return,
             ) as mock_llm,
@@ -415,9 +399,7 @@ class TestSuggestPaymentTypesEndpoint:
         mock_llm.assert_called_once()
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
 # 5. Prompt builders — hint_text injection
-# ═══════════════════════════════════════════════════════════════════════════════
 
 
 class TestPromptBuilders:

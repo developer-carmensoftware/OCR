@@ -28,8 +28,7 @@ class NotificationResponse(BaseModel):
 class NotificationListResponse(Page[NotificationResponse]):
     """The standard page envelope plus the badge count.
 
-    `unread_count` spans every notification, not just this page — the bell's badge is
-    wrong the moment it only counts the window.
+    `unread_count` spans every notification, not just this page.
     """
 
     unread_count: int

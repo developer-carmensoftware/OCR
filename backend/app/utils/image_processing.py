@@ -25,18 +25,15 @@ def resize_if_needed(
     """
     Shrink an image for faster upload/LLM processing without a visible quality loss.
 
-    Returns (bytes, mime_type) — mime_type always reflects the ACTUAL bytes returned
-    (never derived from the original filename, which the caller may still use for other
-    purposes but must not use for the LLM's declared MIME type):
+    Returns (bytes, mime_type); mime_type always reflects the ACTUAL bytes, never the
+    filename, and is what the LLM's declared MIME type must use:
 
-    - If the image already fits within max_dimension: bytes are returned byte-identical
-      (no re-encode), mime_type is the Pillow-detected source format.
-    - Otherwise: resized (LANCZOS) and re-encoded as JPEG at jpeg_quality, mime_type is
-      always "image/jpeg". Alpha/palette-transparency is flattened onto a white
-      background first (matches the light background of receipts/invoices) since JPEG
-      has no alpha channel and a naive mode convert can leave transparent regions black.
-      Mode is normalized BEFORE resizing, not after — Pillow silently drops to NEAREST
-      resampling for P/1 mode images regardless of the requested filter.
+    - Already within max_dimension: bytes returned byte-identical, mime_type is the
+      Pillow-detected source format.
+    - Otherwise resized (LANCZOS) and re-encoded as JPEG at jpeg_quality ("image/jpeg").
+      Transparency is flattened onto white first (JPEG has no alpha; a naive convert can
+      leave transparent regions black). Mode is normalized BEFORE resizing: Pillow
+      silently uses NEAREST for P/1 mode images whatever filter is requested.
     """
     img = Image.open(io.BytesIO(image_bytes))
     if max(img.size) <= max_dimension:

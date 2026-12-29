@@ -2,11 +2,11 @@
 extracted at all.
 
 Routing is the `+tag` in the address the mail was **delivered to**
-(`email_ingest_service.tag_from_recipients` → `email_settings_service.resolve_by_tag`),
+(`email_automation.imap.tag_from_recipients` → `email_automation.ingest_settings.resolve_by_tag`),
 read from the envelope before anything is extracted. The tax ID printed on the document
 is a second, independent check (`foreign_tax_id`) applied afterwards.
 
-`match_rules` still identifies a bank rather than a BU, but it is no longer only a hint:
+`match_rules` still identifies a bank rather than a BU, but it is also a gate:
 an attachment no rule claims is never sent to the LLM.
 """
 
@@ -15,10 +15,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services import email_imap as imap
-from app.services import email_ingest_service as ingest
-from app.services import email_settings_service as es
-from app.services.email_ingest_service import (
+from app.services.email_automation import imap, ingest
+from app.services.email_automation import ingest_settings as es
+from app.services.email_automation.imap import (
     gmail_confirm_code,
     match_rules,
     sender_allowed,
@@ -56,9 +55,6 @@ def _db(rows=(), one=None):
     return db
 
 
-# ── tag_from_recipients — the envelope, never `To:` ────────────────────────────
-
-
 def test_the_tag_is_read_from_delivered_to():
     assert tag_from_recipients(["AIAGENT+a1b2c3d4@carmensoftware.com"]) == "a1b2c3d4"
 
@@ -93,14 +89,45 @@ def test_another_domains_plus_address_is_not_our_tag():
     assert tag_from_recipients(["someoneelse+a1b2c3d4@carmensoftware.com"]) is None
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        # Must not route to the BU owning the tag (F-3).
+        "AIAGENT+a1b2c3d4@carmensoftware.com.evil.test",
+        "for <AIAGENT+a1b2c3d4@carmensoftware.com.evil.test>; Wed, 6 Aug 2026 09:00:00 -0700",
+        "AIAGENT+a1b2c3d4@carmensoftware.com-evil.test",
+        # A different mailbox whose local part merely ends in ours.
+        "xAIAGENT+a1b2c3d4@carmensoftware.com",
+        "a.AIAGENT+a1b2c3d4@carmensoftware.com",
+        "foo+AIAGENT+a1b2c3d4@carmensoftware.com",
+    ],
+)
+def test_a_lookalike_address_is_not_our_tag(value):
+    assert tag_from_recipients([value]) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "<AIAGENT+a1b2c3d4@carmensoftware.com>",
+        "AIAGENT+a1b2c3d4@carmensoftware.com;",
+        "AIAGENT+a1b2c3d4@carmensoftware.com.",  # sentence-ending dot in free text
+        "Accounts <AIAGENT+a1b2c3d4@carmensoftware.com>",
+        "AIAGENT+a1b2c3d4@carmensoftware.com, other@example.com",
+    ],
+)
+def test_the_tag_survives_the_punctuation_real_headers_put_around_it(value):
+    assert tag_from_recipients([value]) == "a1b2c3d4"
+
+
 def test_no_delivery_headers_at_all_yields_no_tag():
     assert tag_from_recipients([]) is None
 
 
-# ── _recipients — which headers the tag may come from ──────────────────────────
+# _recipients — which headers the tag may come from
 #
-# The shapes below are copied from real deliveries measured against the dev mailbox on
-# 2026-08-06, because the assumption underneath this whole feature turned out to be
+# The shapes below are copied from real deliveries measured against the dev mailbox,
+# because the assumption underneath this whole feature turned out to be
 # wrong in one of them.
 
 
@@ -178,7 +205,38 @@ def test_a_delivery_header_wins_over_a_received_clause():
     assert tag_from_recipients(imap._recipients(msg)) == "a1b2c3d4"
 
 
-# ── resolve_by_tag ─────────────────────────────────────────────────────────────
+# auth_verdict — measurement of who really sent the mail
+
+
+def test_the_verdict_is_read_from_our_own_mx_header():
+    msg = _msg(
+        "Authentication-Results: mx.google.com;\n"
+        "       dkim=pass header.i=@ktc.co.th header.s=s1 header.b=abc;\n"
+        "       spf=softfail (google.com: domain of x@ktc.co.th) smtp.mailfrom=x@ktc.co.th;\n"
+        "       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=ktc.co.th\n"
+    )
+    assert imap.auth_verdict(msg) == "dmarc=pass dkim=pass spf=softfail"
+
+
+def test_a_forged_pass_below_a_foreign_top_header_is_not_trusted():
+    """Only the topmost header is ours; anything under it came with the mail."""
+    msg = _msg(
+        "Authentication-Results: relay.evil.example; dmarc=fail\n"
+        "Authentication-Results: mx.google.com; dkim=pass; spf=pass; dmarc=pass\n"
+    )
+    assert imap.auth_verdict(msg) is None
+
+
+def test_a_forged_pass_under_our_top_header_is_ignored():
+    msg = _msg(
+        "Authentication-Results: mx.google.com; dkim=none; spf=fail; dmarc=fail\n"
+        "Authentication-Results: mx.google.com; dkim=pass; spf=pass; dmarc=pass\n"
+    )
+    assert imap.auth_verdict(msg) == "dmarc=fail dkim=none spf=fail"
+
+
+def test_no_header_is_no_verdict():
+    assert imap.auth_verdict(_msg("From: a@b.com\n")) is None
 
 
 @pytest.mark.asyncio
@@ -205,9 +263,6 @@ async def test_a_switched_off_bu_still_resolves_here():
     assert await es.resolve_by_tag(db, "a1b2c3d4") is row
     where = str(db.execute.await_args.args[0]).split("WHERE", 1)[1]
     assert "enabled" not in where  # the column is still selected, just not filtered on
-
-
-# ── foreign_tax_id — verification, not routing ─────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -247,7 +302,7 @@ async def test_a_disabled_bus_registered_number_still_counts_as_a_conflict():
     assert "WHERE" not in str(db.execute.await_args.args[0])  # every row, not just enabled
 
 
-# ── gmail_confirm_code — the one message we want that carries no document ──────
+# gmail_confirm_code — the one message we want that carries no document
 
 _CONFIRM_SUBJECT = "(#123456789) Gmail Forwarding Confirmation - Receive Mail from x@y.com"
 
@@ -278,11 +333,9 @@ def test_missing_sender_or_subject_is_not_a_crash():
     assert gmail_confirm_code(None, None) is None  # type: ignore[arg-type]
 
 
-# ── sender_allowed — the optional owner-address layer ─────────────────────────
-
-# From + To + Cc as the poll concatenates them, for each arrival mode.
-_AUTO = 'From: "KTC" <no-reply@ktc.co.th> To: accounting@hotelgroup.com'
-_MANUAL = "From: Somchai <somchai@hotelgroup.com> To: AIAGENT+a1b2c3d4@carmensoftware.com"
+# From + To + Cc comma-joined, exactly as `fetch_pending` builds `people`, per arrival mode.
+_AUTO = '"KTC" <no-reply@ktc.co.th>, accounting@hotelgroup.com'
+_MANUAL = "Somchai <somchai@hotelgroup.com>, AIAGENT+a1b2c3d4@carmensoftware.com"
 
 
 @pytest.mark.parametrize(
@@ -304,13 +357,43 @@ _MANUAL = "From: Somchai <somchai@hotelgroup.com> To: AIAGENT+a1b2c3d4@carmensof
         (["accounting@other.com"], _AUTO, False),
         # Case-insensitive, and the display-name form needs no parsing.
         (["SOMCHAI@hotelgroup.com".lower()], _MANUAL.upper(), True),
+        # Whole addresses, not substrings (CA-102 M-009): a registered address that merely
+        # occurs inside another one, or inside a display name the sender wrote, is no match.
+        (["accounting@hotelgroup.com"], "ap.accounting@hotelgroup.com", False),
+        (["accounting@hotelgroup.com"], "accounting@hotelgroup.com.evil.io", False),
+        (["accounting@hotelgroup.com"], '"accounting@hotelgroup.com" <x@evil.io>', False),
+        # No readable address at all fails closed once a list is set.
+        (["accounting@hotelgroup.com"], "", False),
     ],
 )
 def test_sender_allowed(owners, people, allowed):
     assert sender_allowed(owners, people) is allowed
 
 
-# ── match_rules — a bank hint that is now also a hard gate ─────────────────────
+def test_people_addresses_names_what_a_refused_mail_carried():
+    """The header shapes of a real incident, as `fetch_pending` concatenates them.
+
+    A BU had registered `acounting@hotelgroup.com` for a mailbox spelled
+    `accounting@hotelgroup.com`, and every document it forwarded was skipped with a
+    message that named no address at all. This is what makes the near-miss readable — and
+    it fails if the comma join in `fetch_pending` is ever reverted, because `getaddresses`
+    parses an address list, not headers run together on whitespace.
+    """
+    people = ", ".join(
+        [
+            # A Thai display name is the common case here and must survive decoding.
+            "สมชาย ใจดี <no-reply@ktc.co.th>",
+            # Gmail's own form when the display name *is* the address — the quoted @ is
+            # the reason this is parsed rather than regexed out.
+            '"Accounting@hotelgroup.com" <accounting@hotelgroup.com>',
+        ]
+    )
+    assert imap.people_addresses(people) == ["no-reply@ktc.co.th", "accounting@hotelgroup.com"]
+    # A mail with no readable address must not raise — the caller falls back to a phrase.
+    assert imap.people_addresses("") == []
+
+
+# match_rules — a bank hint that is also a hard gate
 
 RULES = [
     {
@@ -339,7 +422,7 @@ def _codes(sender, filename, rules=RULES):
 
 
 def test_a_sender_hit_does_not_bypass_a_filename_miss():
-    """The bug the old early-return would have reintroduced.
+    """An early return here would reintroduce a bug.
 
     Mail from KTC's address carrying a file only the GHL rule names must stop, not be
     scanned as KTC.
@@ -394,3 +477,72 @@ def test_no_rules_at_all_matches_nothing():
 def test_a_rule_with_no_patterns_matches_nothing():
     """save_settings rejects this, but a legacy row must fail closed, not open."""
     assert match_rules([{"bank_code": "KTC", "is_active": True}], "x@y.com", "a.pdf") == []
+
+
+# KBANK: a toggle, not a pattern list (decision-log #37)
+#
+# The KBANK rule reads its commission tax invoice when off and one merchant's settlement
+# report when on, and while it exists no other rule may claim either file — an "Other"
+# `.pdf` rule reading the tax invoice beside a posted settlement report books the
+# commission and its VAT twice.
+
+FEE = "E-TAX_INVOICE_CARD_451005282039001_210726E00035291_20260721.PDF"
+SUM = "KB1P554V2_SUM_451005282039001_20260721.pdf"
+OTHER_MERCHANT_SUM = "KB1P554V2_SUM_999999999999999_20260721.pdf"
+OTHER_PDF = {"bank_code": None, "filename_patterns": [".pdf"], "is_active": True}
+
+
+def _kbank(on: bool, merchant: str | None = "451005282039001", **over) -> dict:
+    return {
+        "bank_code": "KBANK",
+        # Stored by hand before the toggle existed; never read for KBANK.
+        "filename_patterns": ["KB1P554V2", "E-TAX"],
+        "is_active": True,
+        "doc_type": "ar_reconcile" if on else "fee_invoice",
+        "merchant_id": merchant,
+        **over,
+    }
+
+
+@pytest.mark.parametrize(
+    ("on", "filename", "claimed"),
+    [
+        (False, FEE, True),
+        (False, SUM, False),
+        (True, SUM, True),
+        (True, FEE, False),
+        (True, OTHER_MERCHANT_SUM, False),
+    ],
+)
+def test_the_toggle_decides_which_kbank_file_is_read(on, filename, claimed):
+    rules = [_kbank(on), OTHER_PDF]
+    assert _codes("employee@hotelgroup.com", filename, rules) == (["KBANK"] if claimed else [])
+
+
+def test_the_kbank_rule_never_matches_by_pattern():
+    """Its stored patterns name a file of neither kind; it does not claim it."""
+    assert _codes("x@y.com", "E-TAX_summary_aug.pdf", [_kbank(False)]) == []
+
+
+def test_a_settlement_rule_saved_before_merchants_reads_any_settlement_report():
+    """Until it is saved again, which then asks for the merchant."""
+    assert _codes("x@y.com", OTHER_MERCHANT_SUM, [_kbank(True, merchant=None)]) == ["KBANK"]
+
+
+def test_a_switched_off_kbank_rule_still_keeps_its_files_from_other_rules():
+    """Off is the BU keying KBANK by hand, not an opening for the `.pdf` rule."""
+    rules = [_kbank(False, is_active=False), OTHER_PDF]
+    assert _codes("x@y.com", FEE, rules) == []
+
+
+def test_a_settlement_report_is_never_read_as_a_fee_invoice():
+    assert _codes("x@y.com", SUM, [OTHER_PDF]) == []
+
+
+def test_without_a_kbank_rule_its_tax_invoice_is_an_ordinary_file():
+    """Nothing reconciles KBANK, so nothing can be booked twice — as before."""
+    assert _codes("x@y.com", FEE, [OTHER_PDF]) == [None]
+
+
+def test_other_files_still_reach_other_rules_beside_a_kbank_rule():
+    assert _codes("x@y.com", "MDR-aug.pdf", [_kbank(True), OTHER_PDF]) == [None]

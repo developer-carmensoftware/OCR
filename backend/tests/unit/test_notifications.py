@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.models.billing import UserNotification
-from app.services import notification_service
+from app.services.shared import notification as notification_service
 
 
 def _notif(tenant_id, *, type_="approved", read_at=None, order_id=None):
@@ -20,9 +20,6 @@ def _notif(tenant_id, *, type_="approved", read_at=None, order_id=None):
     n.read_at = read_at
     n.created_at = datetime.now(UTC)
     return n
-
-
-# ── notify() ─────────────────────────────────────────────────────────────────
 
 
 def test_notify_adds_row_to_session():
@@ -47,26 +44,121 @@ def test_notify_empty_payload_defaults():
     assert row.payload == {}
 
 
-# ── list_notifications() ─────────────────────────────────────────────────────
+def _scalar_db(value):
+    """AsyncSession stand-in whose `db.scalar(...)` answers a fixed value once.
+
+    `MagicMock`, not `AsyncMock`, as the base — `db.add` is sync in the real
+    `AsyncSession` (see `test_notify_adds_row_to_session` above), and an `AsyncMock`
+    would mock it as a coroutine and leave it unawaited."""
+    db = MagicMock()
+    db.scalar = AsyncMock(return_value=value)
+    return db
+
+
+@pytest.mark.asyncio
+async def test_notify_collapsed_with_no_existing_row_creates_one():
+    db = _scalar_db(None)
+    tid = uuid.uuid4()
+    await notification_service.notify_collapsed(
+        db,
+        tenant_id=tid,
+        type_="document_pending_review",
+        key="queue",
+        build_payload=lambda prev: {"pending": 5},
+    )
+    db.add.assert_called_once()
+    row = db.add.call_args[0][0]
+    assert row.tenant_id == tid
+    assert row.type == "document_pending_review"
+    assert row.payload == {"pending": 5, "key": "queue"}
+
+
+@pytest.mark.asyncio
+async def test_notify_collapsed_updates_the_matching_unread_row_in_place():
+    """A second poll before the first row is read must not add a row — it replaces the
+    payload and moves the row back to the top of the bell."""
+    existing = _notif(uuid.uuid4(), type_="document_pending_review")
+    existing.payload = {"pending": 5, "key": "queue"}
+    existing.created_at = datetime(2020, 1, 1, tzinfo=UTC)
+    db = _scalar_db(existing)
+
+    await notification_service.notify_collapsed(
+        db,
+        tenant_id=existing.tenant_id,
+        type_="document_pending_review",
+        key="queue",
+        build_payload=lambda prev: {"pending": 8},
+    )
+
+    db.add.assert_not_called()
+    assert existing.payload == {"pending": 8, "key": "queue"}
+    assert existing.created_at > datetime(2020, 1, 1, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+async def test_notify_collapsed_passes_the_previous_payload_to_the_builder():
+    """The running-count case (blocked/failed reasons): the builder reads what was there
+    to increment it, rather than the caller having to fetch it separately."""
+    existing = _notif(uuid.uuid4(), type_="document_blocked")
+    existing.payload = {"count": 2, "key": "wrong_pdf_password"}
+    db = _scalar_db(existing)
+    seen = {}
+
+    def build(prev):
+        seen["prev"] = prev
+        return {"count": (prev.get("count", 0) if prev else 0) + 1}
+
+    await notification_service.notify_collapsed(
+        db,
+        tenant_id=existing.tenant_id,
+        type_="document_blocked",
+        key="wrong_pdf_password",
+        build_payload=build,
+    )
+    assert seen["prev"] == {"count": 2, "key": "wrong_pdf_password"}
+    assert existing.payload["count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_notify_collapsed_does_not_fold_into_a_different_reasons_row():
+    """The query picks the tenant's newest unread row of this *type*, which may belong to
+    a different key (two reasons unread at once). Folding into it would silently discard
+    the other reason's count."""
+    existing = _notif(uuid.uuid4(), type_="document_blocked")
+    existing.payload = {"count": 4, "key": "unsupported_attachment"}
+    db = _scalar_db(existing)
+
+    await notification_service.notify_collapsed(
+        db,
+        tenant_id=existing.tenant_id,
+        type_="document_blocked",
+        key="wrong_pdf_password",
+        build_payload=lambda prev: {"count": (prev.get("count", 0) if prev else 0) + 1},
+    )
+
+    db.add.assert_called_once()
+    new_row = db.add.call_args[0][0]
+    assert new_row.payload == {"count": 1, "key": "wrong_pdf_password"}
+    # The other reason's row is untouched.
+    assert existing.payload == {"count": 4, "key": "unsupported_attachment"}
 
 
 def _paged_db(items, total, unread):
-    """Mock AsyncSession for list_notifications: total, then rows, then unread."""
+    """Mock AsyncSession for list_notifications: one aggregate (total, unread), then the page."""
     calls = []
 
     async def fake_execute(_stmt):
         result = MagicMock()
         calls.append(_stmt)
-        if len(calls) == 1:  # paginate's COUNT(*)
-            result.scalar_one.return_value = total
-        elif len(calls) == 2:  # paginate's windowed rows
+        if len(calls) == 1:  # total and unread, one statement
+            result.one.return_value = (total, unread)
+        else:  # the windowed rows
             result.scalars.return_value.all.return_value = items
-        else:  # unread COUNT(*)
-            result.scalar_one.return_value = unread
         return result
 
     db = AsyncMock()
     db.execute = fake_execute
+    db.calls = calls
     return db
 
 
@@ -109,7 +201,31 @@ async def test_offset_past_the_end_is_an_empty_page_not_an_error():
     assert unread == 0
 
 
-# ── has_notification() ───────────────────────────────────────────────────────
+@pytest.mark.asyncio
+async def test_list_costs_two_statements_not_three():
+    """Total and unread share one aggregate; the page is the only other statement."""
+    tid = uuid.uuid4()
+    db = _paged_db([_notif(tid)], total=1, unread=1)
+
+    await notification_service.list_notifications(db, tid)
+
+    assert len(db.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_the_aggregate_counts_unread_with_a_filter_over_the_tenants_rows():
+    from sqlalchemy.dialects import postgresql
+
+    tid = uuid.uuid4()
+    db = _paged_db([], total=0, unread=0)
+
+    await notification_service.list_notifications(db, tid)
+
+    sql = str(db.calls[0].compile(dialect=postgresql.dialect()))
+    assert "count(*) FILTER (WHERE user_notifications.read_at IS NULL)" in sql
+    assert "user_notifications.tenant_id =" in sql
+    # The window belongs to the second statement; the counts must not be windowed.
+    assert "LIMIT" not in sql and "OFFSET" not in sql
 
 
 @pytest.mark.asyncio
@@ -140,9 +256,6 @@ async def test_has_notification_filters_on_created_at_when_since_is_given():
 
     assert "created_at >" in with_since and "read_at IS NULL" not in with_since
     assert "read_at IS NULL" in without
-
-
-# ── mark_read() ───────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio

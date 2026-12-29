@@ -658,3 +658,189 @@ WHERE service = 'carmen'
   AND created_at >= NOW() - INTERVAL '90 days'
 GROUP BY 1
 ORDER BY 1;
+
+
+-- 26. Would a DMARC gate refuse real mail? (email_documents.auth_verdict)
+-- Measurement for the sender-authentication decision (docs/email-automation/05-operations.md
+-- Known gaps). Per BU, how the last two weeks of mail scored at our own MX. A BU whose
+-- real auto-forwards show dmarc=fail would lose documents to a gate — decide from this,
+-- not from theory. NULL = no trusted Authentication-Results header on the message.
+SELECT
+    tenant_id,
+    COALESCE(SPLIT_PART(auth_verdict, ' ', 1), '(none)') AS dmarc,
+    COUNT(*)                                             AS rows,
+    COUNT(*) FILTER (WHERE status = 'posted')            AS posted
+FROM email_documents
+WHERE created_at >= NOW() - INTERVAL '14 days'
+GROUP BY 1, 2
+ORDER BY 1, 2;
+
+-- 27. Settlement-report rows the 2026-09-22 ar_reconcile_mappings backfill skipped.
+--
+-- The migration folds this feature's own credit-side mapping into
+-- bu_accounting_mapping_entries and archives the original table rather than dropping it
+-- (ar_reconcile_mappings_archived), so nothing is lost -- but a row whose (config_id,
+-- field_type) already existed there before the backfill ran was skipped on purpose
+-- (decision #5, one config per tenant is a hard uniqueness constraint the backfill must
+-- not violate). Run this once after `supabase db push` applies
+-- 20260922000000_collapse_ar_reconcile.sql; an empty result is the expected case -- the
+-- feature is two weeks old and KBANK is its only live bank.
+SELECT
+    arm.payment_type_code,
+    arm.post_type,
+    arm.credit_dept_code  AS archived_dept,
+    arm.credit_account_code AS archived_acc,
+    existing.dept_code     AS kept_dept,
+    existing.acc_code      AS kept_acc,
+    existing.source        AS kept_source
+FROM ar_reconcile_mappings_archived arm
+JOIN ar_reconcile_settings ars ON ars.id = arm.setting_id AND ars.deleted_at IS NULL
+JOIN bu_accounting_configs bac ON bac.tenant_id = ars.tenant_id AND bac.deleted_at IS NULL
+JOIN bu_accounting_mapping_entries existing
+     ON existing.config_id = bac.id
+    AND existing.field_type = arm.payment_type_code
+    AND existing.deleted_at IS NULL
+WHERE arm.deleted_at IS NULL
+ORDER BY arm.payment_type_code;
+
+-- 28. JV-description conflicts the 2026-09-22 (Ticket D) fold-in skipped.
+--
+-- ar_reconcile_settings.jv_description_template folds into
+-- bu_accounting_configs.bank_descriptions[bank_code] -- the field the fee-invoice path
+-- already reads -- only when that slot is empty (20260922010000_fold_jv_description.sql).
+-- A bank whose BU had already typed a fee-invoice description AND customized the
+-- settlement template gets neither overwritten; this lists those pairs so someone can
+-- decide by hand which wording a bank's JVs should actually carry. Run before applying
+-- the migration; an empty result (expected today -- KBANK is the only live settlement
+-- bank and has not set a separate fee-invoice description) means nothing needs a
+-- decision.
+SELECT
+    s.tenant_id,
+    s.bank_code,
+    s.jv_description_template AS settlement_template,
+    c.bank_descriptions ->> s.bank_code AS existing_fee_invoice_description
+FROM ar_reconcile_settings s
+JOIN bu_accounting_configs c ON c.tenant_id = s.tenant_id AND c.deleted_at IS NULL
+WHERE s.deleted_at IS NULL
+  AND COALESCE(TRIM(s.jv_description_template), '') <> ''
+  AND TRIM(s.jv_description_template) <> 'Credit Card AR Reconcile {Settlement_Date}'
+  AND COALESCE(TRIM(c.bank_descriptions ->> s.bank_code), '') <> ''
+  AND TRIM(c.bank_descriptions ->> s.bank_code) <> TRIM(s.jv_description_template)
+ORDER BY s.tenant_id, s.bank_code;
+
+-- 29. What the 2026-09-30 per-bank-only Description migration copies (dry run).
+--
+-- 20260930000000_description_per_bank_only.sql stops the BU-wide
+-- bu_accounting_configs.description from being a fallback, and first copies it into
+-- every bank the BU uses (GL mapping entries, or the config's own bank_code) whose own
+-- bank_descriptions entry is empty. Same selection as the migration's UPDATE, as rows:
+-- run before `supabase db push` to see what each BU gets, and again after -- an empty
+-- result then means every bank that used the default now carries it as its own.
+SELECT
+    c.tenant_id,
+    b.code         AS bank_code,
+    c.description  AS copied_description
+FROM bu_accounting_configs c
+CROSS JOIN LATERAL (
+    SELECT DISTINCT e.bank_code AS code
+    FROM bu_accounting_mapping_entries e
+    WHERE e.config_id = c.id AND e.deleted_at IS NULL AND e.bank_code IS NOT NULL
+    UNION
+    SELECT c.bank_code WHERE c.bank_code IS NOT NULL
+) b
+WHERE c.deleted_at IS NULL
+  AND COALESCE(TRIM(c.description), '') <> ''
+  AND COALESCE(TRIM(c.bank_descriptions ->> b.code), '') = ''
+ORDER BY c.tenant_id, b.code;
+
+-- 30. What the 2026-10-01 retire-bank-less-entries migration copies (dry run).
+--
+-- 20261001000000_retire_null_bank_entries.sql copies every bank-less GL mapping entry to
+-- each bank its BU has documents for (or the config's own bank_code) that has no entry of
+-- its own for that field, then retires the bank-less rows. Same selection as the
+-- migration's INSERT, as counts: run before `supabase db push` to see what each BU gets,
+-- and again after -- an empty result then means nothing bank-less is left to copy.
+-- The second query is what stays: bank-less entries of a BU that names no bank anywhere
+-- (the migration leaves them alone, and the code would no longer read them).
+SELECT t.bu_code, b.code AS bank_code, COUNT(*) AS entries_copied
+FROM bu_accounting_mapping_entries e
+JOIN bu_accounting_configs c ON c.id = e.config_id AND c.deleted_at IS NULL
+JOIN tenants t ON t.id = c.tenant_id
+CROSS JOIN LATERAL (
+    SELECT cc.bank_code AS code
+    FROM credit_cards cc
+    WHERE cc.tenant_id = c.tenant_id AND cc.deleted_at IS NULL AND cc.bank_code IS NOT NULL
+    UNION
+    SELECT c.bank_code WHERE c.bank_code IS NOT NULL
+) b
+WHERE e.deleted_at IS NULL AND e.bank_code IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM bu_accounting_mapping_entries o
+      WHERE o.config_id = e.config_id AND o.field_type = e.field_type
+        AND o.bank_code = b.code AND o.deleted_at IS NULL)
+GROUP BY t.bu_code, b.code
+ORDER BY t.bu_code, b.code;
+
+SELECT t.bu_code, COUNT(*) AS bankless_entries_left_alone
+FROM bu_accounting_mapping_entries e
+JOIN bu_accounting_configs c ON c.id = e.config_id AND c.deleted_at IS NULL
+JOIN tenants t ON t.id = c.tenant_id
+WHERE e.deleted_at IS NULL AND e.bank_code IS NULL
+  AND c.bank_code IS NULL
+  AND NOT EXISTS (SELECT 1 FROM credit_cards cc
+                  WHERE cc.tenant_id = c.tenant_id AND cc.deleted_at IS NULL
+                    AND cc.bank_code IS NOT NULL)
+GROUP BY t.bu_code;
+
+
+-- ============================================================
+-- SQL PASS FOLLOW-UP, 2026-11 (items 31-33; docs/SQL_PERFORMANCE_AUDIT.md section 7)
+-- Read-only. Run from the Supabase SQL Editor, one at a time.
+-- ============================================================
+
+-- 31. Cron routes against real traffic, last 7 days.
+--
+-- The cron routes (/carmen/email-ingest/confirmations every minute, /email/ingest and
+-- /pms/process/run every ten) are logged to performance_logs like any request. This shows how much
+-- of the table they are and what ONE idle tick costs: the confirmations route does a single SELECT
+-- in a single session and returns, so its latency is the cleanest control we have for per-request
+-- connection overhead. The August audit measured it at p50 2,297 ms.
+SELECT
+    endpoint,
+    COUNT(*)                                                                      AS calls_7d,
+    ROUND(PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY duration_ms)::NUMERIC, 0)  AS p50_ms,
+    ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY duration_ms)::NUMERIC, 0)  AS p95_ms
+FROM performance_logs
+WHERE created_at >= NOW() - INTERVAL '7 days'
+GROUP BY endpoint
+ORDER BY calls_7d DESC
+LIMIT 15;
+
+-- 32. Did the JV-queue index migration land, and are its indexes used?
+-- (20261112000000_activity_queue_indexes.sql). idx_scan only counts since the last stats reset;
+-- give it a working day of traffic before reading a 0 as "unused".
+SELECT version FROM supabase_migrations.schema_migrations ORDER BY version DESC LIMIT 3;
+
+SELECT indexrelname, idx_scan, pg_size_pretty(pg_relation_size(indexrelid)) AS size
+FROM pg_stat_user_indexes
+WHERE indexrelname IN ('ix_email_documents_task_id', 'ix_credit_cards_tenant_when');
+
+-- 33. Per-checkout overhead, as the server sees it.
+--
+-- Locally, a warm checkout shows the server two BEGIN/ROLLBACK pairs around the query (one pair is
+-- pool_pre_ping), and `SET statement_timeout` arrives ONCE PER PHYSICAL CONNECTION, not per checkout
+-- (`db_roundtrips.py --app-engine --breakdown`). So on production:
+--   BEGIN calls / SET statement_timeout calls  =  checkouts per connection.
+--   A ratio near 1-3 means almost every checkout opens a fresh connection: churn, which is what
+--   ~3.2 pooler authentications per request (August audit, section 3.1e) would look like.
+--   A ratio in the hundreds is a warm pool, and the 3.2 came from somewhere else.
+-- DISCARD ALL calls are the pooler recycling a server connection when a client one closes.
+SELECT LEFT(query, 50) AS statement, calls
+FROM pg_stat_statements
+WHERE query ILIKE 'SET statement_timeout%'
+   OR query ILIKE 'DISCARD ALL%'
+   OR query ILIKE 'SELECT 1%'
+   OR query IN ('BEGIN', 'ROLLBACK', 'COMMIT')
+ORDER BY calls DESC;
+
+SELECT SUM(calls) AS all_calls FROM pg_stat_statements;

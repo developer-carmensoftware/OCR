@@ -4,7 +4,9 @@ name: Deploy
 # smoke-test the live health endpoint. Backend Render service has autoDeploy=false
 # so this workflow controls deploy ordering (migrate-before-deploy).
 #
-# Branch → environment:  dev → staging,  main → production.
+# Branch → environment:  dev → staging,  main → production (by label: the repo secrets
+# hold QA values, so main deploys QA). Customers run prod-deploy/vercel-render-neon,
+# deployed by hand and tagged by release-tag.yml (docs/VERSIONING.md).
 # Secrets are scoped per GitHub Environment (Settings → Environments):
 #   SUPABASE_DB_URL          direct Postgres URL for migrations (session mode, not the txn pooler)
 #   RENDER_DEPLOY_HOOK_URL   backend service deploy hook
@@ -33,14 +35,16 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
     permissions:
-      contents: write   # needed by the release step (main only)
+      contents: read
 
     steps:
       - uses: actions/checkout@v7
 
+      # Pinned, not `latest`, and equal to ci.yml's: a floating CLI major can stop `db push`
+      # from reading config.toml (3.0 did), and a prod deploy must not change under us.
       - uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: 3.1.0
 
       # 0. Optional: raise the maintenance wall BEFORE migrating, so no request hits
       #    the DB mid-schema-change. Only on a manual run with maintenance=true.
@@ -56,8 +60,9 @@ jobs:
 
       # 1. Migrate first. `db push` only applies migrations not yet recorded in the
       #    target DB's supabase_migrations table — safe under expand/contract.
+      #    `--yes`: CLI 3.x asks before applying and exits 1 when stdout is not a terminal.
       - name: Push DB migrations
-        run: supabase db push --db-url "$SUPABASE_DB_URL"
+        run: supabase db push --db-url "$SUPABASE_DB_URL" --yes
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
 
@@ -93,25 +98,3 @@ jobs:
             UPDATE system_configs SET value = 'false'::json WHERE key_name = 'maintenance.enabled';"
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-
-      # 4. Production only: cut a GitHub Release tagged with the SemVer in VERSION,
-      #    with today's changelog entry as the notes body.
-      - name: Create release from changelog
-        if: github.ref_name == 'main'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          today=$(TZ='Asia/Bangkok' date +%Y-%m-%d)   # changelog files are dated in ICT
-          file="changelog/${today}.md"
-          tag="v$(cat VERSION)"
-          if [ ! -f "$file" ]; then
-            echo "No $file — skipping release."
-            exit 0
-          fi
-          # Existing tag = VERSION was not bumped, so this deploy is not a release
-          # (a refactor or a fix too small to tell users about). Not an error.
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists (VERSION unchanged) — skipping."
-            exit 0
-          fi
-          gh release create "$tag" --title "$tag" --notes-file "$file"

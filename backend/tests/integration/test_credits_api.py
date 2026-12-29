@@ -21,9 +21,6 @@ BASE = "/api/v1/credits"
 AUTH = {"Authorization": "Bearer dummy"}
 
 
-# ── Mock row helpers ──────────────────────────────────────────────────────────
-
-
 def _pack(code="starter", credits=500, price_thb=990.0, sort_order=0, is_active=True, kind="topup"):
     row = MagicMock()
     row.code = code
@@ -121,7 +118,11 @@ def _scalars(rows):
     return r
 
 
-# ── GET /credits/packs ────────────────────────────────────────────────────────
+def _configs(**billing):
+    """Result for _fetch_billing_configs — it calls .all() on the execute result."""
+    r = MagicMock()
+    r.all.return_value = [(f"billing.{k}", f'"{v}"') for k, v in billing.items()]
+    return r
 
 
 def test_list_packs_returns_active_packs():
@@ -184,9 +185,6 @@ def test_list_packs_empty_returns_empty_list():
     assert resp.json() == []
 
 
-# ── GET /credits/company-profile ─────────────────────────────────────────────
-
-
 def test_company_profile_returns_form_source_when_no_data():
     mock_db = make_mock_db()
     # _fetch_billing_configs → all() returns []
@@ -210,14 +208,11 @@ def test_company_profile_returns_form_source_when_no_data():
     assert body["name"] == ""
 
 
-# ── POST /credits/orders ──────────────────────────────────────────────────────
-
-
 def test_create_order_returns_qr_and_proforma():
     pack = _pack("starter", 500, 990.0)
     mock_db = make_mock_db()
     # 1st execute = one-open-order pre-check (none), 2nd = pack lookup.
-    mock_db.execute.side_effect = [_scalar(None), _scalar(pack)]
+    mock_db.execute.side_effect = [_scalar(None), _scalar(pack), _configs(vat_rate="7")]
 
     # The router builds a CreditOrder and relies on flush to populate the
     # uuid default; mirror that here so CreditOrderResponse.id validates.
@@ -257,13 +252,13 @@ def test_create_order_returns_qr_and_proforma():
 
 def test_create_order_annual_subscription_uses_discounted_price():
     """Annual subscription order is priced at 12 months − 10%, with VAT on top."""
-    from app.services.credit_service import annual_price
+    from app.services.shared.credits import annual_price
     from app.utils.tax import vat_on_top
 
     pack = _pack("sub_pro", 1500, 2490.0, kind="subscription")
     mock_db = make_mock_db()
-    # pre-check (no open order), pack lookup, active-subscription guard (none).
-    mock_db.execute.side_effect = [_scalar(None), _scalar(pack), _scalar(None)]
+    # pre-check (no open order), then the pack lookup. The third entry is spare.
+    mock_db.execute.side_effect = [_scalar(None), _scalar(pack), _configs(vat_rate="7")]
 
     added = {}
     mock_db.add.side_effect = lambda obj: added.setdefault("order", obj)
@@ -300,6 +295,142 @@ def test_create_order_annual_subscription_uses_discounted_price():
     assert order["amount_thb"] == float(gross)  # annual net + VAT, not monthly
 
 
+def _plan_change_db(new_pack, current_sub, current_pack):
+    """Mock DB for a plan-change order, loaded so a re-added purchase guard would 409.
+
+    Entries 3 and 4 are the active subscription and its pack, which a purchase guard
+    would read. They are never consumed; if anyone adds such a guard, it will
+    find a bigger current plan than the one being ordered and block, failing the test
+    that calls this. That is the whole point of handing them over.
+    """
+    mock_db = make_mock_db()
+    mock_db.execute.side_effect = [
+        _scalar(None),  # no open order
+        _scalar(new_pack),  # the pack being bought
+        _configs(vat_rate="7"),  # get_vat_rate
+        _scalar(current_sub),
+        _scalar(current_pack),
+    ]
+
+    added = {}
+    mock_db.add.side_effect = lambda obj: added.setdefault("order", obj)
+
+    async def _flush():
+        order = added.get("order")
+        if order is not None and getattr(order, "id", None) is None:
+            order.id = uuid.uuid4()
+
+    mock_db.flush.side_effect = _flush
+    return mock_db
+
+
+def _active_sub(plan_code="sub_pro", billing_period="monthly"):
+    row = MagicMock()
+    row.plan_code = plan_code
+    row.billing_period = billing_period
+    return row
+
+
+def test_create_order_allows_switching_to_a_smaller_tier():
+    """A smaller plan is the buyer's call — the cost is disclosed at slip upload.
+
+    It must not be refused with 409 "Downgrade is not supported."
+    """
+    lite = _pack("sub_lite", 100, 290.0, kind="subscription")
+    mock_db = _plan_change_db(
+        lite,
+        _active_sub("sub_pro"),
+        _pack("sub_pro", 1500, 2490.0, kind="subscription"),
+    )
+
+    with (
+        patch(
+            "app.routers.credits.bds.issue_document",
+            new=AsyncMock(return_value=_billing_doc(pack_code="sub_lite", credits=100)),
+        ),
+        patch("app.routers.credits.bds.get_promptpay_id", new=AsyncMock(return_value="0812345678")),
+        make_test_client(mock_db) as client,
+    ):
+        resp = client.post(
+            f"{BASE}/orders",
+            json={
+                "pack_code": "sub_lite",
+                "billing_period": "monthly",
+                "buyer": {"name": "Test Co", "tax_id": "", "address": "", "branch": ""},
+            },
+            headers=AUTH,
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["order"]["credits"] == 100
+
+
+def test_create_order_allows_annual_subscriber_to_move_to_monthly():
+    """The annual→monthly lock is gone too; forfeited months are warned about, not blocked."""
+    growth = _pack("sub_growth", 1000, 1990.0, kind="subscription")
+    mock_db = _plan_change_db(
+        growth,
+        _active_sub("sub_growth", billing_period="annual"),
+        _pack("sub_growth", 1000, 1990.0, kind="subscription"),
+    )
+
+    with (
+        patch(
+            "app.routers.credits.bds.issue_document",
+            new=AsyncMock(return_value=_billing_doc(pack_code="sub_growth", credits=1000)),
+        ),
+        patch("app.routers.credits.bds.get_promptpay_id", new=AsyncMock(return_value="0812345678")),
+        make_test_client(mock_db) as client,
+    ):
+        resp = client.post(
+            f"{BASE}/orders",
+            json={
+                "pack_code": "sub_growth",
+                "billing_period": "monthly",
+                "buyer": {"name": "Test Co", "tax_id": "", "address": "", "branch": ""},
+            },
+            headers=AUTH,
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["order"]["billing_period"] == "monthly"
+
+
+def test_create_order_prices_at_the_configured_vat_rate_not_a_hardcoded_seven():
+    """amount_thb must follow billing.vat_rate, the rate the proforma is issued at."""
+    pack = _pack("starter", 500, 990.0)
+    mock_db = make_mock_db()
+    mock_db.execute.side_effect = [_scalar(None), _scalar(pack), _configs(vat_rate="10")]
+    added = {}
+    mock_db.add.side_effect = lambda obj: added.setdefault("order", obj)
+
+    async def _flush():
+        order = added.get("order")
+        if order is not None and getattr(order, "id", None) is None:
+            order.id = uuid.uuid4()
+
+    mock_db.flush.side_effect = _flush
+
+    with (
+        patch("app.routers.credits.bds.issue_document", new=AsyncMock(return_value=_billing_doc())),
+        patch("app.routers.credits.bds.get_promptpay_id", new=AsyncMock(return_value="0812345678")),
+        make_test_client(mock_db) as client,
+    ):
+        resp = client.post(
+            f"{BASE}/orders",
+            json={
+                "pack_code": "starter",
+                "buyer": {"name": "Test Co", "tax_id": "", "address": "", "branch": ""},
+            },
+            headers=AUTH,
+        )
+
+    assert resp.status_code == 200
+    # 990 + 10% VAT; 1059.30 would mean a hardcoded 7%.
+    assert resp.json()["order"]["amount_thb"] == 1089.0
+    assert resp.json()["qr"]["amount_thb"] == 1089.0
+
+
 def test_create_order_rejects_unknown_billing_period():
     with make_test_client(make_mock_db()) as client:
         resp = client.post(
@@ -312,7 +443,7 @@ def test_create_order_rejects_unknown_billing_period():
 
 def test_annual_price_is_ten_percent_off():
     """Annual = monthly × 12 × 0.9 — the one money-path check that must hold."""
-    from app.services.credit_service import annual_price
+    from app.services.shared.credits import annual_price
 
     assert annual_price(Decimal("490")) == Decimal("5292.00")
     assert annual_price(Decimal("990")) == Decimal("10692.00")
@@ -363,9 +494,6 @@ def test_create_order_duplicate_open_order_returns_409():
         )
 
     assert resp.status_code == 409
-
-
-# ── POST /credits/orders/{id}/slip ────────────────────────────────────────────
 
 
 def test_upload_slip_keeps_order_in_progress():
@@ -446,9 +574,6 @@ def test_upload_slip_unsupported_content_type_returns_422():
     assert resp.status_code == 422
 
 
-# ── POST /credits/orders/{id}/cancel ──────────────────────────────────────────
-
-
 def test_cancel_in_progress_order_returns_void():
     order = _order(status="in_progress")
     mock_db = make_mock_db()
@@ -480,9 +605,6 @@ def test_cancel_non_in_progress_order_returns_409():
         resp = client.post(f"{BASE}/orders/{order.id}/cancel", headers=AUTH)
 
     assert resp.status_code == 409
-
-
-# ── GET /credits/orders ───────────────────────────────────────────────────────
 
 
 def _paged_orders_db(orders, total):

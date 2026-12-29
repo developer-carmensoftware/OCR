@@ -17,9 +17,6 @@ BASE = "/api/v1/consent"
 AUTH = {"Authorization": "Bearer dummy"}
 
 
-# ── POST /consent ────────────────────────────────────────────────────────────
-
-
 def test_C1_1_record_consent_returns_201_and_consented():
     mock_db = make_mock_db()
     with make_test_client(mock_db) as client:
@@ -58,9 +55,6 @@ def test_C1_3_record_consent_rejects_missing_version():
 
     assert resp.status_code == 422
     mock_db.add.assert_not_called()
-
-
-# ── GET /consent/status ──────────────────────────────────────────────────────
 
 
 def test_C2_1_status_true_when_a_record_exists():

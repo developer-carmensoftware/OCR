@@ -10,10 +10,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services import promptpay_service
+from app.services.billing import promptpay as promptpay_service
 from app.utils.tax import split_inclusive
-
-# ── tax.split_inclusive ───────────────────────────────────────────────────────
 
 
 def test_split_inclusive_standard():
@@ -40,9 +38,6 @@ def test_split_inclusive_custom_rate():
     sub, vat = split_inclusive(Decimal("107"), rate=Decimal("0.07"))
     assert sub == Decimal("100.00")
     assert vat == Decimal("7.00")
-
-
-# ── promptpay_service.build_payload ──────────────────────────────────────────
 
 
 def test_payload_starts_with_version():
@@ -86,13 +81,10 @@ def test_crc_is_deterministic():
     assert p1 == p2
 
 
-# ── billing_document_service._next_document_number ───────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_next_document_number_format():
     # Single shared sequence across all doc types: AI-YYYYMM-NNNN.
-    from app.services.billing_document_service import _next_document_number
+    from app.services.billing.documents import _next_document_number
 
     db = AsyncMock()
     result_mock = MagicMock()
@@ -107,7 +99,7 @@ async def test_next_document_number_format():
 
 @pytest.mark.asyncio
 async def test_next_document_number_higher_counter():
-    from app.services.billing_document_service import _next_document_number
+    from app.services.billing.documents import _next_document_number
 
     db = AsyncMock()
     result_mock = MagicMock()
@@ -135,7 +127,7 @@ def test_payload_national_id_does_not_contain_mobile_prefix():
 
 @pytest.mark.asyncio
 async def test_next_document_number_zero_padded():
-    from app.services.billing_document_service import _next_document_number
+    from app.services.billing.documents import _next_document_number
 
     db = AsyncMock()
     result_mock = MagicMock()

@@ -1,0 +1,155 @@
+import CustomSearchSelect from '@/shared/components/common/CustomSearchSelect'
+import DateInput from '@/shared/components/common/DateInput'
+import { useT } from '@/i18n/LanguageContext'
+import { useGlMasters } from '@/features/credit-card/hooks/mapping/useGlMasters'
+import {
+  DESCRIPTION_TAGS,
+  joinDescription,
+  splitDescription,
+} from '@/features/credit-card/lib/ccJv'
+import type { BankCode } from '@/shared/types/api'
+
+/**
+ * The JV's own header — the four things that reach Carmen as the journal's identity.
+ *
+ * `company_name`, `merchant_name`, `merchant_id`, `bank_name`, `bank_company_name` and
+ * `doc_name` appear in
+ * neither `build_gljv_payload` nor `build_input_tax_payload`: they are extraction context,
+ * and showing them would invite the reviewer to check figures that cannot be wrong in any
+ * way that matters. They still travel untouched inside `extracted`. `BranchNo` is used by
+ * the input-tax record and nothing else, so it lives in that panel.
+ *
+ * **Prefix and Description are BU config, not per-document**, so editing one changes the
+ * rule and the parent persists it on approve — the same contract the GL pickers have. Two
+ * consequences worth knowing:
+ *
+ * - The input edits the description's **text** only. The fields attached after it
+ *   (`{Settlement_Date}` and friends, picked on the Mapping page) are kept as they are and
+ *   named beside the box, never typed in it — a stray backspace would post a broken token.
+ *   What posts is that text with the fields filled from this document (`renderDescription`);
+ *   nothing else is appended, so no date field means no date.
+ * - **The description is per bank**, as it is in the wizard's config editor, with no BU-wide
+ *   sentence behind it (decision-log #33). The parent names the bank on save, and
+ *   `patch_config` writes that entry, the only one `description_for` reads when the JV is
+ *   built.
+ */
+interface Props {
+  headerData: Record<string, string>
+  onUpdate: (key: string, value: string) => void
+  config: Record<string, unknown> | null
+  bank: BankCode | ''
+  /** Uncommitted header corrections, keyed as the config names them. */
+  prefix: string | null
+  description: string | null
+  onPrefix: (value: string) => void
+  onDescription: (value: string) => void
+}
+
+export default function JvHeaderCard({
+  headerData,
+  onUpdate,
+  config,
+  bank,
+  prefix,
+  description,
+  onPrefix,
+  onDescription,
+}: Props) {
+  const { t } = useT()
+  const { prefixes } = useGlMasters()
+
+  const storedPrefix = (config?.filePrefix as string) || ''
+  const effectivePrefix = prefix ?? storedPrefix
+
+  // **This bank's own wording** — the uncommitted correction if there is one, else what is
+  // saved. It is all that posts: there is no BU-wide sentence behind it.
+  const storedOwn =
+    ((config?.bankDescriptions as Record<string, string> | undefined) || {})[bank || ''] || ''
+  const effectiveOwn = description ?? storedOwn
+  const { text, tags } = splitDescription(effectiveOwn)
+  // The box edits the text; the bank's fields ride along untouched (picked on the Mapping
+  // page), so clearing the text leaves e.g. just the date, and clearing both leaves ''.
+  const editText = (v: string) => onDescription(joinDescription(v, tags))
+
+  return (
+    <div className="rd-doc">
+      <div className={`rd-f rd-f--docno${headerData.DocNo ? '' : ' rd-f--missing'}`}>
+        <label className="rd-f-label" htmlFor="rd-DocNo">
+          {t('review.fDocNo')}
+        </label>
+        <input
+          id="rd-DocNo"
+          type="text"
+          aria-label={t('review.fDocNo')}
+          className="rd-f-input text-mono"
+          value={headerData.DocNo || ''}
+          /* An empty field says what is wrong with it rather than sitting blank. */
+          placeholder={t('review.fMissing')}
+          onChange={e => onUpdate('DocNo', e.target.value)}
+        />
+      </div>
+
+      <div className={`rd-f rd-f--date${headerData.DocDate ? '' : ' rd-f--missing'}`}>
+        <label className="rd-f-label" htmlFor="rd-DocDate">
+          {t('review.fDocDate')}
+        </label>
+        <DateInput
+          id="rd-DocDate"
+          aria-label={t('review.fDocDate')}
+          value={headerData.DocDate || ''}
+          className="rd-f-input text-mono"
+          onChange={v => onUpdate('DocDate', v)}
+        />
+      </div>
+
+      {/* Marked missing like DocNo and DocDate above, because it is: the JV cannot post
+          without a book, and the parent's block reason says so at the button. The
+          placeholder is a dash rather than the word "Book" — a real book name and the name
+          of the field read the same in this control, so an unset prefix looked set. Same
+          dash the wizard's own config badges use for it (`AccountingReview`). */}
+      <div className={`rd-f rd-f--prefix${effectivePrefix ? '' : ' rd-f--missing'}`}>
+        <span className="rd-f-label">{t('review.fPrefix')}</span>
+        {/* Carmen's own list of journal books, through the picker the JV rows use — one
+            control vocabulary across the screen. */}
+        <CustomSearchSelect
+          value={effectivePrefix || null}
+          onChange={onPrefix}
+          options={prefixes}
+          placeholder={t('review.fPrefixPlaceholder')}
+          aria-label={t('review.fPrefix')}
+        />
+      </div>
+
+      {/* Takes whatever the three fixed-width fields leave. The fields this bank attaches
+          after the text are named under the box, read-only — they are picked on the
+          Mapping page, and filled from this document's own number and date on post. */}
+      <div className="rd-f rd-f--grow">
+        <label className="rd-f-label" htmlFor="rd-Description">
+          {t('review.fDescription')}
+        </label>
+        <input
+          id="rd-Description"
+          type="text"
+          aria-label={t('review.fDescription')}
+          className="rd-f-input rd-f-input--optional"
+          value={text}
+          /* Not `fMissing` ("Not on the document"), which the two fields above earn by
+             being document fields the extractor could not fill: this one is BU config and
+             was never on the document, so that placeholder accused the statement of an
+             omission it could not have. */
+          placeholder={t('review.fDescriptionPlaceholder')}
+          onChange={e => editText(e.target.value)}
+        />
+        {tags.length > 0 && (
+          <span className="rd-f-suffix">
+            +{' '}
+            {tags
+              .map(tag => DESCRIPTION_TAGS.find(d => d.tag === tag))
+              .map(d => (d ? t(d.labelKey) : ''))
+              .join(' · ')}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}

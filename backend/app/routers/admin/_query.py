@@ -1,8 +1,7 @@
 """The `?q=&sort=&dir=&limit=&offset=` dependency shared by the admin list endpoints.
 
-The SQL half — `ListQuery` and `apply_list_query()` — lives in `app.utils.list_query`
-so services can use it without importing a router. Re-exported here because the routers
-read better naming both from one place.
+The SQL half (`ListQuery`, `apply_list_query()`) lives in `app.utils.list_query` so
+services can use it without importing a router; re-exported here.
 """
 
 from fastapi import Query

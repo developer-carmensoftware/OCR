@@ -1,14 +1,15 @@
 """
-Unit tests for services/email_settings_service.py — the store behind
+Unit tests for services/email_automation/ingest_settings.py — the store behind
 PUT/GET /api/v1/carmen/settings (CARMEN_INTEGRATION.md §2.2/§2.3).
 
-Mocks db.execute per-call via side_effect (matching the credit_service.py test
+Mocks db.execute per-call via side_effect (matching test_credit_service.py's
 style), since save_settings issues a small, fixed sequence of queries depending
 on the scenario: bank TINs (only when tax_ids are sent) → active bank codes (only
 when rules are sent) → cross-tenant conflict check → get_settings. Tag allocation
 uses db.scalar, so it is mocked separately.
 """
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -17,7 +18,8 @@ import pytest
 
 from app.exceptions import ConflictError, FieldValidationError
 from app.models.schemas.email_automation import RuleIn, SettingsIn
-from app.services import email_settings_service as es
+from app.services.email_automation import credential
+from app.services.email_automation import ingest_settings as es
 
 
 def _valid_tax_id(prefix: str = "010553600012") -> str:
@@ -54,9 +56,6 @@ def _tenant_with_host(host="hotel.carmenwork.com", bu="hq"):
     return SimpleNamespace(id=uuid4(), host=host, bu_code=bu)
 
 
-# ── is_valid_thai_tax_id ───────────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     "value,expected",
     [
@@ -70,9 +69,6 @@ def _tenant_with_host(host="hotel.carmenwork.com", bu="hq"):
 )
 def test_is_valid_thai_tax_id(value, expected):
     assert es.is_valid_thai_tax_id(value) is expected
-
-
-# ── save_settings — validation (no DB touched) ────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -196,9 +192,6 @@ async def test_list_bank_codes_returns_active_banks_ordered():
     ]
 
 
-# ── save_settings — DB interaction ────────────────────────────────────────────
-
-
 @pytest.mark.asyncio
 async def test_cross_tenant_tax_id_conflict_raises_conflict_error():
     tid = _valid_tax_id()
@@ -254,8 +247,25 @@ async def test_new_row_created_with_encrypted_password():
     assert row.rules[0]["filename_patterns"] == ["MDR"]
     assert row.rules[0]["pdf_password_enc"]  # encrypted, non-empty
     assert len(row.ingest_tag) == 8  # allocated on this first successful enable
+    assert row.settings_saved_at is not None  # a person's save opens the confirmation window
     db.commit.assert_awaited_once()
     db.refresh.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_confirmation_window_follows_a_save_not_any_write():
+    """Decision-log #46: the daily credential check writes every enabled row, so a gate on
+    `updated_at` never closed and the per-minute sweep logged into IMAP all day."""
+    from sqlalchemy.dialects import postgresql
+
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=["a1b2c3d4"])))
+
+    assert await es.tags_awaiting_confirmation(db, 24) == {"a1b2c3d4"}
+
+    sql = str(db.execute.await_args.args[0].compile(dialect=postgresql.dialect()))
+    assert "settings_saved_at >" in sql
+    assert "updated_at" not in sql
 
 
 @pytest.mark.asyncio
@@ -329,13 +339,24 @@ async def test_existing_row_rules_replace_wholesale_password_kept_or_cleared():
     assert by_bank["BBL"]["pdf_password_enc"] is None  # cleared
 
 
-# ── to_response ────────────────────────────────────────────────────────────────
+def test_a_rule_key_this_version_does_not_know_survives_a_save():
+    """F-5: the AR branch stores `doc_type` on a rule; a save from code
+    that does not know the field rebuilt the rule without it, silently turning a
+    settlement rule back into a fee-invoice rule. Known fields still take the new value."""
+    previous = {"bank_code": "KTC", "doc_type": "settlement", "is_active": True}
+    merged = es._merge_rule(
+        RuleIn(bank_code="KTC", filename_patterns=["ktc"], is_active=False), previous
+    )
+    assert merged["doc_type"] == "settlement"
+    assert merged["is_active"] is False
+    assert merged["filename_patterns"] == ["ktc"]
 
 
 def _fake_row(**overrides):
     defaults = dict(
         tenant_id=uuid4(),
         enabled=True,
+        auto_post=False,
         tax_ids=["1234567890123"],
         rules=[],
         ingest_tag="a1b2c3d4",
@@ -419,9 +440,6 @@ def test_to_response_never_echoes_the_password_only_a_boolean():
     assert "encrypted-blob" not in str(body)
 
 
-# ── secrets: rule_passwords / posting_target ──────────────────────────────────
-
-
 def _db_scalar(value):
     """AsyncMock db whose .scalar() answers the tenant-host lookup in posting_target."""
     db = AsyncMock()
@@ -451,15 +469,15 @@ async def test_rule_passwords_and_posting_target_round_trip():
         carmen_token_enc=encrypt_carmen_token("carmen-tok-abc", key),
         carmen_uri="https://hotel.carmenwork.com",
     )
-    assert es.rule_passwords(row) == ["1234"]  # inactive rule's password excluded
-    token, uri = await es.posting_target(_db_scalar(None), row)
+    assert credential.rule_passwords(row) == ["1234"]  # inactive rule's password excluded
+    token, uri = await credential.posting_target(_db_scalar(None), row)
     assert (token, uri) == ("carmen-tok-abc", "https://hotel.carmenwork.com")
 
 
 @pytest.mark.asyncio
 async def test_posting_target_falls_back_to_tenant_host_when_uri_unset():
     row = _fake_row(carmen_token_enc=None, carmen_uri=None)
-    _, uri = await es.posting_target(_db_scalar("hotel.carmenwork.com"), row)
+    _, uri = await credential.posting_target(_db_scalar("hotel.carmenwork.com"), row)
     assert uri == "https://hotel.carmenwork.com"
 
 
@@ -470,20 +488,17 @@ async def test_posting_target_dev_token_only_in_debug(monkeypatch):
     row = _fake_row(carmen_token_enc=None, carmen_uri="https://hotel.carmenwork.com")
 
     monkeypatch.setattr(es.app_settings, "app_debug", True)
-    token, _ = await es.posting_target(_db_scalar(None), row)
+    token, _ = await credential.posting_target(_db_scalar(None), row)
     assert token == "dev-tok-xyz"
 
     monkeypatch.setattr(es.app_settings, "app_debug", False)
-    token, _ = await es.posting_target(_db_scalar(None), row)
+    token, _ = await credential.posting_target(_db_scalar(None), row)
     assert token == ""  # empty → the caller parks the document instead of guessing
-
-
-# ── the posting credential ────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_set_token_stores_encrypted_plus_fingerprint_never_plaintext(monkeypatch):
-    monkeypatch.setattr(es, "verify_token", AsyncMock(return_value=None))
+    monkeypatch.setattr(credential, "verify_token", AsyncMock(return_value=None))
     row = _fake_row(
         carmen_token_enc=None,
         carmen_uri=None,
@@ -494,10 +509,12 @@ async def test_set_token_stores_encrypted_plus_fingerprint_never_plaintext(monke
     db = AsyncMock()
     db.execute = AsyncMock(side_effect=[_exec(scalar_one_or_none=row)])
 
-    saved = await es.set_token(db, _tenant_with_host(), "crm_svc_secret", "https://h", "apikey:x")
+    saved = await credential.set_token(
+        db, _tenant_with_host(), "crm_svc_secret", "https://h", "apikey:x"
+    )
 
     assert saved.carmen_token_enc and saved.carmen_token_enc != "crm_svc_secret"
-    assert saved.carmen_token_fp == es.fingerprint("crm_svc_secret")
+    assert saved.carmen_token_fp == credential.fingerprint("crm_svc_secret")
     assert saved.carmen_token_verified_at is not None
     assert saved.updated_by == "apikey:x"
 
@@ -505,21 +522,192 @@ async def test_set_token_stores_encrypted_plus_fingerprint_never_plaintext(monke
 @pytest.mark.asyncio
 async def test_set_token_stores_nothing_when_carmen_rejects_it(monkeypatch):
     """Strict verification: a token Carmen will not accept never reaches the DB."""
-    from app.services.carmen_service import CarmenAPIError
+    from app.services.shared.carmen import CarmenAPIError
 
     async def _reject(_token):
         raise CarmenAPIError(401, "Unauthorized")
 
-    monkeypatch.setattr("app.services.carmen_service.get_departments", _reject)
+    monkeypatch.setattr("app.services.shared.carmen.get_departments", _reject)
 
     row = _fake_row(carmen_token_enc=None, carmen_uri=None)
     db = AsyncMock()
     db.execute = AsyncMock(side_effect=[_exec(scalar_one_or_none=row)])
 
     with pytest.raises(FieldValidationError):
-        await es.set_token(db, _tenant_with_host(), "bad-token", "https://h", "apikey:x")
+        await credential.set_token(db, _tenant_with_host(), "bad-token", "https://h", "apikey:x")
     assert row.carmen_token_enc is None
     db.commit.assert_not_awaited()
+
+
+_PROVEN = datetime(2026, 10, 1, tzinfo=UTC)
+
+
+def _row_holding(token, verified_at=_PROVEN):
+    from app.auth.session import encrypt_carmen_token
+    from app.config import settings as app_settings
+
+    return _fake_row(
+        carmen_token_enc=encrypt_carmen_token(token, app_settings.session_encryption_key),
+        carmen_uri="https://h",
+        carmen_token_fp=credential.fingerprint(token),
+        carmen_token_verified_at=verified_at,
+    )
+
+
+def _adopt_db(row):
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=_exec(scalar_one_or_none=row))
+    return db
+
+
+@pytest.mark.asyncio
+async def test_adopt_keeps_a_held_credential_that_still_works(monkeypatch):
+    """Decision-log #45: a Carmen write's token must not replace one that still posts. The
+    probe goes to the origin the caller validated, not to the one stored with the row."""
+    probe = AsyncMock(return_value=True)
+    store = AsyncMock()
+    monkeypatch.setattr(credential, "_probe_held", probe)
+    monkeypatch.setattr(credential, "set_token", store)
+    row = _row_holding("held")
+    row.carmen_uri = "https://stale-origin"
+    db = _adopt_db(row)
+
+    kept = await credential.adopt_token(db, _tenant_with_host(), "short-lived", "https://h", "u")
+
+    assert kept is row
+    assert probe.await_args.args == ("held", "https://h")
+    assert row.carmen_token_fp == credential.fingerprint("held")
+    assert row.carmen_token_verified_at is not None
+    store.assert_not_awaited()
+    db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_adopt_keeps_the_held_credential_when_carmen_gives_no_verdict(monkeypatch):
+    """A timeout or a 5xx says nothing about the token: kept, but not marked re-proven."""
+    store = AsyncMock()
+    monkeypatch.setattr(credential, "_probe_held", AsyncMock(return_value=None))
+    monkeypatch.setattr(credential, "set_token", store)
+    row = _row_holding("held")
+    db = _adopt_db(row)
+
+    kept = await credential.adopt_token(db, _tenant_with_host(), "short-lived", "https://h", "u")
+
+    assert kept is row
+    assert row.carmen_token_verified_at == _PROVEN
+    store.assert_not_awaited()
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_adopt_replaces_a_held_credential_already_refused_without_asking_again(monkeypatch):
+    """`verified_at` is cleared only by a refusal (a real post's 401/403, or the daily check).
+    Such a token may still read /department while Carmen refuses its posts, so the probe
+    is not asked: the fresh token replaces it (decision-log #45)."""
+    probe = AsyncMock(return_value=True)
+    store = AsyncMock()
+    monkeypatch.setattr(credential, "_probe_held", probe)
+    monkeypatch.setattr(credential, "set_token", store)
+    tenant = _tenant_with_host()
+    row = _row_holding("held", verified_at=None)
+
+    await credential.adopt_token(_adopt_db(row), tenant, "new", "https://h", "u")
+
+    probe.assert_not_awaited()
+    assert store.await_args.args[1:4] == (tenant, "new", "https://h")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("verdict", "expected", "bucket"),
+    [(True, "now", "ok"), (False, None, "failed"), (None, _PROVEN, "unknown")],
+    ids=["accepted", "refused", "no-verdict"],
+)
+async def test_the_daily_check_clears_verified_at_only_on_a_refusal(
+    monkeypatch, verdict, expected, bucket
+):
+    """A timeout at the check's hour must not mark a working token refused: that is what
+    `adopt_token` reads to let a fresh token replace it."""
+    row = _row_holding("held")
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = [row]
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=result)
+    monkeypatch.setattr(credential, "posting_target", AsyncMock(return_value=("held", "https://h")))
+    monkeypatch.setattr(credential, "_probe_held", AsyncMock(return_value=verdict))
+
+    summary = await credential.sweep_token_health(db)
+
+    assert summary[bucket] == 1 and summary["checked"] == 1
+    if expected == "now":
+        assert row.carmen_token_verified_at > _PROVEN
+    else:
+        assert row.carmen_token_verified_at == expected
+
+
+@pytest.mark.asyncio
+async def test_the_daily_check_covers_a_bu_that_only_posts_pms():
+    """A BU with a live PMS key and email off still holds the one credential (decision-log #42),
+    and only this check re-proves it after a passing refusal, which is what wakes its stuck days
+    (`process._wake_for_new_credential`)."""
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = []
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=result)
+
+    await credential.sweep_token_health(db)
+
+    where = str(db.execute.await_args.args[0].compile(compile_kwargs={"literal_binds": True}))
+    assert "email_ingest_settings.enabled IS true OR" in where
+    assert "api_keys.revoked_at IS NULL" in where and "api_keys.interface_name IS NOT NULL" in where
+
+
+@pytest.mark.asyncio
+async def test_adopt_replaces_a_held_credential_carmen_refuses(monkeypatch):
+    store = AsyncMock()
+    monkeypatch.setattr(credential, "_probe_held", AsyncMock(return_value=False))
+    monkeypatch.setattr(credential, "set_token", store)
+    tenant = _tenant_with_host()
+
+    await credential.adopt_token(_adopt_db(_row_holding("held")), tenant, "new", "https://h", "u")
+
+    assert store.await_args.args[1:4] == (tenant, "new", "https://h")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held", ["no-row", "no-token", "same-token"])
+async def test_adopt_stores_when_nothing_else_is_held(monkeypatch, held):
+    """No row, no token, or the same token again: straight to `set_token`, which re-proves it."""
+    probe = AsyncMock()
+    store = AsyncMock()
+    monkeypatch.setattr(credential, "_probe_held", probe)
+    monkeypatch.setattr(credential, "set_token", store)
+    row = {"no-row": None, "no-token": _fake_row(carmen_token_enc=None)}.get(held)
+    if held == "same-token":
+        row = _row_holding("new")
+
+    await credential.adopt_token(_adopt_db(row), _tenant_with_host(), "new", "https://h", "u")
+
+    probe.assert_not_awaited()
+    store.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "verdict"),
+    [(None, True), (401, False), (403, False), (504, None), (503, None), (500, None), (429, None)],
+    ids=["accepted", "401", "403", "timeout", "unreachable", "5xx", "429"],
+)
+async def test_probe_held_only_a_refusal_means_dead(monkeypatch, status, verdict):
+    from app.services.shared.carmen import CarmenAPIError
+
+    async def _departments(_token):
+        if status is not None:
+            raise CarmenAPIError(status, "x")
+        return []
+
+    monkeypatch.setattr("app.services.shared.carmen.get_departments", _departments)
+    assert await credential._probe_held("held", "https://h") is verdict
 
 
 def test_token_status_never_contains_the_token_value():
@@ -533,19 +721,41 @@ def test_token_status_never_contains_the_token_value():
         carmen_token_fp="9c1f3a2b",
         carmen_token_verified_at=None,
     )
-    body = es.token_status(row)
+    body = credential.token_status(row)
     assert body["configured"] is True
     assert body["fingerprint"] == "9c1f3a2b"
     assert "crm_svc_secret" not in str(body)
     assert enc not in str(body)
 
 
-# ── Readiness gates: the two ways `ready: true` used to lie ───────────────────
+@pytest.mark.asyncio
+async def test_a_refused_old_token_does_not_mark_the_new_one_dead():
+    """Carmen's menu mints a fresh token on every open (decision #35). A post that set out
+    with the previous one and was refused after the new one landed must leave the new one alone."""
+    from datetime import UTC, datetime
+
+    verified = datetime.now(UTC)
+    row = _fake_row(
+        carmen_token_fp=credential.fingerprint("new"), carmen_token_verified_at=verified
+    )
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=_exec(scalar_one_or_none=row))
+
+    await credential.mark_token_unverified(db, uuid4(), "old")
+    assert row.carmen_token_verified_at == verified
+    db.commit.assert_not_awaited()
+
+    await credential.mark_token_unverified(db, uuid4(), "new")
+    assert row.carmen_token_verified_at is None
+    db.commit.assert_awaited_once()
+
+
+# Readiness gates: the two ways `ready: true` must not lie
 
 
 @pytest.mark.asyncio
 async def test_enabling_without_an_active_package_is_rejected(monkeypatch):
-    """The feature is sold, not free — and the gate was hardcoded open until now."""
+    """The feature is sold, not free — and the gate must not be hardcoded open."""
     monkeypatch.setattr(es, "is_entitled", AsyncMock(return_value=False))
     payload = SettingsIn(uri="h", bu="b", enabled=True, tax_ids=[_valid_tax_id()], rules=[])
     db = AsyncMock()
@@ -604,8 +814,8 @@ async def test_build_response_flags_an_unpaid_bu(monkeypatch):
 async def test_a_bu_with_no_gl_mapping_is_still_ready(monkeypatch):
     """The ingest job AI-fills what was never mapped, so it no longer blocks.
 
-    `no_gl_mapping` used to park every document of a BU that had not opened the
-    mapping page; now the first document fills the gap and saves it.
+    `no_gl_mapping` must not park every document of a BU that has not opened the
+    mapping page: the first document fills the gap and saves it.
     """
     monkeypatch.setattr(es, "is_entitled", AsyncMock(return_value=True))
     monkeypatch.setattr(es, "document_counts", AsyncMock(return_value={"documents_total": 0}))
@@ -640,7 +850,7 @@ async def test_unconfigured_bu_reports_only_not_configured(monkeypatch):
     assert "documents_total" not in body["status"]
 
 
-# ── SSRF: the origin we make a server-side request to ─────────────────────────
+# SSRF: the origin we make a server-side request to
 
 
 @pytest.mark.parametrize(
@@ -653,7 +863,7 @@ async def test_unconfigured_bu_reports_only_not_configured(monkeypatch):
 )
 @pytest.mark.asyncio
 async def test_carmen_origin_rejected_before_any_outbound_request(host):
-    from app.routers.email_automation import _safe_carmen_uri
+    from app.routers.email_automation.settings_api import _safe_carmen_uri
 
     with pytest.raises(FieldValidationError) as exc:
         await _safe_carmen_uri(_tenant_with_host(host))
@@ -663,12 +873,12 @@ async def test_carmen_origin_rejected_before_any_outbound_request(host):
 @pytest.mark.asyncio
 async def test_carmen_origin_is_derived_from_the_tenant_host():
     """One value, not two: the origin a token is validated against is the one we post to."""
-    from app.routers.email_automation import _safe_carmen_uri
+    from app.routers.email_automation.settings_api import _safe_carmen_uri
 
     assert await _safe_carmen_uri(_tenant_with_host()) == "https://hotel.carmenwork.com"
 
 
-# ── filename_patterns: required, and the hard gate behind it ───────────────────
+# filename_patterns: required, and the hard gate behind it
 
 
 def _patterns_payload(patterns):
@@ -703,7 +913,7 @@ async def test_patterns_are_stripped_and_blanks_dropped_before_storing():
     assert row.rules[0]["filename_patterns"] == ["MDR", "Commission"]
 
 
-# ── Phase 4: a bank's own TIN is not a BU's ───────────────────────────────────
+# A bank's own TIN is not a BU's
 
 
 @pytest.mark.asyncio
@@ -723,9 +933,6 @@ async def test_registering_a_banks_own_tax_id_is_rejected():
     assert exc.value.errors[0]["field"] == "tax_ids[0]"
     assert exc.value.errors[0]["code"] == "reserved_tax_id"
     db.commit.assert_not_called()
-
-
-# ── Tag lifecycle ─────────────────────────────────────────────────────────────
 
 
 async def _save(db, tenant, *, enabled, row, tax_ids=None):
@@ -781,3 +988,229 @@ async def test_the_allocator_skips_a_tag_another_bu_already_holds():
     db.scalar = AsyncMock(side_effect=["taken", "taken", None])
     tag = await es._fresh_tag(db)
     assert len(tag) == 8 and db.scalar.await_count == 3
+
+
+# auto_post: the switch that turns review off
+
+
+def test_a_payload_that_says_nothing_about_the_switch_decides_nothing():
+    """`None`, not `False` — the one field on this full-replace payload that merges.
+
+    It has to be, because this route is the only writer left (the queue's gear and
+    `PUT /api/v1/email/settings/auto-post` are gone). Absent must not mean False,
+    or a caller that does not know the field — our own `#/CreditCardOCR/email-settings` page, or a Carmen
+    build that predates it — would turn review back on with every unrelated settings save.
+    """
+    assert SettingsIn(uri="h", bu="b").auto_post is None
+
+
+@pytest.mark.asyncio
+async def test_omitting_the_switch_keeps_it_but_sending_it_writes_it():
+    """The whole point of the `None` default, exercised both ways on one stored row.
+
+    `#/CreditCardOCR/email-settings` saves a filename pattern by PUTting the complete settings back with
+    no `auto_post` in it. Without merge-on-omit that would silently switch review on for a BU
+    that had turned it off — and with no queue gear there is nowhere to notice, let
+    alone put it back.
+    """
+    tenant = _tenant()
+    row = SimpleNamespace(
+        tenant_id=tenant.id,
+        enabled=False,
+        auto_post=True,
+        ingest_tag="a1b2c3d4",
+        owner_emails=[],
+        tax_ids=[],
+        rules=[],
+    )
+
+    async def _save(**over):
+        db = AsyncMock()
+        # No tax_ids and no rules, so `get_settings` is the only query this payload makes.
+        db.execute = AsyncMock(side_effect=[_exec(scalar_one_or_none=row)])
+        return await es.save_settings(
+            db, tenant, SettingsIn(uri="h", bu="b", enabled=False, **over)
+        )
+
+    assert (await _save()).auto_post is True  # omitted — the stored value survives
+    assert (await _save(auto_post=False)).auto_post is False  # named — it is written
+
+
+def test_to_response_reports_auto_post_but_never_as_a_blocker():
+    """Review mode is the *safe* state, so a BU sitting in it is working as designed.
+    Listing it as a blocker would put a warning chip on the correct configuration."""
+    row = _fake_row(rules=[{"bank_code": "KTC", "filename_patterns": ["x.pdf"], "is_active": True}])
+    body = es.to_response(row, "hotel.carmenwork.com", "hq")
+    assert body["auto_post"] is False
+    assert body["status"]["blockers"] == []
+
+
+def test_an_unconfigured_bu_reports_review_mode_too():
+    """`to_response(None, …)` is a different code path, and a missing key here would
+    make the queue screen read `undefined` as "auto-post is on"."""
+    assert es.to_response(None, "hotel.carmenwork.com", "hq")["auto_post"] is False
+
+
+#
+# The field that decides whether an attachment is read as a commission invoice or as a
+# settlement report. It travels as ordinary rule data, which means three places have to
+# agree or the AR-reconciliation path is simply unreachable: the schema has to accept it,
+# `_merge_rule` has to store it, and the GET has to hand it back — PUT is a full replace,
+# so a field the GET omits is a field the customer's next save silently clears.
+
+
+def test_a_rule_defaults_to_the_document_type_that_existed_before_this_field():
+    rule = RuleIn(bank_code="KTC", filename_patterns=[".pdf"])
+    assert rule.doc_type is None  # omitted = keep whatever is stored (F-5)
+
+    stored = es._merge_rule(rule, None)
+    assert stored["doc_type"] == "fee_invoice"
+
+
+def test_a_settlement_report_rule_keeps_its_document_type_through_the_store():
+    rule = RuleIn(bank_code="KBANK", filename_patterns=["KB1P554V2"], doc_type="ar_reconcile")
+    stored = es._merge_rule(rule, None)
+
+    # `_run_document` reads this off the stored rule to pick the prompt, the page and the
+    # JV builder. Dropping it here would make the whole feature do nothing.
+    assert stored["doc_type"] == "ar_reconcile"
+
+
+def test_the_settings_response_hands_doc_type_back():
+    """PUT is a full replace, so a field the GET omits is one the next save clears."""
+    row = SimpleNamespace(
+        enabled=True,
+        auto_post=False,
+        ingest_tag="abc123",
+        enabled_at=None,
+        owner_emails=[],
+        tax_ids=[],
+        rules=[
+            {"bank_code": "KBANK", "filename_patterns": ["KB1P554V2"], "doc_type": "ar_reconcile"},
+            {"bank_code": "KTC", "filename_patterns": [".pdf"]},
+        ],
+        gmail_confirmed_at=None,
+        gmail_confirm_code=None,
+        gmail_confirm_at=None,
+        carmen_token_fp=None,
+        carmen_token_verified_at=None,
+        carmen_uri=None,
+    )
+    body = es.to_response(row, "hotel.carmenwork.com", "hq")
+
+    # A rule stored before this field existed reads as the type that existed then.
+    assert [r["doc_type"] for r in body["rules"]] == ["ar_reconcile", "fee_invoice"]
+
+
+# The rule as the settlement switch (decision-log #31)
+#
+# An active `ar_reconcile` rule *is* "reconcile this bank" — the Settings API is the
+# one writer, so what that switch needs (a bank with a settlement layout) is checked
+# here, where it is set.
+
+
+def _settings(*rules):
+    return SettingsIn(uri="h", bu="b", enabled=False, tax_ids=[], rules=list(rules))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "rule,field,code",
+    [
+        # SCB has no settlement layout — arming it would charge for a read no prompt exists for.
+        (
+            RuleIn(bank_code="SCB", filename_patterns=["x"], doc_type="ar_reconcile"),
+            "doc_type",
+            "no_settlement_layout",
+        ),
+        # "Other" cannot be a settlement rule: the pipeline needs the bank to pick a layout.
+        (
+            RuleIn(bank_code=None, filename_patterns=["x"], doc_type="ar_reconcile"),
+            "doc_type",
+            "no_settlement_layout",
+        ),
+        (
+            RuleIn(bank_code="KBANK", filename_patterns=["x"], doc_type="statement"),
+            "doc_type",
+            "invalid",
+        ),
+    ],
+)
+async def test_a_settlement_rule_is_validated_where_it_is_set(rule, field, code):
+    db = AsyncMock()
+    db.execute = AsyncMock(
+        side_effect=[
+            _exec(scalars=["KBANK", "SCB"]),
+            _exec(scalars=["KBANK"]),
+        ]  # active, settlement
+    )
+    with pytest.raises(FieldValidationError) as exc:
+        await es.save_settings(db, _tenant(), _settings(rule))
+    assert exc.value.errors[0]["field"] == f"rules[0].{field}"
+    assert exc.value.errors[0]["code"] == code
+
+
+# KBANK: a toggle and a merchant, not patterns (decision-log #37)
+
+
+@pytest.mark.asyncio
+async def test_the_kbank_rule_needs_no_filename_pattern():
+    """Its toggle names its files (`imap.kbank_file`); a pattern there is never read."""
+    existing = SimpleNamespace(tenant_id=uuid4(), enabled=False, tax_ids=[], rules=[])
+    db = AsyncMock()
+    db.execute = AsyncMock(
+        side_effect=[_exec(scalars=["KBANK"]), _exec(scalar_one_or_none=existing)]
+    )
+    row = await es.save_settings(
+        db, _tenant(), _settings(RuleIn(bank_code="KBANK", doc_type="fee_invoice"))
+    )
+    assert row.rules[0]["bank_code"] == "KBANK"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("merchant", "code"), [(None, "required"), ("", "required"), ("12-34", "invalid")]
+)
+async def test_a_settlement_rule_needs_its_merchant(merchant, code):
+    """Its file is `SUM_<merchant>` and nothing else, so without one it reads nothing."""
+    db = AsyncMock()
+    db.execute = AsyncMock(side_effect=[_exec(scalars=["KBANK"]), _exec(scalars=["KBANK"])])
+    rule = RuleIn(bank_code="KBANK", doc_type="ar_reconcile", merchant_id=merchant)
+    with pytest.raises(FieldValidationError) as exc:
+        await es.save_settings(db, _tenant(), _settings(rule))
+    assert [(e["field"], e["code"]) for e in exc.value.errors] == [("rules[0].merchant_id", code)]
+
+
+def test_the_merchant_is_stored_as_the_digits_the_file_name_carries():
+    rule = RuleIn(bank_code="KBANK", doc_type="ar_reconcile", merchant_id=" 451-005282039001 ")
+    assert es._merge_rule(rule, None)["merchant_id"] == "451005282039001"
+
+
+def test_an_omitted_merchant_keeps_the_stored_one_and_an_empty_one_clears_it():
+    previous = {"bank_code": "KBANK", "merchant_id": "451005282039001"}
+    kept = es._merge_rule(RuleIn(bank_code="KBANK"), previous)
+    cleared = es._merge_rule(RuleIn(bank_code="KBANK", merchant_id=""), previous)
+    assert (kept["merchant_id"], cleared["merchant_id"]) == ("451005282039001", None)
+
+
+def test_the_settings_response_hands_the_merchant_back():
+    row = SimpleNamespace(
+        enabled=True,
+        auto_post=False,
+        ingest_tag="abc123",
+        enabled_at=None,
+        owner_emails=[],
+        tax_ids=[],
+        rules=[
+            {"bank_code": "KBANK", "doc_type": "ar_reconcile", "merchant_id": "451005282039001"},
+            {"bank_code": "KTC", "filename_patterns": [".pdf"]},
+        ],
+        gmail_confirmed_at=None,
+        gmail_confirm_code=None,
+        gmail_confirm_at=None,
+        carmen_token_fp=None,
+        carmen_token_verified_at=None,
+        carmen_uri=None,
+    )
+    body = es.to_response(row, "hotel.carmenwork.com", "hq")
+    assert [r["merchant_id"] for r in body["rules"]] == ["451005282039001", None]

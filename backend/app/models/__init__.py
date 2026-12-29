@@ -9,6 +9,7 @@ from .business import (
     APInvoice,
     APVendorColumnMapping,
     APVendorFieldMappingEntry,
+    ARReconcileSetting,
     BUAccountingConfig,
     BUAccountingMappingEntry,
     BugReport,
@@ -42,6 +43,7 @@ from .observability import (
     OutboundCallLog,
     PerformanceLog,
 )
+from .pms import PmsEvent, PmsSettings
 from .schemas import (
     BugReportRequest,
     BugReportResponse,
@@ -101,10 +103,14 @@ __all__ = [
     "BUAccountingConfig",
     "BUAccountingMappingEntry",
     "APVendorColumnMapping",
+    "ARReconcileSetting",
     "APVendorFieldMappingEntry",
     # Email Automation
     "EmailIngestSettings",
     "EmailDocument",
+    # PMS interface
+    "PmsEvent",
+    "PmsSettings",
     # Observability
     "LLMUsageLog",
     "AuditLog",

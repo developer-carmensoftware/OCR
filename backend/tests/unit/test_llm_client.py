@@ -12,8 +12,8 @@ import pytest
 def _single_key_pool(mock_client):
     """Build a one-key capacity pool whose only key wraps the given mock client.
 
-    Used to redirect call_vision_llm / call_text_llm (which now route through the
-    per-key pool instead of get_client()) onto the test's mock.
+    Used to redirect call_vision_llm / call_text_llm (which route through the
+    per-key pool) onto the test's mock.
     """
     from app.llm.client import _KeyState
 
@@ -50,9 +50,6 @@ def _make_response(content, prompt_tokens=10, completion_tokens=5, provider="Goo
     return resp
 
 
-# ── _strip_code_fences ────────────────────────────────────────────────────────
-
-
 class TestStripCodeFences:
     def test_plain_json_unchanged(self):
         from app.llm.client import _strip_code_fences
@@ -83,9 +80,6 @@ class TestStripCodeFences:
         assert "{" in result
 
 
-# ── B5: call_text_llm ─────────────────────────────────────────────────────────
-
-
 class TestCallTextLlm:
     @pytest.fixture(autouse=True)
     def patch_deps(self):
@@ -95,8 +89,8 @@ class TestCallTextLlm:
                 "app.llm.client._get_pool",
                 return_value=_single_key_pool(self.mock_client),
             ),
-            patch("app.services.usage_service.log_llm_usage", new_callable=AsyncMock),
-            patch("app.services.outbound_log_service.log_outbound", new_callable=AsyncMock),
+            patch("app.services.shared.llm_usage_logger.log_llm_usage", new_callable=AsyncMock),
+            patch("app.services.shared.outbound_log.log_outbound", new_callable=AsyncMock),
         ):
             yield
 
@@ -140,6 +134,31 @@ class TestCallTextLlm:
 
         assert result is None
 
+    async def test_B5_5_an_object_missing_only_its_last_brace_is_parsed(self):
+        """The suggestion model ended whole answers without their `}`."""
+        from app.llm.client import call_text_llm
+
+        self.mock_client.chat.completions.create.return_value = _make_response(
+            '```json\n{"L1": {"dept": "101", "acc": "4010001"}, '
+            '"L2": {"dept": "GEN", "acc": "1010001"}\n```'
+        )
+
+        result = await call_text_llm("test prompt")
+
+        assert result == {
+            "L1": {"dept": "101", "acc": "4010001"},
+            "L2": {"dept": "GEN", "acc": "1010001"},
+        }
+
+    async def test_B5_6_an_object_cut_mid_entry_is_still_refused(self):
+        from app.llm.client import call_text_llm
+
+        self.mock_client.chat.completions.create.return_value = _make_response(
+            '{"L1": {"dept": "101", "acc": "4010001"}, "L2": {"dept": "GE'
+        )
+
+        assert await call_text_llm("test prompt") is None
+
     async def test_empty_content_returns_none(self):
         from app.llm.client import call_text_llm
 
@@ -172,9 +191,6 @@ class TestCallTextLlm:
         assert provider["data_collection"] == "deny"
 
 
-# ── B5: call_vision_llm ───────────────────────────────────────────────────────
-
-
 class TestCallVisionLlm:
     @pytest.fixture(autouse=True)
     def patch_deps(self):
@@ -184,8 +200,8 @@ class TestCallVisionLlm:
                 "app.llm.client._get_pool",
                 return_value=_single_key_pool(self.mock_client),
             ),
-            patch("app.services.usage_service.log_llm_usage", new_callable=AsyncMock),
-            patch("app.services.outbound_log_service.log_outbound", new_callable=AsyncMock),
+            patch("app.services.shared.llm_usage_logger.log_llm_usage", new_callable=AsyncMock),
+            patch("app.services.shared.outbound_log.log_outbound", new_callable=AsyncMock),
         ):
             yield
 
@@ -200,6 +216,22 @@ class TestCallVisionLlm:
                 user_content=[{"type": "text", "text": "hi"}],
                 model="test-model",
             )
+
+    @pytest.mark.parametrize(
+        ("status", "unavailable"), [(404, True), (402, True), (502, True), (400, False)]
+    )
+    async def test_provider_refusal_is_service_error_but_a_bad_request_is_not(
+        self, status, unavailable
+    ):
+        """404 is a retired model (AP Invoice, 2026-12-29); a 400 may be the document's fault."""
+        from app.exceptions import LLMServiceError
+        from app.llm.client import call_vision_llm
+
+        self.mock_client.chat.completions.create.side_effect = _status_error(status)
+
+        with pytest.raises(RuntimeError) as raised:
+            await call_vision_llm(system_prompt="sys", user_content=[], model="gone")
+        assert isinstance(raised.value, LLMServiceError) is unavailable
 
     async def test_B5_6_empty_content_raises_runtime_error(self):
         from app.llm.client import call_vision_llm
@@ -229,8 +261,10 @@ class TestCallVisionLlm:
 
         self.mock_client.chat.completions.create.return_value = _make_response("ok")
 
-        with patch("app.services.usage_service.log_llm_usage", new_callable=AsyncMock) as mock_log:
-            with patch("app.services.outbound_log_service.log_outbound", new_callable=AsyncMock):
+        with patch(
+            "app.services.shared.llm_usage_logger.log_llm_usage", new_callable=AsyncMock
+        ) as mock_log:
+            with patch("app.services.shared.outbound_log.log_outbound", new_callable=AsyncMock):
                 await call_vision_llm(
                     system_prompt="sys",
                     user_content=[],
@@ -263,7 +297,7 @@ class TestCallVisionLlm:
             "ok", provider="Google"
         )
         with patch(
-            "app.services.outbound_log_service.log_outbound", new_callable=AsyncMock
+            "app.services.shared.outbound_log.log_outbound", new_callable=AsyncMock
         ) as mock_out:
             await call_vision_llm(system_prompt="sys", user_content=[], model="test-model")
         kwargs = mock_out.call_args.kwargs
@@ -278,7 +312,7 @@ class TestCallVisionLlm:
             "ok", provider="Google"
         )
         with patch(
-            "app.services.anomaly_service.open_alert_if_absent", new_callable=AsyncMock
+            "app.services.shared.anomaly.open_alert_if_absent", new_callable=AsyncMock
         ) as mock_alert:
             await call_vision_llm(system_prompt="sys", user_content=[], model="test-model")
         mock_alert.assert_not_called()
@@ -291,7 +325,7 @@ class TestCallVisionLlm:
             "ok", provider="Baidu"
         )
         with patch(
-            "app.services.anomaly_service.open_alert_if_absent", new_callable=AsyncMock
+            "app.services.shared.anomaly.open_alert_if_absent", new_callable=AsyncMock
         ) as mock_alert:
             await call_vision_llm(system_prompt="sys", user_content=[], model="test-model")
         mock_alert.assert_called_once()
@@ -326,8 +360,39 @@ class TestProviderPrefs:
             assert _provider_prefs("text")["only"] == ["fireworks", "deepinfra"]
             assert "only" not in _provider_prefs("vision")
 
+    @pytest.mark.parametrize(
+        ("model", "allowlist", "unroutable"),
+        [
+            # A Google model behind the US-host allowlist is unroutable.
+            ("google/gemini-2.5-flash-lite", ["fireworks", "deepinfra", "digitalocean"], True),
+            # The intended pairing: a non-Google model behind the US-host allowlist.
+            ("deepseek/deepseek-v4-flash", ["fireworks", "deepinfra", "digitalocean"], False),
+            # No allowlist, or one that names Google, routes fine.
+            ("google/gemini-2.5-flash-lite", [], False),
+            ("google/gemini-2.5-flash-lite", ["google-vertex"], False),
+            # The other way round: a Google-only allowlist serves no DeepSeek.
+            ("deepseek/deepseek-v4-flash", ["google-ai-studio", "google-vertex"], True),
+        ],
+    )
+    def test_a_text_model_its_allowlist_cannot_serve_is_unroutable(
+        self, model, allowlist, unroutable
+    ):
+        from app.config import text_model_unroutable
 
-# ── Capacity pool: acquire / distribution / failover ──────────────────────────
+        assert text_model_unroutable(model, allowlist) is unroutable
+
+    def test_the_shipped_defaults_route(self):
+        """The default model and the default allowlist must agree — they did not."""
+        from app.config import Settings, text_model_unroutable
+
+        fields = Settings.model_fields
+        assert not text_model_unroutable(
+            fields["openrouter_suggestion_model"].default,
+            [p for p in fields["llm_text_provider_allowlist"].default.split(",") if p],
+        )
+
+
+# Capacity pool: acquire / distribution / failover
 
 
 def _multi_key_pool(n, vision_limit=5, text_limit=5, clients=None):
@@ -354,6 +419,14 @@ def _rate_limit_error():
 
     req = httpx.Request("POST", "http://x")
     return RateLimitError("throttled", response=httpx.Response(429, request=req), body=None)
+
+
+def _status_error(status):
+    import httpx
+    from openai import APIStatusError
+
+    req = httpx.Request("POST", "http://x")
+    return APIStatusError(f"HTTP {status}", response=httpx.Response(status, request=req), body=None)
 
 
 class TestCapacityPool:
@@ -430,3 +503,72 @@ class TestCapacityPool:
                 await client._call_with_pool(
                     "vision", lambda cl: cl.chat.completions.create(), "vision"
                 )
+
+    async def test_call_with_pool_fails_over_a_key_out_of_credit(self):
+        """A spent key in the pool (402) took every overlapping call down."""
+        from app.llm import client
+
+        c1, c2 = AsyncMock(), AsyncMock()
+        c1.chat.completions.create.side_effect = _status_error(402)
+        c2.chat.completions.create.return_value = _make_response("ok")
+        pool = _multi_key_pool(2, clients=[c1, c2])
+        with patch.object(client, "_get_pool", return_value=pool):
+            _, used = await client._call_with_pool(
+                "text", lambda cl: cl.chat.completions.create(), "text"
+            )
+        assert used == "key2"
+
+    async def test_call_with_pool_every_key_dead_raises_at_once(self):
+        from openai import APIStatusError
+
+        from app.llm import client
+
+        c1, c2 = AsyncMock(), AsyncMock()
+        c1.chat.completions.create.side_effect = _status_error(401)
+        c2.chat.completions.create.side_effect = _status_error(402)
+        pool = _multi_key_pool(2, clients=[c1, c2])
+        sleep = AsyncMock()
+        with (
+            patch.object(client, "_get_pool", return_value=pool),
+            patch.object(client.asyncio, "sleep", sleep),
+        ):
+            with pytest.raises(APIStatusError) as raised:
+                await client._call_with_pool(
+                    "text", lambda cl: cl.chat.completions.create(), "text"
+                )
+        assert raised.value.status_code == 402
+        sleep.assert_not_awaited()  # no backoff: waiting revives no dead key
+        assert c1.chat.completions.create.await_count == 1  # each dead key tried once
+        assert c2.chat.completions.create.await_count == 1
+
+    async def test_call_with_pool_does_not_fail_over_a_bad_request(self):
+        """A 400 is the request's fault: every key would refuse it the same way."""
+        from openai import APIStatusError
+
+        from app.llm import client
+
+        c1, c2 = AsyncMock(), AsyncMock()
+        c1.chat.completions.create.side_effect = _status_error(400)
+        pool = _multi_key_pool(2, clients=[c1, c2])
+        with patch.object(client, "_get_pool", return_value=pool):
+            with pytest.raises(APIStatusError):
+                await client._call_with_pool(
+                    "text", lambda cl: cl.chat.completions.create(), "text"
+                )
+        c2.chat.completions.create.assert_not_awaited()
+
+
+def test_build_client_constructs_a_real_sdk_client():
+    """The one test here that does not mock AsyncOpenAI: the rest would pass with any
+    constructor. openai 3.46 moved to httpx2 and refused our httpx.Timeout, which 500'd
+    every extract while this file stayed green (CA-169)."""
+    from openai import AsyncOpenAI
+
+    from app.llm.client import _LLM_TIMEOUT_SECONDS, _build_client
+
+    built = _build_client("sk-test")
+
+    assert isinstance(built, AsyncOpenAI)
+    assert built.timeout.read == _LLM_TIMEOUT_SECONDS
+    assert built.timeout.connect == 10.0
+    assert built.max_retries == 0

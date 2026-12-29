@@ -60,7 +60,7 @@ def _month(**kw):
     return base
 
 
-# ── the ceiling either side of the switch ────────────────────────────────────
+# the ceiling either side of the switch
 
 
 class TestUsageRangeCeilings:
@@ -86,7 +86,7 @@ class TestUsageRangeCeilings:
         db.execute.assert_not_called()
 
     async def test_monthly_answers_the_same_range(self):
-        # The whole point of the switch — this range used to be a red toast.
+        # A range this long answers instead of toasting an error.
         db = _rows_db([_month()], [])
         result = await self._call(
             db, from_date=date(2026, 1, 1), to_date=date(2026, 6, 1), granularity="month"
@@ -115,8 +115,8 @@ class TestUsageRangeCeilings:
 
     def test_period_hours_ceiling_covers_the_uis_12_month_preset(self):
         # PeriodPicker's widest preset sends "365 days ago 00:00 → today 23:59", which is
-        # 366 days of hours. A bare 8760 here made that preset 422 — caught by
-        # PeriodPicker.test.tsx, which asserts the same number from the other side.
+        # 366 days of hours. A bare 8760 would make that preset 422;
+        # PeriodPicker.test.tsx asserts the same number from the other side.
         from app.routers.admin.usage import _MAX_PERIOD_HOURS
 
         assert _MAX_PERIOD_HOURS >= 366 * 24
@@ -128,12 +128,9 @@ class TestUsageRangeCeilings:
         assert (await self._call(db))["granularity"] == "day"
 
 
-# ── get_monthly_usage_summary ────────────────────────────────────────────────
-
-
 class TestMonthlyUsageSummary:
     async def _call(self, db, **kw):
-        from app.services.usage_analytics_service import get_monthly_usage_summary
+        from app.services.admin.usage_analytics import get_monthly_usage_summary
 
         return await get_monthly_usage_summary(
             db,
@@ -178,18 +175,15 @@ class TestMonthlyUsageSummary:
     async def test_from_date_is_floored_to_the_month_it_lands_in(self):
         # summary_date is always the 1st, so ?from=2026-03-15 would otherwise skip
         # March entirely — the month the reader explicitly asked to start in.
-        from app.services.usage_analytics_service import _month_floor
+        from app.services.admin.usage_analytics import _month_floor
 
         assert _month_floor(date(2026, 3, 15)) == date(2026, 3, 1)
         assert _month_floor(date(2026, 3, 1)) == date(2026, 3, 1)
 
 
-# ── get_monthly_usage_totals ─────────────────────────────────────────────────
-
-
 class TestMonthlyUsageTotals:
     async def _call(self, db, **kw):
-        from app.services.usage_analytics_service import get_monthly_usage_totals
+        from app.services.admin.usage_analytics import get_monthly_usage_totals
 
         return await get_monthly_usage_totals(
             db,

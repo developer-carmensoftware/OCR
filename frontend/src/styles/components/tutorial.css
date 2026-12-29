@@ -299,6 +299,55 @@
   will-change: transform;
 }
 
+/* ─── "New update" card: the figure of a tour's opening step ─── */
+.tut-news {
+  padding: 2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-lg);
+}
+
+.tut-news-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: var(--primary);
+  color: oklch(1 0 0);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.tut-news-title {
+  margin: 0.9rem 0 1.25rem;
+  color: var(--text);
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.tut-news-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tut-news-list li {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.8rem 0;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-size: 1rem;
+}
+
+.tut-news-list .rq-pill {
+  justify-self: start;
+}
+
 /* ─── Spotlight ───
    One rect that travels with the camera, rather than a ring per element: with a
    ring each, moving from Monthly Plans to Top-Up Credits is a blink; with one,

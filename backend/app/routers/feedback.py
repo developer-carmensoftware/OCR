@@ -17,7 +17,7 @@ from app.models import (
     CorrectionFeedbackRequest,
     CorrectionFeedbackResponse,
 )
-from app.services.correction_service import build_correction_upsert, invalidate_hints_cache
+from app.services.shared.correction import build_correction_upsert, invalidate_hints_cache
 
 router = APIRouter(prefix="/api/v1/feedback", tags=["feedback"])
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ async def log_correction(
     db: AsyncSession = Depends(get_db),
     session: SessionInfo = Depends(get_current_session),
 ):
-    """Log a user correction. Atomic UPSERT — unique per (tenant, doc_no, field_name)."""
+    """Log a user correction. Atomic UPSERT — unique per (tenant, bank_code, doc_no, field_name)."""
     if feedback.original_value == feedback.corrected_value:
         return CorrectionFeedbackResponse(
             id=-1,
@@ -41,8 +41,7 @@ async def log_correction(
     row_id = result.scalar_one()
     await db.commit()
 
-    # Hints are cached per (tenant, bank) for 10min — drop the entry so
-    # the next /extract reflects this new correction.
+    # Hints are cached per (tenant, bank) for 10 minutes; drop the entry for the next /extract.
     invalidate_hints_cache(session.tenant_id)
 
     record = await db.get(CorrectionFeedback, row_id)

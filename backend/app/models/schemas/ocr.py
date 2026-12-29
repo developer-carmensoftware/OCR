@@ -4,9 +4,8 @@ from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from app.models.enums import FieldName, TaskStatus
+from app.utils.bank_detect import BANK_CODES
 from app.utils.date_parsing import format_doc_date
-
-# ── Credit Card ───────────────────────────────────────────────────────────────
 
 
 class CreditCardTransactionSchema(BaseModel):
@@ -44,9 +43,6 @@ class CreditCardSchema(BaseModel):
         return format_doc_date(v)
 
 
-# ── OCR Task ──────────────────────────────────────────────────────────────────
-
-
 class OCRTaskResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -72,9 +68,6 @@ class OCRUploadResponse(BaseModel):
     total_files: int
 
 
-# ── Extraction (LLM output — not DB schema) ───────────────────────────────────
-
-
 class ExtractedDetailRow(BaseModel):
     transaction: str | None = None
     pay_amt: str | None = None
@@ -83,9 +76,45 @@ class ExtractedDetailRow(BaseModel):
     total: str | None = None
 
 
+class ExtractionWarning(BaseModel):
+    """Something the reviewer should check, named rather than narrated.
+
+    The finding travels as a code plus the numbers it needs, and the UI writes the sentence
+    in the reader's language (`warningText` in `shared/lib/reviewReasons.ts`).
+
+    **A bare string still validates**, becoming `legacy` with the text in `params`:
+    `review_payload` holds extractions already waiting in a queue and `approve_document`
+    re-validates them, so a parked document must stay approvable.
+    """
+
+    code: str
+    params: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("params", mode="before")
+    @classmethod
+    def _stringify(cls, v):
+        """Numbers arrive formatted (`"1,234.56"`); a float must not become `{"gap": 10.0}`, which the UI prints as `10`."""
+        return {k: str(x) for k, x in (v or {}).items()}
+
+
+def as_warning(value: "ExtractionWarning | dict | str") -> "ExtractionWarning":
+    if isinstance(value, ExtractionWarning):
+        return value
+    if isinstance(value, str):
+        return ExtractionWarning(code="legacy", params={"text": value})
+    return ExtractionWarning.model_validate(value)
+
+
 class ExtractedCreditCardData(BaseModel):
     id: str | None = Field(None, description="Credit card record ID (Draft)")
     task_id: str | None = Field(None, description="Task ID associated with this extraction")
+    bank_code: str | None = Field(
+        None,
+        description=(
+            "Which BANK REFERENCE entry the model says issued this document. A claim, "
+            "not the resolved bank — detect_bank_code() takes it as tier 0."
+        ),
+    )
     bank_name: str | None = Field(None, description="Bank name")
     doc_name: str | None = Field(None, description="Document type")
     company_name: str | None = Field(None, description="Company name")
@@ -104,12 +133,36 @@ class ExtractedCreditCardData(BaseModel):
         ),
     )
     details: list[ExtractedDetailRow] = Field(default_factory=list)
+    total_row: ExtractedDetailRow | None = Field(
+        None,
+        description=(
+            "The settlement report's own 'TOTAL BY MERCHANT ID' row, consumed out of "
+            "`details` by `_normalize_ar_settlement`. `credit_card.jv.build_jv_rows`'s "
+            "grouping branch reads its three fixed debit legs (commission/VAT/net) from here, "
+            "since a settlement report's per-payment-type rows print those columns as "
+            "dashes."
+        ),
+    )
     is_duplicate: bool = Field(False)
     raw_text: str | None = Field(None)
-    warnings: list[str] = Field(
+    warnings: list[ExtractionWarning] = Field(
         default_factory=list,
-        description="User-facing extraction warnings (English), set by backend normalizers only",
+        description="User-facing extraction findings, as codes the UI renders in its language",
     )
+
+    @field_validator("warnings", mode="before")
+    @classmethod
+    def _accept_legacy_warnings(cls, v):
+        """Documents parked before this shape existed must still open."""
+        return [as_warning(w) for w in (v or [])]
+
+    @field_validator("bank_code", mode="before")
+    @classmethod
+    def _known_bank_only(cls, v):
+        """LLM output is untrusted: keep the code only if it is one we actually support.
+        "KASIKORN", "Bangkok Bank" and "" all become None and fall through to keywords."""
+        code = str(v or "").strip().upper()
+        return code if code in BANK_CODES else None
 
     @field_validator("tax_ids", mode="before")
     @classmethod
@@ -128,12 +181,9 @@ class ExtractedCreditCardData(BaseModel):
         return out
 
 
-# ── Correction Feedback ───────────────────────────────────────────────────────
-
-
 class CorrectionFeedbackRequest(BaseModel):
-    doc_no: str
-    bank_code: str
+    doc_no: str = Field(..., max_length=100)
+    bank_code: str = Field(..., max_length=20)
     field_name: FieldName
     original_value: str | None = Field(None, max_length=2000)
     corrected_value: str | None = Field(None, max_length=2000)
@@ -153,15 +203,13 @@ class CorrectionFeedbackResponse(BaseModel):
 
 
 class CorrectionFeedbackBatchRequest(BaseModel):
-    corrections: list[CorrectionFeedbackRequest]
+    corrections: list[CorrectionFeedbackRequest] = Field(..., max_length=200)
 
 
 class CorrectionFeedbackBatchResponse(BaseModel):
     saved: int
     skipped: int
 
-
-# ── Bug Report ────────────────────────────────────────────────────────────────
 
 _MAX_SCREENSHOT_B64_LEN = 1_400_000  # ~1 MB binary → ~1.37 MB base64
 

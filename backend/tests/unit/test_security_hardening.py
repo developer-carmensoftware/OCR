@@ -27,16 +27,14 @@ from tests.conftest import make_mock_db
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
-# ────────────────────────────────────────────────────────────────────────────
 # IDOR — tenant scoping
-# ────────────────────────────────────────────────────────────────────────────
 
 
 class TestIDORTenantScoping:
     @pytest.mark.asyncio
     async def test_mark_invoice_submitted_query_is_tenant_scoped(self):
         """The AP-invoice lookup must filter by tenant_id AND deleted_at."""
-        from app.services.ap_invoice_service import mark_invoice_submitted
+        from app.services.ap_invoice.service import mark_invoice_submitted
 
         db = make_mock_db(execute_rows=[])  # scalar_one_or_none → None (not found)
         tenant = str(uuid.uuid4())
@@ -53,7 +51,7 @@ class TestIDORTenantScoping:
     @pytest.mark.asyncio
     async def test_mark_invoice_submitted_rejects_bad_uuid(self):
         """A non-UUID id/tenant must short-circuit before touching the DB."""
-        from app.services.ap_invoice_service import mark_invoice_submitted
+        from app.services.ap_invoice.service import mark_invoice_submitted
 
         db = make_mock_db(execute_rows=[])
         await mark_invoice_submitted(db, "not-a-uuid", "also-bad")
@@ -99,7 +97,8 @@ class TestIDORTenantScoping:
             with (
                 patch("app.lifecycle.ensure_db", new_callable=AsyncMock),
                 patch(
-                    "app.services.usage_service.fetch_openrouter_pricing", new_callable=AsyncMock
+                    "app.services.shared.pricing_cache.fetch_openrouter_pricing",
+                    new_callable=AsyncMock,
                 ),
                 patch("app.lifecycle._perf_flush_loop", new_callable=AsyncMock),
                 patch("app.lifecycle.asyncio.sleep", new_callable=AsyncMock),
@@ -122,9 +121,7 @@ class TestIDORTenantScoping:
             app.dependency_overrides.clear()
 
 
-# ────────────────────────────────────────────────────────────────────────────
 # SSRF — Carmen uri allowlist + DNS resolution
-# ────────────────────────────────────────────────────────────────────────────
 
 
 class TestSSRFHardening:
@@ -174,16 +171,14 @@ class TestSSRFHardening:
 
     def test_carmen_client_does_not_follow_redirects(self):
         """A redirect must not be able to bounce the validation probe internally."""
-        from app.services import carmen_service
+        from app.services.shared import carmen as carmen_service
 
         carmen_service._SHARED_CLIENT = None  # force fresh build
         client = carmen_service.get_http_client()
         assert client.follow_redirects is False
 
 
-# ────────────────────────────────────────────────────────────────────────────
 # CORS — wildcard regex never grants credentials
-# ────────────────────────────────────────────────────────────────────────────
 
 
 class TestCORSHardening:
@@ -220,6 +215,10 @@ class TestCORSHardening:
         with (
             patch.object(settings, "allowed_origins", origins),
             patch.object(settings, "allowed_origin_regex", regex),
+            # Same reason as every other TestClient in this suite: entering the context
+            # manager runs the real ASGI lifespan, and ensure_db() would otherwise open a
+            # real DB connection on startup.
+            patch("app.lifecycle.ensure_db", new_callable=AsyncMock),
         ):
             yield create_app()
 
@@ -254,9 +253,7 @@ class TestCORSHardening:
             assert r.headers.get("access-control-allow-origin") == "https://good.example.com"
 
 
-# ────────────────────────────────────────────────────────────────────────────
 # Config — production refuses to start with insecure config
-# ────────────────────────────────────────────────────────────────────────────
 
 
 class TestProductionStartupGuards:
@@ -294,8 +291,50 @@ class TestProductionStartupGuards:
         assert result.returncode != 0
         assert "ADMIN_JWT_SECRET" in result.stderr
 
+    def test_an_old_key_that_is_not_a_fernet_key_aborts_startup(self):
+        """Caught at boot, not on the first token mid-rotation."""
+        bad = self._import_config(
+            SESSION_ENCRYPTION_KEYS_OLD=f"{Fernet.generate_key().decode()},nope"
+        )
+        assert bad.returncode != 0
+        assert "SESSION_ENCRYPTION_KEYS_OLD" in bad.stderr
+        good = self._import_config(SESSION_ENCRYPTION_KEYS_OLD=Fernet.generate_key().decode())
+        assert good.returncode == 0, good.stderr
+
     def test_admin_secret_equal_to_ocr_secret_aborts_startup(self):
         shared = "x" * 48  # strong enough to clear the weak-secret guard
         result = self._import_config(OCR_JWT_SECRET=shared, ADMIN_JWT_SECRET=shared)
         assert result.returncode != 0
         assert "ADMIN_JWT_SECRET" in result.stderr
+
+
+class TestApiDocsExposure:
+    """`/docs`, `/redoc` and `/openapi.json` publish a map of every endpoint. They are on
+    only where an environment asks (dev/QA), and off by default — prod sets nothing."""
+
+    @contextmanager
+    def _client(self, expose: bool):
+        from starlette.testclient import TestClient
+
+        from app.config import settings
+        from app.factory import create_app
+
+        with (
+            patch.object(settings, "expose_api_docs", expose),
+            patch("app.lifecycle.ensure_db", new_callable=AsyncMock),
+        ):
+            with TestClient(create_app()) as client:
+                yield client
+
+    @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+    def test_off_by_default_is_not_found(self, path):
+        from app.config import Settings
+
+        assert Settings.model_fields["expose_api_docs"].default is False
+        with self._client(expose=False) as client:
+            assert client.get(path).status_code == 404
+
+    @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+    def test_on_where_an_environment_asks(self, path):
+        with self._client(expose=True) as client:
+            assert client.get(path).status_code == 200

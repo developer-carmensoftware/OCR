@@ -59,9 +59,6 @@ def _page_texts(pdf_bytes: bytes) -> list[str]:
         doc.close()
 
 
-# ── open_pdf / get_pdf_page_count ─────────────────────────────────────────────
-
-
 def test_open_pdf_no_password_raises():
     with pytest.raises(PdfPasswordRequired):
         open_pdf(_make_pdf())
@@ -104,7 +101,7 @@ def test_corrupt_bytes_raise_extraction_error():
     ],
 )
 def test_bytes_with_no_pdf_header_are_refused(blob):
-    """Regression, found by the e2e run on 2026-08-07.
+    """Regression, found by the e2e run.
 
     The case above keeps its `%PDF-1.4` prefix, so PyMuPDF recognised the format and
     raised on the damage. Without any header it does not raise at all: forcing
@@ -128,9 +125,6 @@ def test_pdf_password_required_carries_code():
     assert PdfPasswordRequired.code == "pdf_password_required"
 
 
-# ── ensure_pdf_openable (pre-credit gate) ─────────────────────────────────────
-
-
 def test_ensure_pdf_openable_noop_for_non_pdf():
     # No raise even for nonsense bytes when the filename isn't a PDF.
     asyncio.run(ensure_pdf_openable(b"\xff\xd8\xff garbage", "receipt.jpg"))
@@ -146,7 +140,7 @@ def test_ensure_pdf_openable_passes_with_correct_password():
     asyncio.run(ensure_pdf_openable(_make_pdf(), "statement.PDF", password="secret"))
 
 
-# ── extract_pages_as_pdf (native page-subset for the high-quality preview/LLM path) ──
+# extract_pages_as_pdf (native page-subset for the high-quality preview/LLM path)
 
 
 def test_extract_pages_as_pdf_selects_single_page_and_keeps_text():
@@ -181,7 +175,7 @@ def test_extract_pages_as_pdf_with_password():
     assert get_pdf_page_count(out) == 1
 
 
-# ── normalize_pdf_for_llm (strip encryption before the provider rejects it) ──────
+# normalize_pdf_for_llm (strip encryption before the provider rejects it)
 
 
 def _fitz_is_encrypted(pdf_bytes: bytes) -> bool:

@@ -1,11 +1,11 @@
 """
-Unit tests for ap_invoice_postprocess_service.py
+Unit tests for services/ap_invoice/postprocess.py
 Pure Python — no DB, no LLM, no mocking needed.
 """
 
 import pytest
 
-from app.services.ap_invoice_postprocess_service import (
+from app.services.ap_invoice.postprocess import (
     _build_deposit_row,
     _compute_line_totals,
     _deposit_applies,
@@ -15,8 +15,6 @@ from app.services.ap_invoice_postprocess_service import (
     _r2,
     postprocess,
 )
-
-# ── _num helper ───────────────────────────────────────────────────────────────
 
 
 class TestNum:
@@ -39,18 +37,12 @@ class TestNum:
         assert _num("abc") == 0.0
 
 
-# ── _r2 helper ────────────────────────────────────────────────────────────────
-
-
 class TestR2:
     def test_rounds_to_2_decimals(self):
         assert _r2(1.005) == 1.01
 
     def test_exact_value_unchanged(self):
         assert _r2(100.0) == 100.0
-
-
-# ── B2: _detect_tax_type ─────────────────────────────────────────────────────
 
 
 class TestDetectTaxType:
@@ -105,9 +97,6 @@ class TestDetectTaxType:
         assert result == "Exclude"
 
 
-# ── B2: _distribute_footer_discount ──────────────────────────────────────────
-
-
 class TestDistributeFooterDiscount:
     def test_B2_5_discount_distributed_proportionally(self):
         items = [
@@ -153,8 +142,8 @@ class TestDistributeFooterDiscount:
         assert items[1].get("_footerDisc", 0) == 0
 
     def test_falls_back_to_lineAmt_when_qty_price_absent(self):
-        # Rows carrying only an Amount column used to make the whole footer discount
-        # vanish (the qty×unitPrice base summed to 0 and the function bailed).
+        # Rows carrying only an Amount column must not make the whole footer discount
+        # vanish (the qty×unitPrice base sums to 0).
         items = [{"lineAmt": 300.0, "discountAmt": 0}, {"lineAmt": 100.0, "discountAmt": 0}]
         _distribute_footer_discount(items, doc_disc=40.0)
         assert sum(i["_footerDisc"] for i in items) == pytest.approx(40.0, abs=0.01)
@@ -162,9 +151,6 @@ class TestDistributeFooterDiscount:
 
     def test_empty_items_no_crash(self):
         _distribute_footer_discount([], doc_disc=100.0)  # should not raise
-
-
-# ── B2: _compute_line_totals ──────────────────────────────────────────────────
 
 
 class TestComputeLineTotals:
@@ -179,8 +165,6 @@ class TestComputeLineTotals:
         if line_amt is not None:
             d["lineAmt"] = line_amt
         return d
-
-    # ── Exclude tax ──
 
     def test_B2_7_exclude_no_discount(self):
         item = self._item(qty=1, unit_price=100.0, tax_pct=7.0)
@@ -209,16 +193,14 @@ class TestComputeLineTotals:
         assert item["discountAmt"] == pytest.approx(10.0, abs=0.01)
 
     def test_row_discount_and_footer_share_are_not_double_deducted(self):
-        # The B1 regression: gross 100, own discount 10 already reflected in the printed
-        # Amount of 90, plus a 5 footer share → 85. The old document-wide has_footer_disc
-        # flag deducted the row's own 10 a second time and produced 80.
+        # B1: gross 100, own discount 10 already reflected in the printed
+        # Amount of 90, plus a 5 footer share → 85. Deducting the row's own 10 a second
+        # time would give 80.
         item = self._item(qty=1, unit_price=100.0, disc=10.0, tax_pct=7.0, line_amt=90.0)
         item["_footerDisc"] = 5.0
         _compute_line_totals(item, "Exclude")
         assert item["lineSubTotal"] == pytest.approx(85.0, abs=0.01)
         assert item["discountAmt"] == pytest.approx(15.0, abs=0.01)
-
-    # ── Include tax ──
 
     def test_B2_10_include_tax_subtraction(self):
         # lineAmt=107 tax-included @ 7% → sub=100, tax=7, total=107
@@ -237,8 +219,6 @@ class TestComputeLineTotals:
         item = self._item(qty=1, unit_price=100.0, disc=20.0, disc_pct=0.0)
         _compute_line_totals(item, "Exclude")
         assert item["discountPct"] == pytest.approx(20.0, abs=0.01)
-
-    # ── Per-item VAT exemption (เบี้ยปรับผิดนัด) ──
 
     def test_explicit_taxPct_zero_treated_as_none_even_in_exclude_doc(self):
         # LLM sets taxPct=0 explicitly → item is VAT-exempt regardless of doc tax_type
@@ -262,9 +242,6 @@ class TestComputeLineTotals:
         assert item["taxType"] == "None"
         assert item["taxAmt"] == 0.0
         assert item["lineTotal"] == pytest.approx(50.0, abs=0.01)
-
-
-# ── B2: _build_deposit_row ────────────────────────────────────────────────────
 
 
 class TestBuildDepositRow:
@@ -312,7 +289,7 @@ class TestBuildDepositRow:
 
     def test_deposit_rate_skips_leading_exempt_row(self):
         # A leading VAT-exempt row (taxPct 0) must not drag the deposit row's rate to 0 — it should
-        # inherit the first non-zero rate, mirroring _detect_tax_type. (regression)
+        # inherit the first non-zero rate, mirroring _detect_tax_type.
         items = [
             {"lineSubTotal": 50.0, "lineTotal": 50.0, "taxPct": 0.0, "taxAmt": 0.0},
             {"lineSubTotal": 100.0, "lineTotal": 107.0, "taxPct": 7.0, "taxAmt": 7.0},
@@ -321,9 +298,6 @@ class TestBuildDepositRow:
         assert row is not None
         assert row["taxPct"] == 7.0
         assert row["taxAmt"] != 0.0
-
-
-# ── B2: _deposit_applies ──────────────────────────────────────────────────────
 
 
 class TestDepositApplies:
@@ -348,9 +322,6 @@ class TestDepositApplies:
     def test_zero_deposit_pct_returns_false(self):
         items = [self._item(qty=1, unit_price=100.0)]
         assert _deposit_applies(items, deposit_pct=0, doc_sub=100.0, doc_grand=107.0) is False
-
-
-# ── B2: postprocess() top-level ───────────────────────────────────────────────
 
 
 class TestPostprocess:
@@ -503,7 +474,7 @@ class TestPostprocess:
         assert result["grandTotal"] == 963.0
 
     def test_no_footer_total_keeps_deposit(self):
-        # No footer total to reconcile against → honour the deposit (legacy behavior).
+        # No footer total to reconcile against → honour the deposit.
         raw = self._raw(
             items=[{"qty": 1, "unitPrice": 200.0, "discountAmt": 0, "taxPct": 7}],
             depositPct=50,
@@ -559,7 +530,7 @@ class TestPostprocess:
         assert result2["documentDate"] == "01/06/2026"
 
 
-# ── Regression: percent-discount column must not flip the document's VAT reading ──
+# Regression: percent-discount column must not flip the document's VAT reading
 
 
 class TestPercentDiscountColumn:
@@ -568,12 +539,11 @@ class TestPercentDiscountColumn:
     Six rows with a printed "ส่วนลด %" column, footers รวมเงิน 17,691.10 /
     VAT 7% 1,238.38 / รวมทั้งสิ้น 18,929.48 — a plain Exclude document.
 
-    Shipped behaviour before this fix: discountPct was extracted but never turned
-    into discountAmt, so _detect_tax_type summed qty × unitPrice at 20,607.00
-    instead of 17,691.10. Include beat Exclude by being less wrong (1,677.52 vs
-    2,915.90), every line was divided by 1.07, and the resulting shortfall was
-    plugged onto the last row — which posted 2,524.19 against a printed 1,462.50.
-    The grand total was right, so nothing looked wrong anywhere in the UI.
+    discountPct must become discountAmt before _detect_tax_type runs. Without it the
+    detector sums qty × unitPrice at 20,607.00 instead of 17,691.10, Include beats
+    Exclude by being less wrong (1,677.52 vs 2,915.90), every line is divided by
+    1.07, and the shortfall lands on the last row, which then posts 2,524.19 against
+    a printed 1,462.50. The grand total stays right, so nothing looks wrong in the UI.
     """
 
     ROWS = [
@@ -588,7 +558,7 @@ class TestPercentDiscountColumn:
 
     def _raw(self):
         # Shaped as the LLM returns it: discountPct read off the column,
-        # discountAmt absent — the exact input that used to break detection.
+        # discountAmt absent — detection must still work.
         return {
             "vendorName": "B 47 SERVICE CO., LTD.",
             "documentNumber": "66-0023",
@@ -690,3 +660,82 @@ class TestTaxTypeGuessWarning:
             "depositPct": 0,
         }
         assert postprocess(raw)["warnings"] == []
+
+
+class TestNegativeQuantityRow:
+    """Nespresso invoice 51686623 prints its discount as Quantity -1 × 190.00 = -190.00."""
+
+    def _raw(self, discount_row):
+        return {
+            "items": [
+                {"qty": 1, "unitPrice": 3800.0, "lineAmt": 3800.0, "taxPct": 7},
+                {"lineAmt": -190.0, "taxPct": 7, **discount_row},
+            ],
+            "docSubTotal": 3373.83,
+            "docTaxAmount": 236.17,
+            "docGrandTotal": 3610.0,
+        }
+
+    def test_the_minus_moves_to_the_price(self):
+        row = postprocess(self._raw({"qty": -1, "unitPrice": 190.0}))["items"][1]
+        assert (row["qty"], row["unitPrice"]) == (1.0, -190.0)
+
+    def test_same_result_as_the_rule_2b_shape(self):
+        # Rule 2b's reading (qty 1 × -190) is what this document must still produce (CA-123).
+        printed = postprocess(self._raw({"qty": -1, "unitPrice": 190.0}))
+        rule_2b = postprocess(self._raw({"qty": 1, "unitPrice": -190.0}))
+        assert printed == rule_2b
+
+
+class TestQtyPriceMismatchWarning:
+    """CA-123: Polar Bear's invoice (INV-20260828145) read off its UNIT DETAILS columns,
+    which is what landed in a customer's Carmen as Total 979.95 against Amount 915.89+VAT."""
+
+    POLAR_BEAR = "0105559082715"
+
+    def _raw(self, *, tax_id=POLAR_BEAR, coconut=(12, 76.32), **row2):
+        qty, price = coconut
+        return {
+            "vendorTaxId": tax_id,
+            "items": [
+                {"qty": 5, "unitPrice": 148.60, "lineAmt": 743.00, "taxPct": 7},
+                {"qty": qty, "unitPrice": price, "lineAmt": 915.89, "taxPct": 7, **row2},
+                {"qty": 10, "unitPrice": 38.22, "lineAmt": 382.24, "taxPct": 7},
+                {"qty": 1, "unitPrice": 1895.33, "lineAmt": 1895.33, "taxPct": 7},
+            ],
+            "docSubTotal": 3936.46,
+            "docTaxAmount": 275.55,
+            "docGrandTotal": 4212.01,
+        }
+
+    def _warning(self, raw):
+        found = [w for w in postprocess(raw)["warnings"] if w["code"] == "apQtyPriceMismatch"]
+        return found[0] if found else None
+
+    def test_names_every_row_read_off_the_unit_columns(self):
+        assert self._warning(self._raw()) == {
+            "code": "apQtyPriceMismatch",
+            "params": {"lines": "2, 3"},
+        }
+
+    def test_pack_columns_raise_nothing(self):
+        raw = self._raw(coconut=(1, 915.89))
+        raw["items"][2].update(qty=1, unitPrice=382.24)
+        assert self._warning(raw) is None
+
+    def test_a_vendor_without_a_rule_is_not_checked(self):
+        assert self._warning(self._raw(tax_id="0105536000315")) is None
+
+    def test_a_formatted_tax_id_still_matches(self):
+        assert self._warning(self._raw(tax_id="0-1055-59082-71-5")) is not None
+
+    def test_one_satang_is_rounding_not_a_mismatch(self):
+        raw = self._raw(coconut=(1, 915.88))
+        raw["items"][2].update(qty=1, unitPrice=382.24)
+        assert self._warning(raw) is None
+
+    def test_a_discounted_row_is_skipped(self):
+        # Its gap to the Amount is the discount, not a misread column.
+        raw = self._raw(coconut=(1, 1000.00), discountAmt=84.11)
+        raw["items"][2].update(qty=1, unitPrice=382.24)
+        assert self._warning(raw) is None

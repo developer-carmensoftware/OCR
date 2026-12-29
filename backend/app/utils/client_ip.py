@@ -13,10 +13,9 @@ from app.config import settings
 def get_client_ip(request: Request) -> str | None:
     """Best-effort client IP. Uses X-Forwarded-For only when trust_proxy is on.
 
-    X-Forwarded-For is appended to by each proxy, so the *right-most* entries are
-    the ones added by our own trusted infrastructure and cannot be spoofed by the
-    client. We therefore read `trusted_proxy_hops` entries from the right rather
-    than the left-most entry (which a client can forge to evade rate limits).
+    Each proxy appends to X-Forwarded-For, so the right-most entries come from our own
+    infrastructure; read `trusted_proxy_hops` entries from the right, never the left-most
+    (which a client can forge to evade rate limits).
     """
     if settings.trust_proxy:
         forwarded = request.headers.get("X-Forwarded-For")

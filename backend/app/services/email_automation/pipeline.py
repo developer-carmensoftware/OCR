@@ -1,0 +1,986 @@
+"""Email Automation — the pipeline: gate, charge, extract, verify, post one document.
+
+`_run_document` is the outline: the steps in the order they happen, then where a document
+that stopped ends up. Each step is a function below it, and what the run knows so far is one
+`_Document`. See `ingest.py`'s module docstring for the end-to-end shape this is steps 3
+through 7 of — called once per attachment, from `ingest._process_attachment`.
+
+Imports one-way from `ledger.py` (the ledger row this pipeline claims, parks and finishes)
+and is in turn imported by `ingest.py` (the poll loop) and `review.py` (approve is the
+second half of this same pipeline, picking up at the review fork). Never imports from
+either of those: `ingest → pipeline → ledger` and `review → pipeline, ledger`, enforced by
+`tests/unit/test_layout.py`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import partial
+from typing import Any
+
+from app.constants import SETTLEMENT_BANK, DocType, Module
+from app.database import async_session
+from app.exceptions import (
+    ExtractionError,
+    InsufficientCredits,
+    ModuleDisabled,
+    PdfPasswordRequired,
+    ValidationError,
+)
+from app.models.catalog import Bank
+from app.models.schemas import AccountingConfigResponse, ExtractedCreditCardData
+from app.models.schemas.ocr import ExtractedDetailRow, ExtractionWarning
+from app.services.credit_card import ar_reconcile as ar_svc
+from app.services.credit_card import gl_suggestion as gl
+from app.services.credit_card import kbank_tax_summary
+from app.services.credit_card import ocr as ocr_service
+from app.services.credit_card.accounting_config import description_for, get_accounting_config
+from app.services.credit_card.extraction import finalize_extraction, mark_task_failed
+from app.services.credit_card.input_tax import build_input_tax_payload, input_tax_sums
+from app.services.credit_card.jv import (
+    build_gljv_payload,
+    build_jv_rows,
+    group_key,
+    is_balanced,
+    unmapped_payment_types,
+)
+from app.services.email_automation import credential
+from app.services.email_automation import ingest_settings as es
+from app.services.email_automation.imap import match_rules, people_addresses, sender_allowed
+from app.services.email_automation.ledger import (
+    _already_pending,
+    _finish,
+    _mark_submitted,
+    _park_for_review,
+    _possibly_posted,
+    _review_flags,
+    _stamp_input_tax,
+)
+from app.services.shared import carmen
+from app.services.shared.carmen import (
+    CarmenAPIError,
+    get_account_codes,
+    get_departments,
+    get_tax_profiles,
+)
+from app.services.shared.credits import consume_document, refund_document
+from app.services.shared.module_gate import assert_module_enabled
+from app.services.shared.task import create_task
+from app.utils.bank_detect import detect_bank_code
+from app.utils.gl_filter import parse_default_account
+from app.utils.image_processing import validate_magic_bytes
+from app.utils.pdf_utils import ensure_pdf_openable
+
+logger = logging.getLogger(__name__)
+
+# The stops that say nothing about the document itself: the BU has nothing left to spend,
+# or the module is switched off for them. Both are somebody's to reverse, so both hand the
+# mail back unread rather than spending a ledger row — and a ledger row is exactly what
+# would make it unrecoverable, since `_claim` dedupes on (tenant, message, attachment).
+_HOLD = (InsufficientCredits, ModuleDisabled)
+
+# The merchant in KBANK's commission tax invoice's own name,
+# `E-TAX_INVOICE_CARD_<merchant>_<tax invoice>_<date>.PDF` — the fallback when the page's
+# was not read, for finding this invoice's row in its zip's tax summary.
+_KBANK_FEE_FILE_MERCHANT = re.compile(r"E-TAX_INVOICE_CARD_(\d{6,})_", re.I)
+
+
+class _Skip(Exception):
+    """Not an error — this document will not be posted *unattended*. Carries a contract
+    reason_code.
+
+    Carries no refund flag on purpose: once the vision model has run, the document is
+    charged whatever happens next. Every `_Skip` is raised either before the charge (so
+    there is nothing to refund) or after extraction succeeded (so the LLM cost is already
+    real) — see the refund boundary, `_charge_and_extract`.
+
+    It does carry `reviewable`, which is a different axis and the one that decides where the
+    row lands. A `_Skip` raised after a successful extraction describes a *decision* about a
+    document we read and were paid for, so the reading is worth keeping and the document
+    parks for a human — see `_park_or_finish`. The flag exists for the one case where that
+    is false even though the money was spent: a second copy of something already sitting in
+    the queue. The reviewable copy is already there, and parking this one would put two
+    identical rows in front of the reviewer, which is exactly what raising it prevented.
+    """
+
+    def __init__(self, reason_code: str, message: str, *, reviewable: bool = True):
+        self.reason_code = reason_code
+        self.reviewable = reviewable
+        super().__init__(message)
+
+
+def _carmen_verdict(result: Any) -> str:
+    """What Carmen actually said about a document it would not file.
+
+    Nobody reviews these before they post, so the ledger row *is* the support ticket.
+    Carmen puts its reason in `UserMessage`, sometimes in `InternalMessage`,
+    and its framework puts framework-level refusals in `Message`; the `Code` is worth
+    keeping even when all three are empty, because "Code 1 with no message" is a
+    different support conversation from "Code 1: Insufficient balance".
+
+    This *is* the queue's Detail cell for the row (WITH_DETAIL in lib/reviewReasons), not
+    a suffix to one, so it has to name who spoke and stand on its own — and say it once.
+    """
+    body = result if isinstance(result, dict) else {}
+    said = str(body.get("UserMessage") or body.get("InternalMessage") or body.get("Message") or "")
+    if said:
+        return f"Carmen: {said}"
+    return f"Carmen refused it, no reason given (Code {body.get('Code')})"
+
+
+def _resolve_bank(extracted: ExtractedCreditCardData, rule_bank: str | None) -> str | None:
+    """Which bank issued this document: what it says, else what the rule guessed.
+
+    The document outranks the rule because the rule is a filename substring and the
+    document is the printed issuer. When they disagree the rule's patterns are catching
+    another bank's files — say so on the document itself: the reviewer sees it as the
+    amber banner, and it is the only place a mis-scoped pattern is visible before it has
+    posted a JV against the wrong vendor.
+    """
+    detected = detect_bank_code(
+        model_bank_code=extracted.bank_code,
+        bank_company_name=extracted.bank_company_name,
+        bank_name=extracted.bank_name,
+        company_name=extracted.company_name,
+        doc_name=extracted.doc_name,
+    )
+    if detected and rule_bank and detected != rule_bank:
+        extracted.warnings.append(
+            ExtractionWarning(code="bankMismatch", params={"rule": rule_bank, "detected": detected})
+        )
+    return detected or rule_bank
+
+
+@dataclass
+class _Document:
+    """One attachment on its way through `_run_document`: what its ledger row says, wherever
+    the run stops.
+
+    Filled in as each answer arrives, because a row that stops early still has to name what
+    was known by then. "Several BUs failing on the same issuer at once" is the only early
+    warning that a bank changed its form, and it cannot be computed if a failed row forgets
+    which bank the document came from.
+    """
+
+    ledger_id: uuid.UUID
+    tenant_id: str
+    filename: str
+    # Which of the two KBANK documents this is. The BU's rule says so, before the charge.
+    doc_type: str = DocType.FEE_INVOICE
+    # The rule's bank until the page has been read, the document's own from then on.
+    bank_code: str | None = None
+    # The pool `consume_document` took from. None: nothing was charged.
+    charged: str | None = None
+    task_id: str | None = None
+    # The reading the customer paid for. None: the model never produced one, which is the line
+    # between a row a human can work and a row that is only a record of a failure.
+    extracted: ExtractedCreditCardData | None = None
+    # AR only (`_check_tax_summary`): there was no tax ID to check. Not set when one was
+    # checked and found fine.
+    tin_unverified: bool = False
+    # Payment types nothing could map — the AI included. These park, so the reviewer sees them
+    # as empty cells to fill rather than never seeing the document at all.
+    mapping_missing: list[str] = field(default_factory=list)
+    # The GL mappings the AI had to invent. The keys are what the review screen marks for
+    # checking — marking every rule because one was guessed is the same as marking none — and
+    # the values are what it *shows*: nothing writes them to the BU's config until a human
+    # approves, so there is nowhere else for the reviewer to read them from.
+    mapping_suggested: dict[str, dict[str, str]] = field(default_factory=dict)
+
+    @property
+    def is_settlement(self) -> bool:
+        return self.doc_type == DocType.AR_RECONCILE
+
+    @property
+    def doc_no(self) -> str | None:
+        return self.extracted.doc_no if self.extracted else None
+
+
+async def _run_document(
+    *,
+    ledger_id: uuid.UUID,
+    tenant_id: str,
+    sender: str,
+    people: str,
+    filename: str,
+    blob: bytes,
+    owner_emails: list[str],
+    rules: list[dict],
+    passwords: list[str],
+    carmen_token: str,
+    carmen_uri: str,
+    auto_post: bool,
+    tax_summary: dict[str, dict[str, str]] | None = None,
+) -> str:
+    """Gate, charge, extract, verify, post — every exit lands on the ledger.
+
+    Two things stop a document one step short of Carmen and park it at `pending_review`
+    instead: `auto_post` being off, and — with it on — anything `_review_flags` has to say
+    about the document. Everything above that fork is identical either way, so a document
+    that reaches a human has already survived every gate a machine can judge.
+
+    **`auto_post` posts what is ready to post.** Not everything that got this far: a reading
+    with warnings, lines that do not reconcile, a GL rule the AI invented, or a statement
+    whose number could not be read are all questions, and a question goes to the queue no
+    matter which mode the BU is in. The switch buys a BU freedom from approving the
+    *ordinary* document, which is most of them, and never freedom from the doubtful one.
+
+    **A failure after the extraction parks too.** The charge follows the vision call
+    (decision-log #17), so by the time any of the later gates can refuse — a foreign tax ID,
+    an unmappable payment type, a Carmen refusal — the customer has already paid for a
+    reading we are holding in memory. Finishing those as `failed` threw that reading away
+    and left re-scanning the same file by hand as the only recovery. `_park_or_finish` below
+    is the whole of that rule: charged and read means reviewable.
+    """
+    doc = _Document(ledger_id=ledger_id, tenant_id=tenant_id, filename=filename)
+    try:
+        # Free until `_charge_and_extract`: a file this BU did not ask for, or one that is
+        # disguised, locked or corrupt, must not cost it anything.
+        matched = _matching_rules(rules, owner_emails, sender, people, filename)
+        doc.doc_type, doc.bank_code = _which_document(matched)
+        grouping = None
+        if doc.is_settlement and doc.bank_code:
+            # Every settlement report has a bank by now: `_which_document` refuses a rule
+            # without one. How its credit side groups is the mapping page's choice, not the
+            # rule's (decision-log #31).
+            grouping = partial(group_key, post_type=await _ar_post_type(tenant_id, doc.bank_code))
+        password = await _open_or_fail(blob, filename, passwords)
+        # One switch for both types: a settlement report is part of the credit-card module
+        # (decision-log #29), and only its cost is reported apart.
+        await assert_module_enabled(Module.CREDIT_CARD_OCR)
+
+        extracted = doc.extracted = await _charge_and_extract(doc, blob, password)
+
+        # `is_duplicate` reads `credit_cards.submitted_at`, which stays NULL for the whole time
+        # a document sits in the review queue, so a second copy — the bank re-sends, or someone
+        # forwards it twice — sails past that check. Its twin is already in the queue, editable
+        # and postable, so this is the one post-extraction skip that does NOT park, and it
+        # stays ahead of the GL suggestion's LLM spend: nobody would ever see the answer.
+        #
+        # Ingest-side only, deliberately: `has_submitted_doc` is shared with the wizard, where
+        # a pending row means nothing and blocking on one would stop a user scanning a document
+        # they are holding in their hand.
+        #
+        # Unconditional: a clean-only `auto_post` parks routinely, so this is on the main path.
+        if await _already_pending(tenant_id, doc.bank_code, extracted.doc_no, doc.doc_type):
+            raise _Skip(
+                "duplicate_document", "A copy is already waiting for review", reviewable=False
+            )
+
+        tax_ids, doc.tin_unverified = _check_tax_summary(doc, extracted, tax_summary or {})
+        async with async_session() as db:
+            config = await get_accounting_config(db, tenant_id, doc.bank_code)
+            # The second factor. The envelope said who owns this mail; if the document
+            # carries a number registered to someone else, the two disagree and that stops
+            # the post rather than picking a winner.
+            conflict = await es.foreign_tax_id(db, tax_ids, tenant_id)
+
+        # Decided before the mapping gaps are filled and raised after. Before, so that nothing
+        # about *this BU's credential* can outrank it: a dead token used to make the suggester's
+        # 401 park a foreign-TIN document as `carmen_unauthorized`, and the reviewer never
+        # learned the tax ID was wrong (F-6, 2026-09-24 QA). After, because it parks the document
+        # all the same, and a parked document with an unmapped payment type deserves the
+        # suggestion a clean one gets instead of blank pickers.
+        verdict = await _own_verdict(tenant_id, extracted, conflict)
+        doc.mapping_missing, doc.mapping_suggested = await _fill_mapping_gaps(
+            doc, extracted, config.mappings, grouping, verdict, carmen_token
+        )
+        if verdict:
+            raise verdict
+
+        # A settlement report's debit legs come from its own total row, not from the credit
+        # rows, so `is_balanced` below is a real check on it: two independent readings of the
+        # same page. For a fee invoice `grouping` is None, and neither `total_row` nor that
+        # check is read. See `jv.build_jv_rows`.
+        rows = build_jv_rows(
+            extracted.details, config.mappings, total_row=extracted.total_row, grouping=grouping
+        )
+        if not any(r["credit"] for r in rows):
+            # Zero-total document: posting an empty JV is worse than stopping here.
+            # The read itself succeeded, so the charge stands.
+            raise _Skip("unreadable_document", "Document has no postable amounts")
+
+        # `carmen_unauthorized`, not `carmen_rejected`: nothing is wrong with the
+        # document, and the fix is a credential on the settings screen rather than a
+        # figure on the invoice. Same bucket as a 401 from the post itself, below.
+        if not carmen_token:
+            raise _Skip("carmen_unauthorized", "No Carmen posting credential for this BU")
+        if not carmen_uri:
+            # Park with the honest reason. Without this the RuntimeError from
+            # carmen_service._base_url falls through to the generic handler and the
+            # document is filed as unreadable, which sends everyone looking at the PDF.
+            raise _Skip("carmen_unauthorized", "No Carmen host known for this BU")
+
+        # ── The review fork ───────────────────────────────────────────────────────────
+        #
+        # Here and not earlier: every gate a machine can judge has now passed, so a
+        # document that reaches the queue is one a human can actually act on. Parking
+        # before the GL step would fill the queue with documents whose only problem is a
+        # missing mapping the AI was about to fill by itself.
+        #
+        # Here and not later: `_post` is the step that writes to someone's books, and it is
+        # the only thing this fork skips. Nothing above it has written to Carmen.
+        #
+        # Approving or rejecting later must not refund (decision-log #17).
+        #
+        # `_review_flags` is both the gate and the row's reason line, deliberately one
+        # predicate (decision-log #24).
+        flags = _flags(doc, extracted, ar_unbalanced=not is_balanced(rows))
+        if not auto_post or flags:
+            await _park(doc, extracted, flags)
+            logger.info(
+                "[email] Parked %s (%s) for review, tenant %s%s",
+                doc.doc_no,
+                filename,
+                tenant_id,
+                f" — {', '.join(flags)}" if auto_post else "",
+            )
+            return "pending_review"
+
+        await _post(doc, extracted, rows, config, carmen_token)
+        return "posted"
+
+    except _Skip as skip:
+        # No refund here, ever. A `_Skip` raised before the charge has nothing to give
+        # back; one raised after it comes from a document the model already read, and
+        # that reading is what the credit paid for. `_charge_and_extract` owns the only
+        # case where money goes back.
+        #
+        # The paid-for reading is kept: `_park_or_finish` sends a post-extraction refusal
+        # to the review queue (decision-log #22).
+        return await _park_or_finish(doc, skip.reason_code, str(skip), reviewable=skip.reviewable)
+    except _HOLD as stop:
+        # Out before the generic handler below, which would file this as
+        # `unreadable_document` — sending whoever debugs it to look at a PDF that is
+        # perfectly fine, and putting a red `document_failed` in the customer's bell for
+        # a module *we* switched off. Nothing was charged at either point (both gates run
+        # ahead of `consume_document`), so there is nothing to refund and no row to finish.
+        logger.warning("[email] Tenant %s: %s — mail held unread", tenant_id, stop)
+        raise
+    except CarmenAPIError as exc:
+        # Either a transport failure or a real HTTP status from Carmen. Neither refunds:
+        # the JV's fate is unknown, so a human decides after checking Carmen — and now the
+        # document is parked where that human already works, rather than filed away where
+        # the only remaining option was to key it in by hand.
+        #
+        # The transport case is the one that carries a risk, and it is a risk the approve
+        # path already takes: `_mark_submitted` never ran, so `has_submitted_doc` cannot
+        # catch a JV that landed just as the socket died, and a reviewer who approves
+        # without checking Carmen can post it twice. Same wording as the 503 that path
+        # returns, so the caveat travels with the row.
+        #
+        # 401/403 is separated out because it is not a verdict on this document at all —
+        # every document of this BU will fail the same way until someone re-pastes the
+        # token, and the person who does that is not the person reading the invoice. Parked
+        # all the same: every document that arrived while the credential was dead becomes
+        # postable the moment it is replaced, instead of a day of scanning burnt.
+        unauthorized = exc.status_code in (401, 403)
+        if unauthorized:
+            await _flag_dead_token(tenant_id, carmen_token)
+        note = (
+            str(exc)
+            if unauthorized
+            else f"{exc} — check whether the JV posted before approving this document"
+        )
+        return await _park_or_finish(
+            doc, "carmen_unauthorized" if unauthorized else "carmen_rejected", note
+        )
+    except Exception as exc:
+        # Anything reaching here from *inside* the refund boundary was already refunded
+        # and re-raised there; refunding again would hand back a second credit for one
+        # document. Anything reaching here from after it is post-extraction and keeps
+        # its charge like every other late failure.
+        #
+        # **This one does not park, and that is deliberate.** Every other post-extraction
+        # refusal is a decision the pipeline reached on purpose and stopped short of
+        # Carmen for. This is an unhandled bug, and it can fire *after* `post_gljv`
+        # returned zero — `_mark_submitted` and `_post_input_tax` both run past that
+        # point. Parking a document whose JV is already in Carmen's books would offer a
+        # reviewer an Approve button that posts it a second time.
+        #
+        # `unreadable_document` is the honest-but-broad reason for an unclassified
+        # failure, so the exception's own type goes in the message: without it every
+        # bug in this pipeline reads as "your PDF is bad" and sends the reader to a
+        # file that is perfectly fine.
+        await _finish(
+            ledger_id,
+            status="failed",
+            task_id=doc.task_id,
+            bank_code=doc.bank_code,
+            doc_no=doc.doc_no,
+            reason_code="unreadable_document",
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        logger.exception("[email] Failed on %s", filename)
+        return "failed"
+
+
+def _matching_rules(
+    rules: list[dict], owner_emails: list[str], sender: str, people: str, filename: str
+) -> list[dict]:
+    """The BU's rules that want this file. Raises `_Skip` when there are none, saying why."""
+    # Coarsest question first: is this even from someone this BU accepts?
+    # Before match_rules so mail that is not theirs at all is not filed under the
+    # narrower "your pattern was too tight" reason.
+    if not sender_allowed(owner_emails, people):
+        # Naming what arrived is the whole value of this row. Without it a typo in a
+        # registered address is indistinguishable from a broken feature — see
+        # `people_addresses`. Five is enough to spot the near-miss without pasting a
+        # forwarded chain's entire Cc into the dialog.
+        seen = ", ".join(people_addresses(people)[:5]) or "no readable address"
+        raise _Skip(
+            "sender_not_allowed",
+            "None of this BU's registered addresses appear in From/To/Cc — "
+            f"this mail carries {seen}",
+        )
+    if matched := match_rules(rules, sender, filename):
+        return matched
+    if match_rules([{**r, "is_active": True} for r in rules], sender, filename):
+        # A file the BU's own switched-off rule names is theirs, not noise: turning a
+        # bank off is the per-bank form of turning the feature off — they are keying it
+        # by hand. Same code and same visible row as `ingest_paused` at message level,
+        # so the queue lists what arrived instead of hiding it as `no_rule_match`.
+        raise _Skip(
+            "ingest_paused",
+            "Arrived while this bank's rule was switched off — key this one by hand",
+        )
+    # A too-narrow pattern silently dropped real documents before the tag named
+    # the tenant. Now the miss is a row in *this BU's* ledger, diagnosable from
+    # #/admin — and it costs nothing, which is what removes the whole
+    # signature-logo class of junk from the spend.
+    raise _Skip("no_rule_match", f"No rule matches {filename}")
+
+
+def _which_document(matched: list[dict]) -> tuple[str, str | None]:
+    """This document's type and bank, as far as the BU's rules can say before it is read.
+
+    Decided before the charge because the two types need different prompts, different pages
+    and different JV builders, and reading one with the other's layout produces plausible
+    rows off the wrong table rather than an error.
+
+    The *rule* answers it, not the document: a settlement report and the commission
+    invoice for the same settlement both say KASIKORNBANK at the top and carry the
+    same tax invoice number, so nothing on the page distinguishes them reliably. The
+    BU says which of their mail is which by tagging the rule; the filename pattern
+    (`KB1P554V2`) is what makes that tagging easy.
+
+    No fee-invoice double-book guard: `match_rules` gives KBANK's two files to the KBANK
+    rule alone (decision-log #37), so no other rule can read the commission invoice
+    beside the settlement report that already books it.
+    """
+    settlement = next((r for r in matched if r.get("doc_type") == DocType.AR_RECONCILE), None)
+    if settlement is None:
+        # A rule says which files are worth scanning. It does NOT say which bank issued
+        # one: `filename_patterns` is a substring test and `.pdf` is a documented escape
+        # hatch, so one broad rule is the sole match for every other bank's documents and
+        # used to label all of them itself — and pick their extraction layout. So its bank
+        # is a standing guess: it names an issuer on a row that fails before extraction, and
+        # stands in for one that cannot be read at all (`_resolve_bank`).
+        return DocType.FEE_INVOICE, matched[0].get("bank_code") if len(matched) == 1 else None
+    bank_code = (settlement.get("bank_code") or "").upper()
+    if not bank_code:
+        raise _Skip(
+            "ar_reconcile_disabled",
+            "The settlement-report rule does not say which bank it is for",
+        )
+    return DocType.AR_RECONCILE, bank_code
+
+
+async def _charge_and_extract(
+    doc: _Document, blob: bytes, password: str | None
+) -> ExtractedCreditCardData:
+    """Charge for one document, have the model read it, and file its card.
+
+    **The refund boundary.** This is the ONLY place in the pipeline that refunds. Everything
+    after the charge here can fail without the model ever having run — a dead pool connection
+    on `create_task`, an OpenRouter socket that never opened — and that is our failure to
+    deliver, not work the customer received. So it is given back.
+
+    Once this returns, the vision call has been made and billed to us. From there on the
+    document is charged whatever happens next: a duplicate, a foreign tax ID, an unmappable
+    GL account and a Carmen refusal are all decisions taken *about a document we successfully
+    read*, not failures to read it. That is the whole rule, and it is why `_Skip` carries no
+    refund flag.
+
+    Writes `charged`, `task_id` and `bank_code` onto `doc` as each is known, so a failure
+    halfway leaves a row that names them. The reading is only ever returned, so a document
+    whose money went back has none to park.
+    """
+    doc.charged = await consume_document()
+    try:
+        async with async_session() as db:
+            task = await create_task(
+                db,
+                tenant_id=doc.tenant_id,
+                module_id=Module.CC_AR_RECONCILE if doc.is_settlement else Module.CREDIT_CARD_OCR,
+                original_filename=doc.filename,
+                carmen_user_id=None,
+                charged_docs=1 if doc.charged else 0,
+            )
+            doc.task_id = str(task.id)
+
+        # No bank: the combined auto-detect prompt, always. A filename cannot pick a
+        # layout — reading a GHL invoice with the KBANK layout mismaps its columns AND
+        # makes it answer "ธนาคารกสิกรไทย", which then confirms the wrong bank to
+        # every later reader.
+        #
+        # The settlement report is the exception to both halves of that. Its layout is
+        # *selected* (the rule already named the bank, and there is only one prompt per
+        # bank for it), and its figures are on the LAST page — the earlier pages repeat
+        # the same money per terminal and per batch. Still one page, so still one
+        # document charged.
+        extracted = await ocr_service.extract_stateless(
+            file_bytes=blob,
+            original_filename=doc.filename,
+            task_id=doc.task_id,
+            pdf_password=password,
+            bank_code=doc.bank_code if doc.is_settlement else None,
+            doc_type=doc.doc_type,
+            page_indexes=[-1] if doc.is_settlement else None,
+        )
+        # Resolved once, before finalize_extraction, so `credit_cards.bank_code` and
+        # `email_documents.bank_code` are the same decision rather than two. The AR
+        # path keeps the rule's answer: its prompt was chosen from it, so re-deriving
+        # it from the page could only disagree with the layout already applied.
+        if not doc.is_settlement:
+            doc.bank_code = _resolve_bank(extracted, doc.bank_code)
+        return await finalize_extraction(
+            extracted,
+            doc.task_id,
+            doc.tenant_id,
+            doc.bank_code,
+            None,
+            doc_type=doc.doc_type,
+            original_filename=doc.filename,
+        )
+    except Exception as exc:
+        if doc.charged:
+            await refund_document(doc.charged)
+        if doc.task_id is not None:
+            await mark_task_failed(doc.task_id, exc)
+        raise
+
+
+def _check_tax_summary(
+    doc: _Document, extracted: ExtractedCreditCardData, tax_summary: dict[str, dict[str, str]]
+) -> tuple[list[str], bool]:
+    """Read KBANK's tax summary CSV, when its zip brought one, beside the document itself.
+
+    Returns the tax IDs to hold against the BU's register, and `tin_unverified`. The settlement
+    report's own page prints no tax ID at all (decision #28), so the CSV supplies one by
+    merchant ID. No matching row is not a conflict (the same "positive evidence only" rule
+    `foreign_tax_id` already follows for a fee invoice that never prints the buyer's TIN) — it
+    is `tin_unverified` instead, which blocks auto-post without refusing a document that is
+    probably fine. KBANK's commission tax invoice is read the same way (2026-10-05) but never
+    left unverified: it prints its own TIN, so a missing CSV costs it nothing.
+
+    A figure the CSV and the page disagree on is added to `extracted.warnings`.
+    """
+    merchant = kbank_tax_summary.digits_only(extracted.merchant_id)
+    if not doc.is_settlement:
+        if doc.bank_code != SETTLEMENT_BANK:
+            return extracted.tax_ids, False
+        if not merchant and (named := _KBANK_FEE_FILE_MERCHANT.search(doc.filename)):
+            merchant = named.group(1)
+    csv_row = tax_summary.get(merchant) or {}
+    if csv_row:
+        # A second, independent check: the CSV's own fee/VAT/net and tax invoice number
+        # against what the page printed. A disagreement parks the document via the existing
+        # `warnings` flag — see `kbank_tax_summary.cross_check`.
+        printed = extracted.total_row
+        if not doc.is_settlement:
+            # Fee and VAT only: an invoice's total is fee + VAT, not the CSV's net.
+            fee, vat = input_tax_sums(extracted.details)
+            printed = ExtractedDetailRow(commis_amt=str(fee), tax_amt=str(vat))
+        extracted.warnings.extend(kbank_tax_summary.cross_check(csv_row, extracted.doc_no, printed))
+    if tax_id := csv_row.get("tax_id"):
+        return [*extracted.tax_ids, tax_id], False
+    return extracted.tax_ids, doc.is_settlement
+
+
+async def _own_verdict(
+    tenant_id: str, extracted: ExtractedCreditCardData, conflict: str | None
+) -> _Skip | None:
+    """What this document itself says against being posted, whatever Carmen would answer."""
+    if conflict:
+        # Support's copy, not the reviewer's — the queue prints the phrase alone for
+        # this code. "Registered to another BU" is dropped: a BU's register holds an
+        # array of tax IDs, so one missing from it has failed to match and nothing
+        # stronger than that has been established.
+        return _Skip("tax_id_mismatch", f"Tax ID {conflict} is not in this BU's register")
+    if extracted.is_duplicate:
+        # This *is* the queue's cell, not a tail on one (WITH_DETAIL in
+        # lib/reviewReasons), so it is capitalised and stands alone. The two duplicate
+        # kinds share one reason_code and are told apart here: this copy is redundant
+        # because the document is in Carmen already, which is nothing for anyone to do.
+        return _Skip("duplicate_document", "Already posted to Carmen")
+    if near := await _possibly_posted(tenant_id, extracted.doc_no, extracted.doc_date):
+        # Same cell as the two above (WITH_DETAIL), so it stands alone and names the
+        # number the reviewer has to look up in Carmen before approving.
+        return _Skip(
+            "duplicate_document",
+            f"Possibly already posted to Carmen as {near} — same date, overlapping number",
+        )
+    return None
+
+
+async def _fill_mapping_gaps(
+    doc: _Document,
+    extracted: ExtractedCreditCardData,
+    mappings: dict[str, Any],
+    grouping: Callable[[str], str] | None,
+    verdict: _Skip | None,
+    carmen_token: str,
+) -> tuple[list[str], dict[str, dict[str, str]]]:
+    """What this BU has no GL mapping for: (still missing, the AI's answer for the rest).
+
+    Parking every document of a BU that never opened the mapping page, with empty pickers and
+    no starting point, is the worse failure. So the AI fills the gap and the reviewer is
+    handed an answer to check rather than a blank form — which is the whole of what this call
+    buys. It does not decide anything, and it is never terminal: a gap and a guess are both
+    flags, so either one parks the document at the fork.
+
+    **Never saved from here.** Saving made the guess the BU's own rule before anyone had looked
+    at it, so the *second* document carrying that payment type was no longer "guessed" and
+    auto-posted on a mapping no human ever confirmed (KTC and SiamPay did exactly that, JV 1023
+    and 1026). `approve_document` does the write: a human confirming it once is what turns a
+    suggestion into a rule, which is also what makes the review happen once per payment type
+    rather than once per document.
+    """
+    missing = unmapped_payment_types(extracted.details, mappings, grouping=grouping)
+    # No AI for a settlement report: a suggestion nobody has read must not become a saved
+    # rule, and only the review screen's approve step writes this bank's settlement keys
+    # (decision #3, 2026-09-22). Extending the fee invoice's guess-then-approve dance to a
+    # second document type is a separate decision from collapsing the storage, not a
+    # consequence of it.
+    if not missing or doc.is_settlement:
+        return missing, {}
+    try:
+        suggested = await _suggest_missing_mappings(missing, doc.bank_code, carmen_token)
+    except CarmenAPIError:
+        # Only a dead credential escapes the suggester. With no verdict it is the honest
+        # reason and `_run_document` parks on it; with one, the credential is still flagged
+        # for the BU but the document keeps its own reason.
+        if verdict is None:
+            raise
+        await _flag_dead_token(doc.tenant_id, carmen_token)
+        return missing, {}
+    return unmapped_payment_types(extracted.details, {**mappings, **suggested}), suggested
+
+
+async def _post(
+    doc: _Document,
+    extracted: ExtractedCreditCardData,
+    rows: list[dict],
+    config: AccountingConfigResponse,
+    carmen_token: str,
+) -> None:
+    """Write the JV to the customer's books, then file its input tax and close the row."""
+    payload = build_gljv_payload(
+        rows,
+        doc_date=extracted.doc_date,
+        doc_no=extracted.doc_no,
+        bank_code=doc.bank_code,
+        config=config,
+    )
+    result = await carmen.post_gljv(payload, carmen_token)
+    if not result or result.get("Code", -1) != 0:
+        raise _Skip("carmen_rejected", _carmen_verdict(result))
+
+    await _mark_submitted(doc.tenant_id, doc.task_id)
+
+    # The statement's second Carmen document (wizard step 4). Deliberately after
+    # the JV and deliberately unable to fail it: the JV is already in Carmen's
+    # books and there is no rollback, so a missing input-tax record is recorded
+    # for a human to add rather than turned into a failure on a document that
+    # posted successfully.
+    tax_details = None
+    if doc.is_settlement:
+        # The settlement report files this claim itself (decision #28): its per-scheme rows
+        # print no commission/VAT, only `total_row` does.
+        tax_details = [extracted.total_row] if extracted.total_row else []
+    tax_error = await _post_input_tax(
+        extracted,
+        bank_code=doc.bank_code,
+        config=config,
+        carmen_token=carmen_token,
+        details=tax_details,
+    )
+
+    await _finish(
+        doc.ledger_id,
+        status="posted",
+        task_id=doc.task_id,
+        bank_code=doc.bank_code,
+        doc_no=doc.doc_no,
+        jv_no=str(result.get("InternalMessage") or ""),
+        error=tax_error,
+    )
+    # After `_finish`, so a refused or failed claim becomes one the queue can file late
+    # only once the row's note is written (CA-111).
+    await _stamp_input_tax(
+        doc.tenant_id, doc.task_id, extracted, tax_details, filed=tax_error is None
+    )
+    logger.info("[email] Posted %s (%s) for tenant %s", doc.doc_no, doc.filename, doc.tenant_id)
+
+
+def _flags(
+    doc: _Document, extracted: ExtractedCreditCardData, *, ar_unbalanced: bool = False
+) -> list[str]:
+    """`_review_flags` over what this run knows so far."""
+    return _review_flags(
+        extracted,
+        mapping_guessed=bool(doc.mapping_suggested),
+        mapping_missing=doc.mapping_missing,
+        doc_type=doc.doc_type,
+        ar_unbalanced=ar_unbalanced,
+        tin_unverified=doc.tin_unverified,
+    )
+
+
+async def _park(
+    doc: _Document,
+    extracted: ExtractedCreditCardData,
+    flags: list[str],
+    *,
+    reason_code: str | None = None,
+    error: str | None = None,
+) -> None:
+    await _park_for_review(
+        doc.ledger_id,
+        extracted=extracted,
+        task_id=doc.task_id,
+        bank_code=doc.bank_code,
+        doc_no=doc.doc_no,
+        flags=flags,
+        mapping_suggested=doc.mapping_suggested,
+        mapping_missing=doc.mapping_missing,
+        reason_code=reason_code,
+        error=error,
+        doc_type=doc.doc_type,
+    )
+
+
+async def _park_or_finish(
+    doc: _Document, reason_code: str, error: str, *, reviewable: bool = True
+) -> str:
+    """Where a refusal lands: the queue if we have a paid-for reading of the document,
+    the ledger if we do not.
+
+    `charged is None` is the pre-LLM gates — the customer's own filename and sender rules
+    answering "not this file", which cost nothing and leave nothing to review.
+    `extracted is None` is a failure inside the refund boundary: the money went back, so
+    there is no reading and no charge to honour.
+    """
+    if doc.charged is not None and doc.extracted is not None and reviewable:
+        await _park(
+            doc, doc.extracted, _flags(doc, doc.extracted), reason_code=reason_code, error=error
+        )
+        logger.warning("[email] %s: %s (%s) — parked for review", reason_code, error, doc.filename)
+        return "pending_review"
+    # The gates that run before a credit is charged are the customer's own configuration
+    # answering "not this file", not a failure of ours. Filing them as `failed` would put
+    # a red row on Carmen's screen for a signature logo.
+    status = "skipped" if doc.charged is None else "failed"
+    await _finish(
+        doc.ledger_id,
+        status=status,
+        task_id=doc.task_id,
+        bank_code=doc.bank_code,
+        doc_no=doc.doc_no,
+        reason_code=reason_code,
+        error=error,
+        # `reviewable=False` is a second copy of something already in the queue. Failed,
+        # because it was charged (`skipped` means free), but silent: the copy the
+        # customer can act on is waiting in the queue, whose own bell already rang.
+        notify=reviewable,
+    )
+    logger.warning("[email] %s: %s (%s)", reason_code, error, doc.filename)
+    return status
+
+
+async def _post_input_tax(
+    extracted: ExtractedCreditCardData,
+    *,
+    bank_code: str | None,
+    config: Any,
+    carmen_token: str,
+    overrides: Any = None,
+    details: list[ExtractedDetailRow] | None = None,
+) -> str | None:
+    """File the VAT the bank charged. Returns a note to keep on the ledger, or None.
+
+    **One prefix, "Input tax not recorded", shared with `build_input_tax_payload`'s own skip
+    reasons**, because both land in the same cell, appended to a phrase that has already
+    said the JV posted.
+
+    Never raises. The JV it follows is already in Carmen's books, so the only useful
+    answers here are "done" and "someone needs to add this by hand" — turning a
+    failure into an exception would mark a document Carmen has already accepted as
+    failed, which is the one outcome that is plainly wrong.
+
+    **`details` overrides `extracted.details`** for the settlement report: its per-scheme
+    rows print no commission/VAT of their own (dashes on the page), only the report's own
+    `total_row` does — see decision #28. Every other caller leaves this `None`.
+    """
+    async with async_session() as db:
+        bank = await db.get(Bank, bank_code) if bank_code else None
+
+    try:
+        payload, skipped = build_input_tax_payload(
+            details if details is not None else extracted.details,
+            doc_no=extracted.doc_no,
+            doc_date=extracted.doc_date,
+            bank=bank,
+            # The statement's printed branch is what the reviewer can correct; config is the fallback.
+            branch=extracted.branch_no or getattr(config, "branch", None),
+            description=description_for(config, bank_code),
+            tax_profiles_raw=await get_tax_profiles(carmen_token),
+            # `getattr` rather than a branch: the auto-post path passes nothing, and
+            # None answers all three the same way the reviewer leaving them alone does.
+            vendor_name=getattr(overrides, "vendor_name", None),
+            tax_id=getattr(overrides, "tax_id", None),
+            profile_code=getattr(overrides, "profile_code", None),
+        )
+        if payload is None:
+            if skipped:
+                # A claim that should have been made and was not. Kept on the ledger
+                # rather than only in a log line, because nothing else would ever
+                # tell the customer the VAT is theirs to add by hand.
+                logger.warning("[email] %s (%s)", skipped, extracted.doc_no)
+            return skipped
+        result = await carmen.post_input_tax(payload, carmen_token)
+    except Exception as exc:
+        logger.exception("[email] Input tax failed for %s", extracted.doc_no)
+        return f"Input tax not recorded: {exc}"
+
+    if not result or result.get("Code", -1) != 0:
+        message = _carmen_verdict(result)
+        logger.error("[email] Input tax rejected for %s: %s", extracted.doc_no, message)
+        # Em dash, not a colon: `message` is `_carmen_verdict` and already opens "Carmen:".
+        return f"Input tax not recorded — {message}"
+
+    logger.info("[email] Input tax recorded for %s", extracted.doc_no)
+    return None
+
+
+async def _ar_post_type(tenant_id: str, bank_code: str) -> str:
+    """Detail or Summary for this bank, as the mapping page saved it (Detail if never)."""
+    async with async_session() as db:
+        return await ar_svc.post_type_for(db, tenant_id, bank_code)
+
+
+# `unmapped_payment_types` speaks the config's keys; the suggester speaks the
+# wizard's labels. Same three fields (useMappingSuggestions.ts `suggestKeyMap`).
+_FIXED_LABEL = {
+    "commission": "Credit card commission",
+    "tax": "Input Tax",
+    "net": "Bank Account",
+}
+
+
+async def _flag_dead_token(tenant_id: str, carmen_token: str) -> None:
+    """Mark this BU's posting credential unproven after Carmen refused it (401/403)."""
+    try:
+        async with async_session() as db:
+            await credential.mark_token_unverified(db, tenant_id, carmen_token)
+    except Exception:  # never let the flag cost us the ledger row
+        logger.exception("[email] Could not flag the credential for tenant %s", tenant_id)
+
+
+async def _suggest_missing_mappings(
+    missing: list[str], bank_code: str | None, carmen_token: str
+) -> dict[str, dict[str, str]]:
+    """AI-fill the mappings this BU has none for, using the wizard's own suggester.
+
+    Only pairs where both codes survived validation against Carmen's master (and the
+    dept's DefaultAccount rule) are returned — a half-filled mapping would post a JV
+    line with a blank account.
+    """
+    if not carmen_token:
+        return {}
+    try:
+        accounts_raw, depts_raw = await asyncio.gather(
+            get_account_codes(carmen_token), get_departments(carmen_token)
+        )
+    except CarmenAPIError as exc:
+        # 401/403 is a dead credential, not an unavailable master (decision-log #26):
+        # `_run_document` flags the token and parks on it, unless the document already has a
+        # verdict of its own, which outranks it.
+        if exc.status_code in (401, 403):
+            raise
+        logger.warning("[email] Could not read Carmen GL master for suggestions: %s", exc)
+        return {}
+
+    accounts = [
+        {
+            "code": a["AccCode"],
+            # Both names: the suggester's Thai keywords (ลูกหนี้, บัตร, วีซ่า) live in Description2.
+            "name": " · ".join(filter(None, (a.get("Description"), a.get("Description2")))),
+            "type": (a.get("Type") or "").lower(),
+        }
+        for a in (accounts_raw.get("Data") or [])
+        if a.get("AccCode") and a.get("AccCode") != "AccCode"
+    ]
+    departments = [
+        {
+            "code": d["DeptCode"],
+            "name": d.get("Description") or "",
+            "allowed_accounts": sorted(parse_default_account(d.get("DefaultAccount"))),
+        }
+        for d in (depts_raw.get("Data") or [])
+        if d.get("DeptCode") and d.get("DeptCode") != "CodeDep"
+    ]
+
+    out: dict[str, dict[str, str]] = {}
+    if fixed := [m for m in missing if m in _FIXED_LABEL]:
+        result = await gl.suggest_fixed_fields(accounts, departments)
+        sugg = (result.output or {}).get("suggestions") or {}
+        out.update({key: sugg.get(_FIXED_LABEL[key]) or {} for key in fixed})
+    if dynamic := [m for m in missing if m not in _FIXED_LABEL]:
+        result = await gl.suggest_payment_types(
+            payment_types=dynamic, accounts=accounts, departments=departments, bank_code=bank_code
+        )
+        out.update((result.output or {}).get("suggestions") or {})
+
+    filled = {k: v for k, v in out.items() if v.get("dept") and v.get("acc")}
+    logger.info("[email] AI filled %d/%d missing GL mapping(s)", len(filled), len(missing))
+    return filled
+
+
+async def _open_or_fail(blob: bytes, filename: str, passwords: list[str]) -> str | None:
+    """Open the file, returning the password that worked (None = not encrypted).
+
+    Runs before the credit is charged, so nothing here costs the customer anything.
+
+    The magic-byte check is the gate the ingest path never had: `ensure_pdf_openable`
+    is a no-op for anything that is not a PDF, so an `.jpg` that is really a text file
+    used to reach the vision model and be paid for.
+
+    Every one of *this BU's* configured passwords is tried, because overlapping rules
+    can leave the issuing bank ambiguous. They are all the same customer's.
+    """
+    try:
+        validate_magic_bytes(blob, filename)
+    except ValueError as exc:
+        raise _Skip("unreadable_document", str(exc)) from exc
+
+    last: Exception | None = None
+    for pwd in [None, *passwords]:
+        try:
+            await ensure_pdf_openable(blob, filename, pwd)
+            return pwd
+        except (PdfPasswordRequired, ValidationError) as exc:
+            last = exc
+        except ExtractionError as exc:
+            # The bytes are wrong, not the password, so the remaining passwords cannot
+            # help. Raised as a _Skip rather than left to the generic handler, which
+            # files everything as `failed` — and nothing has been charged at this point.
+            # A junk attachment must not put a red row on the customer's screen.
+            raise _Skip("unreadable_document", str(exc)) from exc
+    raise _Skip("wrong_pdf_password", str(last or "Could not open the attachment"))

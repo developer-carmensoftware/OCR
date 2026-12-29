@@ -24,23 +24,16 @@ _REF_PATTERN = re.compile(
     r"/(?:task|credit-card|correction|feedback|ap-invoice|tasks|credit-cards)/([a-zA-Z0-9_\-]+)"
 )
 
-# ── Performance log buffer ────────────────────────────────────────────────────
-# Requests append here; a background task (main.py) flushes every 10 seconds.
+# Requests append here; a background task (lifecycle.py) flushes every 10 seconds.
 #
-# The saving is O(n) → O(1) *transactions*, not statements. Measured 2026-08-19
-# (docs/SQL_PERFORMANCE_AUDIT.md §3.2): 84,355 INSERT statements for 84,376 rows —
-# db.add_all() still emits one statement per row, so a 500-row flush is 500 round trips
-# inside a single commit. That costs the database almost nothing (8.2% of a 68-day total
-# that is itself only 18.5 minutes, i.e. ~1.3 s/day), which is why it has not been changed.
-#
-# What is NOT ruled out is the Python side: building and compiling 500 statements is CPU
-# that blocks the event loop, and this app runs on 0.1 vCPU (render.yaml plan: free). If
-# the endpoint-latency investigation in that report's §3.1e goes looking, collapsing this
-# into one multi-row INSERT is the first thing to try — and to measure before and after.
+# The saving is one transaction, not fewer statements: db.add_all() still emits one INSERT
+# per row (docs/SQL_PERFORMANCE_AUDIT.md section 3.2), which costs the database almost
+# nothing. The Python side (compiling 500 statements, blocking the event loop) is not
+# ruled out; a multi-row INSERT is the first thing to measure if latency work looks here
+# (same report, section 3.1e).
 _PERF_BUFFER: list[dict] = []
 _FLUSH_SIZE = 500  # also flush immediately when buffer reaches this size
-# Hard cap — if flushes keep failing (e.g. DB down), drop the oldest rows
-# rather than letting the buffer grow until the worker OOMs.
+# Hard cap: if flushes keep failing, drop the oldest rows rather than OOM the worker.
 _BUFFER_HARD_CAP = 5000
 
 
@@ -98,34 +91,56 @@ class PerformanceMiddleware(BaseHTTPMiddleware):
             request.state.document_ref = doc_ref
 
         start = time.perf_counter()
-        response = await call_next(request)
-        duration_ms = (time.perf_counter() - start) * 1000
-
-        final_doc_ref = getattr(request.state, "document_ref", doc_ref)
-
-        _PERF_BUFFER.append(
-            {
-                "tenant_id": tenant_id or None,
-                "endpoint": request.url.path,
-                "method": request.method,
-                "duration_ms": duration_ms,
-                "status_code": response.status_code,
-                "carmen_user_id": carmen_user_id or None,
-                "resource_id": final_doc_ref,
-            }
+        try:
+            response = await call_next(request)
+        except Exception:
+            # `unhandled_exception_handler` sits on Starlette's ServerErrorMiddleware, outside
+            # this middleware, so the 500 never comes back through here; record it on the
+            # way out or #/admin/errors never counts it.
+            _record(request, tenant_id, carmen_user_id, doc_ref, 500, start)
+            raise
+        duration_ms = _record(
+            request, tenant_id, carmen_user_id, doc_ref, response.status_code, start
         )
-        # If flushes have been failing (DB outage etc.), trim oldest rows so we
-        # never grow past _BUFFER_HARD_CAP. Losing the oldest perf data beats
-        # OOM-ing the worker.
-        overflow = len(_PERF_BUFFER) - _BUFFER_HARD_CAP
-        if overflow > 0:
-            del _PERF_BUFFER[:overflow]
-            logger.warning("perf buffer over cap — dropped %d oldest rows", overflow)
-        if len(_PERF_BUFFER) >= _FLUSH_SIZE:
-            import asyncio
-
-            asyncio.ensure_future(flush_perf_buffer())
 
         response.headers["X-Response-Time-Ms"] = f"{duration_ms:.1f}"
         response.headers["X-Request-ID"] = request_id
         return response
+
+
+def _record(
+    request: Request,
+    tenant_id: str,
+    carmen_user_id: str,
+    doc_ref: str | None,
+    status_code: int,
+    start: float,
+) -> float:
+    """Buffer one performance_logs row for this request; returns its duration in ms."""
+    duration_ms = (time.perf_counter() - start) * 1000
+    final_doc_ref = getattr(request.state, "document_ref", doc_ref)
+    # A caller that is not one of our JWTs (the PMS webhook's API key) names its
+    # tenant here once its auth dependency has run.
+    tenant_id = getattr(request.state, "tenant_id", None) or tenant_id
+
+    _PERF_BUFFER.append(
+        {
+            "tenant_id": tenant_id or None,
+            "endpoint": request.url.path,
+            "method": request.method,
+            "duration_ms": duration_ms,
+            "status_code": status_code,
+            "carmen_user_id": carmen_user_id or None,
+            "resource_id": final_doc_ref,
+        }
+    )
+    # Trim the oldest rows if flushes keep failing.
+    overflow = len(_PERF_BUFFER) - _BUFFER_HARD_CAP
+    if overflow > 0:
+        del _PERF_BUFFER[:overflow]
+        logger.warning("perf buffer over cap — dropped %d oldest rows", overflow)
+    if len(_PERF_BUFFER) >= _FLUSH_SIZE:
+        import asyncio
+
+        asyncio.ensure_future(flush_perf_buffer())
+    return duration_ms

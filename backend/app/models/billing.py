@@ -21,6 +21,7 @@ from sqlalchemy.sql import func
 
 from app.database import Base
 
+from .encrypted_json import EncryptedText
 from .enums import (
     BillingDocumentType,
     CreditLedgerReason,
@@ -87,12 +88,9 @@ class LLMModelPricing(Base, TimestampMixin):
     price_verified_at = Column(DateTime(timezone=True), nullable=True)
 
 
-# ── Credits ───────────────────────────────────────────────────────────────────
-# A document is charged to the active subscription's monthly allowance first, then
-# to a persistent credit balance that never expires. The free trial is part of that
-# balance: a new tenant is granted 30 credits (`signup_grant`) when their tenant row
-# is created. These tables implement the balance, its audit ledger, the purchasable
-# pack catalog, and the order table behind the purchase flow.
+# A document is charged to the active subscription's monthly allowance first, then to a
+# non-expiring credit balance. The free trial is part of that balance: a new tenant is
+# granted 30 credits (`signup_grant`) with its tenant row.
 
 
 class CreditPack(Base, TimestampMixin, WriterMixin):
@@ -172,13 +170,12 @@ class CreditOrder(Base, TimestampMixin, SoftDeleteMixin, WriterMixin):
     approved_at = Column(DateTime(timezone=True), nullable=True)
     # Proforma valid-until — server-enforced 14-day window (auto-cancel if unpaid).
     expires_at = Column(DateTime(timezone=True), nullable=True)
-    # Slip upload (added migration 218)
+    # Slip upload
     slip_object_key = Column(String(512), nullable=True)
     slip_uploaded_at = Column(DateTime(timezone=True), nullable=True)
     rejected_reason = Column(Text, nullable=True)
     admin_note = Column(Text, nullable=True)
     proration_credit_thb = Column(Numeric(10, 2), nullable=False, default=0, server_default="0")
-    # Carmen AR posting (set when order is posted to Carmen ERP)
     carmen_ar_posted_at = Column(DateTime(timezone=True), nullable=True)
     carmen_ar_ref = Column(String(255), nullable=True)
 
@@ -193,7 +190,8 @@ class CreditOrder(Base, TimestampMixin, SoftDeleteMixin, WriterMixin):
             "uq_credit_orders_one_open_per_tenant",
             "tenant_id",
             unique=True,
-            postgresql_where=text("status = 'in_progress' AND deleted_at IS NULL"),
+            # on_hold is still open (migration 20260701071021 widened the real index)
+            postgresql_where=text("status IN ('in_progress', 'on_hold') AND deleted_at IS NULL"),
         ),
     )
 
@@ -228,9 +226,11 @@ class BillingDocument(Base, TimestampMixin, SoftDeleteMixin):
     buyer_tax_id = Column(String(20), nullable=True)
     buyer_address = Column(Text, nullable=True)
     buyer_branch = Column(String(100), nullable=True)
-    buyer_email = Column(String(255), nullable=True)
-    buyer_contact_name = Column(String(255), nullable=True)
-    buyer_tel = Column(String(50), nullable=True)
+    # The contact *person* — personal data, so encrypted at rest. The company fields above
+    # stay plain: they are not personal data, and the AR-profile search filters on them.
+    buyer_email = Column(EncryptedText(), nullable=True)
+    buyer_contact_name = Column(EncryptedText(), nullable=True)
+    buyer_tel = Column(EncryptedText(), nullable=True)
 
     # Single line item = the pack purchased
     pack_code = Column(String(20), nullable=False)
@@ -257,10 +257,12 @@ class TenantSubscription(Base, TimestampMixin):
     """
     A tenant's monthly document subscription window (use-it-or-lose-it).
 
-    Created when an admin approves a `kind='subscription'` order. One active row
-    per tenant (Option A: renew only after the current cycle lapses). Consumption
-    and "current plan" lookups are window-based (period_start <= now < period_end),
-    so a future-dated/queued row (Option B) would Just Work without code changes.
+    Created when an admin approves a `kind='subscription'` order. One active row per
+    tenant, enforced by `uq_tenant_subscriptions_one_active` — not by blocking a purchase
+    mid-cycle (there is no such guard any more; a new purchase supersedes whatever is
+    active, see `activate_subscription()`). Consumption and "current plan" lookups are
+    window-based (period_start <= now < period_end), so a future-dated/queued row
+    (a scheduled-renewal design, if one is ever added) would Just Work without code changes.
     """
 
     __tablename__ = "tenant_subscriptions"
@@ -344,7 +346,7 @@ class UserNotification(Base):
     id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id = Column(PGUUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False)
     order_id = Column(PGUUID(as_uuid=True), ForeignKey("credit_orders.id"), nullable=True)
-    # varchar, not enum — avoids ALTER TYPE migrations (see enums incident 20260701)
+    # varchar, not enum: avoids ALTER TYPE migrations
     type = Column(String(32), nullable=False)
     payload = Column(JSON, nullable=False, default=dict, server_default="{}")
     read_at = Column(DateTime(timezone=True), nullable=True)

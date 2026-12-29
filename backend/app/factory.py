@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.errors import ServerErrorMiddleware
 
 from app.config import is_wildcard_origin_regex, settings
 from app.exceptions import (
@@ -22,7 +23,6 @@ from app.exceptions import (
     LLMServiceError,
     ModuleDisabled,
     NotFoundError,
-    RateLimitExceeded,
     RequestRateLimitExceeded,
     TenantContextMissing,
     ValidationError,
@@ -38,15 +38,19 @@ from app.routers.auth import router as auth_router
 from app.routers.carmen import router as carmen_router
 from app.routers.config import router as config_router
 from app.routers.consent import router as consent_router
+from app.routers.credit_card.activity import router as credit_card_activity_router
+from app.routers.credit_card.ar_reconcile import router as ar_reconcile_router
+from app.routers.credit_card.mapping import router as mapping_router
+from app.routers.credit_card.ocr import router as ocr_router
 from app.routers.credits import router as credits_router
-from app.routers.email_automation import router as email_automation_router
+from app.routers.email_automation.review import router as email_review_router
+from app.routers.email_automation.settings_api import router as email_automation_router
 from app.routers.feedback import router as feedback_router
 from app.routers.files import router as files_router
 from app.routers.maintenance import router as maintenance_router
-from app.routers.mapping import router as mapping_router
 from app.routers.notifications import router as notifications_router
-from app.routers.ocr import router as ocr_router
-from app.sentry import capture
+from app.routers.pms import router as pms_router
+from app.routers.pms_carmen import router as pms_carmen_router
 
 logger = logging.getLogger(__name__)
 
@@ -64,11 +68,22 @@ _EXCEPTION_STATUS: list[tuple] = [
     (ModuleDisabled, 403),
     (LLMServiceError, 503),
     (CarmenServiceError, 503),
-    (RateLimitExceeded, 429),
     (RequestRateLimitExceeded, 429),
     (LLMCapacityError, 429),
     (TenantContextMissing, 500),
 ]
+
+
+async def _unhandled_exception_handler(request: Request, exc: Exception):
+    tb = traceback.format_exc()
+    try:
+        logger.error("Unhandled exception: %s %s\n%s", request.method, request.url, tb)
+    except Exception:
+        pass
+    content: dict[str, Any] = {"detail": "Internal server error"}
+    if settings.app_debug:
+        content["traceback"] = tb
+    return JSONResponse(status_code=500, content=content)
 
 
 def create_app(lifespan=None) -> FastAPI:
@@ -85,6 +100,9 @@ def create_app(lifespan=None) -> FastAPI:
         ),
         version=settings.app_version,
         lifespan=lifespan,
+        docs_url="/docs" if settings.expose_api_docs else None,
+        redoc_url="/redoc" if settings.expose_api_docs else None,
+        openapi_url="/openapi.json" if settings.expose_api_docs else None,
     )
 
     app.add_middleware(SecurityHeadersMiddleware)
@@ -92,9 +110,13 @@ def create_app(lifespan=None) -> FastAPI:
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(PerformanceMiddleware)
 
+    # Starlette answers an unhandled exception outside every middleware added here, so that
+    # 500 has no CORS header and the browser reports "Failed to fetch". Answer it inside CORS.
+    # It re-raises after responding, so the server still logs the exception.
+    app.add_middleware(ServerErrorMiddleware, handler=_unhandled_exception_handler)
+
     origins = [o.strip() for o in settings.allowed_origins.split(",") if o.strip()]
-    # Never reflect credentials when the origin set is effectively open ("*" in the
-    # list, or a wildcard regex) — that combination lets any site make credentialed calls.
+    # Never allow credentials when the origin set is effectively open ("*" or a wildcard regex).
     _allow_credentials = "*" not in origins and not is_wildcard_origin_regex(
         settings.allowed_origin_regex
     )
@@ -109,7 +131,7 @@ def create_app(lifespan=None) -> FastAPI:
     app.add_middleware(CORSLogMiddleware)
 
     def _error_response(exc: Exception, status: int) -> JSONResponse:
-        content: dict[str, Any] = {"detail": str(exc)}
+        content: dict[str, Any] = {"detail": getattr(exc, "public_message", None) or str(exc)}
         error_code = getattr(exc, "code", None)
         if error_code:
             content["code"] = error_code
@@ -128,8 +150,7 @@ def create_app(lifespan=None) -> FastAPI:
             # HTTPException carries its own status; typed exceptions use the map.
             code = getattr(exc, "status_code", None) if status is None else status
             code = code or 500
-            # Expected client errors (4xx) are routine — log quietly, no stack trace.
-            # Server-side faults (5xx) keep full traceback + Sentry capture.
+            # 4xx is routine: no stack trace. 5xx keeps the traceback.
             if code >= 500:
                 logger.error(
                     "Handled %s: %s %s\n%s",
@@ -138,7 +159,6 @@ def create_app(lifespan=None) -> FastAPI:
                     request.url,
                     traceback.format_exc(),
                 )
-                capture(exc)
             else:
                 logger.info(
                     "Client error %s (%s): %s %s",
@@ -151,11 +171,9 @@ def create_app(lifespan=None) -> FastAPI:
 
         return handler
 
-    # Register a specific handler per typed exception so it is resolved by the
-    # inner ExceptionMiddleware (matched by MRO — subclasses fall through to the
-    # nearest registered ancestor, e.g. PdfPasswordRequired → ValidationError).
-    # This keeps the exception from propagating through the BaseHTTPMiddleware
-    # stack and being re-raised/duplicated in the server log.
+    # One handler per typed exception, resolved by the inner ExceptionMiddleware (MRO
+    # match: PdfPasswordRequired falls to ValidationError). Keeps the exception from
+    # propagating through the BaseHTTPMiddleware stack and logging twice.
     for exc_type, status in _EXCEPTION_STATUS:
         if exc_type is HTTPException:
             # Let FastAPI's built-in handler format HTTPException (bare detail +
@@ -163,18 +181,7 @@ def create_app(lifespan=None) -> FastAPI:
             continue
         app.add_exception_handler(exc_type, _make_handler(status))
 
-    @app.exception_handler(Exception)
-    async def unhandled_exception_handler(request: Request, exc: Exception):
-        tb = traceback.format_exc()
-        try:
-            logger.error("Unhandled exception: %s %s\n%s", request.method, request.url, tb)
-        except Exception:
-            pass
-        capture(exc)
-        content: dict[str, Any] = {"detail": "Internal server error"}
-        if settings.app_debug:
-            content["traceback"] = tb
-        return JSONResponse(status_code=500, content=content)
+    app.add_exception_handler(Exception, _unhandled_exception_handler)
 
     app.include_router(auth_router)
     app.include_router(ocr_router)
@@ -190,5 +197,10 @@ def create_app(lifespan=None) -> FastAPI:
     app.include_router(notifications_router)
     app.include_router(maintenance_router)
     app.include_router(email_automation_router)
+    app.include_router(email_review_router)
+    app.include_router(credit_card_activity_router)
+    app.include_router(ar_reconcile_router)
+    app.include_router(pms_router)
+    app.include_router(pms_carmen_router)
 
     return app

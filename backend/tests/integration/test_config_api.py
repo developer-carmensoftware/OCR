@@ -3,6 +3,7 @@ Integration tests for /api/v1/config/* endpoints.
 Sync test functions using starlette TestClient as a context manager.
 """
 
+from datetime import UTC
 from unittest.mock import MagicMock
 
 from tests.conftest import make_mock_db
@@ -57,7 +58,7 @@ def _accounting_payload(**kwargs):
     return base
 
 
-# ── I3: GET /accounting ───────────────────────────────────────────────────────
+# I3: GET /accounting
 
 
 def test_I3_1_no_config_returns_empty_mappings():
@@ -73,14 +74,143 @@ def test_I3_1_no_config_returns_empty_mappings():
 
 def test_get_accounting_with_config_returns_file_prefix():
     mock_db = make_mock_db()
-    mock_db.execute.side_effect = [_scalar(_config_row()), _scalars([])]
+    # config row, this bank's entries, then the version read
+    mock_db.execute.side_effect = [_scalar(_config_row()), _scalars([]), _scalar(None)]
     with make_test_client(mock_db) as client:
         resp = client.get(f"{BASE}/accounting", headers=AUTH)
         assert resp.status_code == 200
         assert resp.json()["file_prefix"] == "PRE"
+        # The BU-wide description is retired (decision-log #33): the row still holds "Monthly",
+        # but nothing may read it back, so no screen can show it as a fallback.
+        assert "description" not in resp.json()
 
 
-# ── I3: PUT /accounting ───────────────────────────────────────────────────────
+def test_get_accounting_for_one_bank_is_labelled_with_that_bank():
+    """The row was last saved for KBANK; `?bank_code=BAY` answered with KBANK's label."""
+    mock_db = make_mock_db()
+    mock_db.execute.side_effect = [_scalar(_config_row()), _scalars([]), _scalar(None)]
+    with make_test_client(mock_db) as client:
+        body = client.get(f"{BASE}/accounting?bank_code=BAY", headers=AUTH).json()
+    assert (body["bank_code"], body["file_source"]) == ("BAY", "AICCBAY")
+    assert body["file_prefix"] == "PRE"
+
+
+def test_get_accounting_with_no_bank_answers_the_row_as_stored():
+    mock_db = make_mock_db()
+    mock_db.execute.side_effect = [_scalar(_config_row()), _scalars([]), _scalar(None)]
+    with make_test_client(mock_db) as client:
+        body = client.get(f"{BASE}/accounting", headers=AUTH).json()
+    assert (body["bank_code"], body["file_source"]) == ("KBANK", "SRC")
+
+
+def test_put_accounting_ignores_a_stale_bu_wide_description():
+    """A stale tab still sends `description`; it must not land in the
+    retired column (or anywhere) — only `bank_descriptions` carries wording."""
+    row = _config_row(description="Monthly")
+    mock_db = make_mock_db()
+    mock_db.execute.return_value.scalar_one_or_none.return_value = row
+    with make_test_client(mock_db) as client:
+        resp = client.put(
+            f"{BASE}/accounting", json=_accounting_payload(description="Changed"), headers=AUTH
+        )
+        assert resp.status_code == 200
+    assert row.description == "Monthly"
+
+
+def _stamped_row(updated_at, descriptions=None):
+    row = _config_row()
+    row.updated_at = updated_at
+    row.bank_descriptions = descriptions if descriptions is not None else {}
+    return row
+
+
+def _put(mock_db, **kw):
+    with make_test_client(mock_db) as client:
+        return client.put(f"{BASE}/accounting", json=_accounting_payload(**kw), headers=AUTH)
+
+
+def test_put_refuses_a_save_made_over_a_newer_one():
+    """The page loads a bank's rules, someone corrects one from the review queue, and the
+    page's PUT (a full replace of that bank) would silently undo the correction."""
+    from datetime import datetime
+
+    mock_db = make_mock_db()
+    mock_db.execute.return_value.scalar_one_or_none.return_value = _stamped_row(
+        datetime(2026, 10, 1, 9, 0, 5, tzinfo=UTC)
+    )
+    mock_db.execute.return_value.scalar.return_value = None  # no newer entry
+    resp = _put(mock_db, base_version="2026-10-01T09:00:00+00:00")
+    assert resp.status_code == 409
+    mock_db.commit.assert_not_called()
+
+
+def test_put_goes_through_when_nothing_changed_since_it_was_loaded():
+    from datetime import datetime
+
+    stamp = datetime(2026, 10, 1, 9, 0, 0, tzinfo=UTC)
+    mock_db = make_mock_db()
+    mock_db.execute.return_value.scalar_one_or_none.return_value = _stamped_row(stamp)
+    mock_db.execute.return_value.scalar.return_value = stamp
+    resp = _put(mock_db, base_version=stamp.isoformat())
+    assert resp.status_code == 200
+    assert "version" in resp.json()
+
+
+def test_put_without_a_version_is_accepted_as_before():
+    """A tab that predates the version check sends none."""
+    from datetime import datetime
+
+    mock_db = make_mock_db()
+    mock_db.execute.return_value.scalar_one_or_none.return_value = _stamped_row(
+        datetime(2026, 10, 1, tzinfo=UTC)
+    )
+    assert _put(mock_db).status_code == 200
+
+
+def test_put_merges_descriptions_by_bank_instead_of_replacing_them_all():
+    """The page edits one bank's wording; sending it must not erase another bank's, which
+    a reviewer may have just corrected from the queue."""
+    row = _stamped_row(None, {"KBANK": "old", "SCB": "scb wording"})
+    mock_db = make_mock_db()
+    mock_db.execute.return_value.scalar_one_or_none.return_value = row
+    assert _put(mock_db, bank_descriptions={"KBANK": "new"}).status_code == 200
+    assert row.bank_descriptions == {"KBANK": "new", "SCB": "scb wording"}
+
+
+def test_an_empty_description_clears_only_that_bank():
+    row = _stamped_row(None, {"KBANK": "old", "SCB": "scb wording"})
+    mock_db = make_mock_db()
+    mock_db.execute.return_value.scalar_one_or_none.return_value = row
+    assert _put(mock_db, bank_descriptions={"KBANK": ""}).status_code == 200
+    assert row.bank_descriptions == {"SCB": "scb wording"}
+
+
+def test_put_accounting_refuses_a_branch_that_is_not_five_digits():
+    """The input-tax record posts `branch` as stored, and `0000` (typed that way on one BU)
+    is not a Revenue Department branch number. The mapping page checks first; this is the
+    boundary that decides."""
+    mock_db = make_mock_db()
+    mock_db.execute.return_value.scalar_one_or_none.return_value = None
+    with make_test_client(mock_db) as client:
+        resp = client.put(
+            f"{BASE}/accounting", json=_accounting_payload(branch="0000"), headers=AUTH
+        )
+    assert resp.status_code == 422
+    mock_db.commit.assert_not_called()
+
+
+def test_put_accounting_accepts_a_five_digit_branch_or_none():
+    for branch in ("00000", "00012", None):
+        mock_db = make_mock_db()
+        mock_db.execute.return_value.scalar_one_or_none.return_value = None
+        with make_test_client(mock_db) as client:
+            resp = client.put(
+                f"{BASE}/accounting", json=_accounting_payload(branch=branch), headers=AUTH
+            )
+        assert resp.status_code == 200, branch
+
+
+# I3: PUT /accounting
 
 
 def test_I3_2_put_new_config_returns_ok():
@@ -128,7 +258,7 @@ def test_I3_4_custom_types_entries_inserted():
     assert mock_db.add.call_count >= 2
 
 
-# ── I4: GET /ap-mapping/{vendor_tax_id} ──────────────────────────────────────
+# I4: GET /ap-mapping/{vendor_tax_id}
 
 
 def test_I4_1_no_mapping_returns_null():
@@ -165,7 +295,7 @@ def test_I4_3_vendor_tax_id_url_encoded():
         assert resp.status_code == 200
 
 
-# ── I4: PUT /ap-mapping/{vendor_tax_id} ──────────────────────────────────────
+# I4: PUT /ap-mapping/{vendor_tax_id}
 
 
 def test_I4_2_put_new_mapping_returns_ok():
@@ -206,9 +336,6 @@ def test_put_mapping_commits():
     mock_db.commit.assert_called_once()
 
 
-# ── Analytics endpoint ────────────────────────────────────────────────────────
-
-
 def test_analytics_no_filter_returns_error_message():
     mock_db = make_mock_db()
     with make_test_client(mock_db) as client:
@@ -224,3 +351,118 @@ def test_analytics_with_acc_code_returns_results():
         resp = client.get(f"{BASE}/analytics/account-usage?acc_code=5100", headers=AUTH)
         assert resp.status_code == 200
         assert "results" in resp.json()
+
+
+# PATCH /accounting — the review screen's partial write
+
+
+def _patch_body(dept="OPS", acc="511300"):
+    return {"mappings": {"tax": {"dept": dept, "acc": acc}}}
+
+
+def _depts(*, dept="OPS", allowed=None):
+    """Carmen's department list. `DefaultAccount` is a *stringified* JSON array — the
+    shape `parse_default_account` exists to survive."""
+    import json
+
+    entry = {"DeptCode": dept}
+    if allowed is not None:
+        entry["DefaultAccount"] = json.dumps([{"AccCode": a, "Description": ""} for a in allowed])
+    return {"Data": [entry]}
+
+
+def test_a_correction_is_saved_without_touching_the_rest_of_the_config(monkeypatch):
+    from app.routers import config as router
+
+    async def depts(_token):
+        return _depts(allowed=["511300", "511200"])
+
+    saved = {}
+
+    async def patch_config(_db, tenant_id, **kw):
+        saved.update({"tenant": tenant_id, **kw})
+
+    monkeypatch.setattr(router, "get_departments", depts)
+    monkeypatch.setattr(router.svc, "patch_config", patch_config)
+
+    with make_test_client(make_mock_db()) as client:
+        res = client.patch(f"{BASE}/accounting", json=_patch_body(), headers=AUTH)
+
+    assert res.status_code == 200
+    # Only the named key travels — nothing reconstructs a whole config from the browser,
+    # which is what would wipe file_prefix / description / the other mappings.
+    assert saved["mappings"] == {"tax": {"dept": "OPS", "acc": "511300"}}
+
+
+def test_an_account_the_department_forbids_is_refused_server_side(monkeypatch):
+    """The dropdown filters to the allowed set, but a filtered dropdown is a convenience.
+    This endpoint decides what posts, so it re-checks."""
+    from app.routers import config as router
+
+    async def depts(_token):
+        return _depts(allowed=["511200"])  # 511300 not in the dept's list
+
+    called = False
+
+    async def patch_config(*_a, **_k):
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr(router, "get_departments", depts)
+    monkeypatch.setattr(router.svc, "patch_config", patch_config)
+
+    with make_test_client(make_mock_db()) as client:
+        res = client.patch(f"{BASE}/accounting", json=_patch_body(), headers=AUTH)
+
+    assert res.status_code == 400
+    assert "511300" in res.json()["detail"]
+    assert not called
+
+
+def test_a_department_that_restricts_nothing_allows_everything(monkeypatch):
+    """An absent DefaultAccount is 'no restriction', not 'nothing permitted' — reading it
+    the other way would refuse every mapping for most departments."""
+    from app.routers import config as router
+
+    async def depts(_token):
+        return _depts(allowed=None)
+
+    ok = False
+
+    async def patch_config(*_a, **_k):
+        nonlocal ok
+        ok = True
+
+    monkeypatch.setattr(router, "get_departments", depts)
+    monkeypatch.setattr(router.svc, "patch_config", patch_config)
+
+    with make_test_client(make_mock_db()) as client:
+        res = client.patch(f"{BASE}/accounting", json=_patch_body(), headers=AUTH)
+
+    assert res.status_code == 200
+    assert ok
+
+
+def test_carmen_being_unreachable_does_not_block_a_correction(monkeypatch):
+    """The JV is about to be posted through Carmen anyway, which is where a genuinely bad
+    pair gets caught. Refusing here would strand the reviewer on our outage."""
+    from app.routers import config as router
+    from app.services.shared.carmen import CarmenAPIError
+
+    async def depts(_token):
+        raise CarmenAPIError(503, "upstream down")
+
+    ok = False
+
+    async def patch_config(*_a, **_k):
+        nonlocal ok
+        ok = True
+
+    monkeypatch.setattr(router, "get_departments", depts)
+    monkeypatch.setattr(router.svc, "patch_config", patch_config)
+
+    with make_test_client(make_mock_db()) as client:
+        res = client.patch(f"{BASE}/accounting", json=_patch_body(), headers=AUTH)
+
+    assert res.status_code == 200
+    assert ok

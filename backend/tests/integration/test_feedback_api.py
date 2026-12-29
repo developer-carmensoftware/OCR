@@ -33,7 +33,7 @@ def _fake_record():
     return r
 
 
-# ── I2: POST /correction (single) ────────────────────────────────────────────
+# I2: POST /correction (single)
 
 
 def test_I2_1_single_correction_returns_200():
@@ -70,7 +70,7 @@ def test_single_correction_missing_field_returns_422():
         assert resp.status_code == 422
 
 
-# ── I2: POST /corrections (batch) ─────────────────────────────────────────────
+# I2: POST /corrections (batch)
 
 
 def test_I2_1_batch_one_changed_saved_1_skipped_0():
@@ -108,6 +108,20 @@ def test_I2_3_batch_mixed_counts_correct():
         body = resp.json()
         assert body["saved"] == 1
         assert body["skipped"] == 1
+
+
+def test_batch_accepts_branch_no_and_bank_company_name():
+    """Header fields the wizard lets a reviewer edit. Missing from FieldName, they 422'd
+    the whole batch — including every other correction sent alongside them."""
+    mock_db = make_mock_db()
+    batch = [
+        {**CORRECTION, "field_name": "branch_no", "original_value": "", "corrected_value": "00002"},
+        {**CORRECTION, "field_name": "bank_company_name"},
+    ]
+    with make_test_client(mock_db) as client:
+        resp = client.post(f"{BASE}/corrections", json={"corrections": batch}, headers=AUTH)
+        assert resp.status_code == 200
+        assert resp.json()["saved"] == 2
 
 
 def test_batch_empty_returns_zero_counts():

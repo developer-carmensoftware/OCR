@@ -140,8 +140,8 @@ Counted from the source tree, not estimated.
 | Named indexes | **174** | plus PK / unique constraints |
 | Migrations | 62 | `supabase/migrations/` |
 
-Concentrated in five files: `usage_analytics_service.py` (18), `email_settings_service.py`
-(16), `credit_order_service.py` (16), `credit_service.py` (12), `summary_service.py` (10).
+Concentrated in five files: `admin/usage_analytics.py` (18), `email_automation/ingest_settings.py`
+(16), `billing/orders.py` (16), `shared/credits.py` (12), `admin/summary.py` (10).
 
 ### 2.1 What the code already does right
 
@@ -159,7 +159,7 @@ Recorded because an audit that only lists faults misrepresents the system.
    `MaintenanceMiddleware` — which runs on every single request — touches the DB at most
    ~12 times per minute for the whole process regardless of user count.
 4. **Credit consumption is an atomic `UPDATE … WHERE`**, not read-modify-write
-   (`credit_service.py:105-141`): no race, no row lock held across application logic.
+   (`shared/credits.py:105-141`): no race, no row lock held across application logic.
 5. **No N+1.** A full sweep found no loop issuing a query per row. Cross-table lookups use
    bulk `IN (...)` and merge in Python — the correct shape against a partitioned table.
 6. **A 30 s `statement_timeout` is applied on every pool checkout** (`database.py:98-110`),
@@ -522,8 +522,8 @@ Verdicts: **PASS** in budget and ≥ 12 months headroom · **WATCH** in budget b
 **Hypothesis.** `/llm-usage` ([`routers/admin/usage.py:79-94`](../backend/app/routers/admin/usage.py))
 and `/performance-logs` ([`routers/admin/monitoring.py:159-186`](../backend/app/routers/admin/monitoring.py))
 default `from`/`to` to `None`, and neither frontend page sends them
-([`LLMLogsPage.tsx:77`](../frontend/src/pages/admin/LLMLogsPage.tsx),
-[`PerformancePage.tsx:82`](../frontend/src/pages/admin/PerformancePage.tsx)). With no
+([`LLMLogsPage.tsx:77`](../frontend/src/features/admin/pages/LLMLogsPage.tsx),
+[`PerformancePage.tsx:82`](../frontend/src/features/admin/pages/PerformancePage.tsx)). With no
 predicate on the partition key there is no pruning; and because every index on both tables
 leads with `tenant_id` rather than `created_at`
 (`20260615000001_partition_log_tables.sql:46-51`, `:129-131`), there is no ordered path for
@@ -577,7 +577,7 @@ columns in place; they cost nothing.
 **Hypothesis.** `daily_usage_summary`, `daily_model_cost`, and `monthly_usage_summary` are
 populated by three cron jobs, but the only reader is `anomaly_service`. The admin Usage and
 Overview pages re-aggregate raw `llm_usage_logs` and `ocr_tasks` on every load
-([`usage_analytics_service.py:31-133`](../backend/app/services/usage_analytics_service.py) —
+([`admin/usage_analytics.py:31-133`](../backend/app/services/admin/usage_analytics.py) —
 four queries, grouping on `cast(created_at as date)`, which no index can serve). A 92-day
 range cap bounds it today.
 
@@ -589,7 +589,7 @@ upgrade path that already exists, to be spent when the raw query stops being aff
 
 ### F5 — `get_tenant_engagement_map` reads a tenant's entire history
 
-**Hypothesis.** [`usage_analytics_service.py:573-646`](../backend/app/services/usage_analytics_service.py)
+**Hypothesis.** [`admin/usage_analytics.py:573-646`](../backend/app/services/admin/usage_analytics.py)
 aggregates `ocr_tasks` with no time bound, on a table that is never purged (five-year
 retention). `ix_ocr_tasks_created_module_tenant_active` leads with `created_at`, so this
 query cannot use it and falls back to `ix_ocr_tasks_tenant_id`. Metrics like `active_weeks`
@@ -630,7 +630,7 @@ anything not on that list.
 
 **Hypothesis.** `get_usage_summary` and `get_usage_totals` filter
 `submitted_at BETWEEN …` on `credit_cards` and `ap_invoices`
-([`usage_analytics_service.py:98-119`](../backend/app/services/usage_analytics_service.py)),
+([`admin/usage_analytics.py:98-119`](../backend/app/services/admin/usage_analytics.py)),
 but neither column is indexed — `uq_credit_cards_submitted_doc` is
 `(tenant_id, bank_code, doc_no)` and does not serve a range on `submitted_at`. Both tables
 are small enough today that a seq scan is likely the correct plan.
@@ -808,6 +808,62 @@ migration could have been silently wrong rather than loudly broken.
   It also implies `ALTER ROLE … SET statement_timeout` *would* survive, since `DISCARD ALL`
   resets to session-start values including role defaults. Worth a ten-minute test someday;
   the `SET` does not appear in the top 20, so there is nothing to win today.
+
+---
+
+## 7. 2026-11 follow-up
+
+A second pass, three months on, after email ingest, PMS, the JV queue and encrypted columns had arrived. The verdict did not move:
+SQL is still a sliver of request time. What it added is below; every number is local (a 20,000-row tenant on a local Postgres 17) unless
+marked production, and production numbers are still to be pasted in from `queries.sql` items 31–33.
+
+### 7.1 What shipped, and what was measured and rejected
+
+| Change | Measured | Status |
+|---|---|---|
+| Deep activity page built from `(id, when)` keys, not rows (PR #366) | last page p50 1,124 → ~235 ms, p95 1,865 → ~335 ms | merged |
+| `ix_email_documents_task_id`, `ix_credit_cards_tenant_when` (PR #368) | manual list 8.3 → 0.6 ms; 39 other statements re-planned, none gains a Seq Scan; writes +8% | merged; **not applied to production yet** |
+| Fewer round trips: `/auth/usage`, session validation, `/notifications` | `/auth/usage` 2 → 1 checkouts, 10 → 6 server statements | built, not merged |
+| `pms_events (tenant_id, created_at desc)` | the existing single-column index already serves the list at 0.1 ms | **rejected** |
+| Covering index for the queue's chip counts | the planner kept its sequential scan (4.4 ms) | **rejected** |
+| Dropping the 105 never-used indexes (F7) | 16 kB each; each drop is a migration line for no measurable return | **rejected again** |
+
+### 7.2 What one pool checkout costs, measured
+
+`scripts/qa/db_roundtrips.py --breakdown` lists the statements the server saw for one warm request. For `/auth/usage` (two checkouts, two
+queries) it saw **4 BEGIN, 4 ROLLBACK and the 2 queries**, ten in all; with `--no-pre-ping`, 2 BEGIN, 2 ROLLBACK and the 2 queries, six. So each
+checkout is two BEGIN/ROLLBACK pairs around its queries, and one of those pairs is `pool_pre_ping`.
+
+`--matrix` (checkouts / ORM statements / server statements, one warm request):
+
+| case | as the app is | no pre-ping | no timeout listener | neither |
+|---|---|---|---|---|
+| `/auth/usage` (before PR-B) | 2/2/10 | 2/2/6 | 2/2/10 | 2/2/6 |
+| `/notifications` (before PR-B) | 1/3/7 | 1/3/5 | 1/3/7 | 1/3/5 |
+| `/email/documents` | 1/2/6 | 1/2/4 | 1/2/6 | 1/2/4 |
+| `/credit-card/activity`, first page | 1/6/10 | 1/6/8 | 1/6/10 | 1/6/8 |
+
+(One cell, activity/review without the listener, read 11 instead of 9: `pg_stat_statements` counts every session in the database, so a stray
+statement from another connection can add one or two. The pattern is the other 27 cells.)
+
+**A correction to what this repository said before.** `database.py` and §6.2 above describe `SET statement_timeout` as re-applied "on every
+checkout". On the app's own engine it is not: the server sees it **once per physical connection** (first checkout of a connection shows
+`SET statement_timeout = '30000'`; checkouts 2–4 on the same connection show only the BEGIN/ROLLBACK pairs), while `SHOW statement_timeout`
+reads `30s` inside every checkout. The mechanism was not chased (the asyncpg adapter is the likely place). Locally that is harmless; it
+means the listener costs a warm request nothing.
+
+### 7.3 What is still open, and how to close it
+
+1. **Connection churn.** The ~3.2 pooler authentications per request (§3.1e) is unexplained. Locally there is none (0 new connects on a warm
+   pool). `queries.sql` item 33 turns this into a measurement on production: `BEGIN` calls ÷ `SET statement_timeout` calls is checkouts per
+   connection (the SET arrives once per connection). A ratio near 1–3 is churn; hundreds is a warm pool.
+2. **The idle-tick control.** `/carmen/email-ingest/confirmations` does one SELECT in one session and was p50 2,297 ms in August. Item 31 reads it
+   again. If it is still seconds, connection setup (not SQL) is the cost, and it is the case to watch while changing anything about the pool.
+3. **Two changes only a real pooler can validate**, so they are *not* made here: dropping `pool_pre_ping` (it would save two statements per checkout,
+   but stale connections after Supavisor drops an idle one only show up there), and `ALTER ROLE ... SET statement_timeout` replacing the listener
+   (whether it survives Supavisor's `DISCARD ALL`). To test them: on a QA project, with a **disposable role** and the session-mode port 5432, never the
+   transaction pooler on 6543 and never a shared role (a read-only setting once leaked that way): create the role with the setting, connect as it
+   through the pooler, `SHOW statement_timeout`, disconnect, reconnect, `SHOW` again. Run `db_roundtrips.py --matrix` on the same build for the app side.
 
 ---
 
