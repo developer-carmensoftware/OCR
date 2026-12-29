@@ -32,6 +32,8 @@ function cacheConsent(user: AuthUser): void {
 }
 
 export function useUserConsent(user: AuthUser | null): {
+  /** Consent is on record. False while the server is still being asked. */
+  consented: boolean
   showConsent: boolean
   giveConsent: () => void
 } {
@@ -77,5 +79,11 @@ export function useUserConsent(user: AuthUser | null): {
       .finally(() => setConsented(true))
   }, [user])
 
-  return { showConsent: consented === false, giveConsent }
+  return {
+    // The state still answers for the previous user on the render right after a login, so
+    // the cache, keyed by tenant, has to agree.
+    consented: consented === true && readCached(user),
+    showConsent: consented === false,
+    giveConsent,
+  }
 }
