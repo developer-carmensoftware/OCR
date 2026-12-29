@@ -1,6 +1,7 @@
 """Accounting config service — DB layer for per-BU accounting settings."""
 
 import logging
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
@@ -14,7 +15,9 @@ from app.models import (
     BUAccountingConfig,
     BUAccountingMappingEntry,
 )
+from app.models.catalog import Bank
 from app.models.schemas import AccountingConfigRequest, AccountingConfigResponse
+from app.services.credit_card.jv import BANK_SOURCE_MAP
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +29,26 @@ class _Unscoped:
 
 
 _UNSCOPED = _Unscoped()
+
+
+async def get_settlement_grouping(db: AsyncSession, bank_code: str | None) -> str | None:
+    """This bank's settlement-report fold rule, or `None` if it has no settlement layout —
+    what `PUT /settings` validates against, what decides whether the mapping page renders
+    its Settlement card, and which banks may hold a settlement-tagged entry."""
+    return (
+        await db.execute(
+            select(Bank.settlement_grouping).where(
+                Bank.code == bank_code, Bank.deleted_at.is_(None)
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def _may_tag(db: AsyncSession, bank_code: str | None, sources: Iterable[str | None]) -> bool:
+    """Whether these entries' `source` tags may be stored for this bank. On a bank with no
+    settlement layout the mapping page has no card to show a tagged key on, so nobody could
+    see or delete it: the entry is kept there as an ordinary payment type instead."""
+    return not any(sources) or await get_settlement_grouping(db, bank_code) is not None
 
 
 async def get_accounting_config(
@@ -45,9 +68,12 @@ async def get_accounting_config(
     mappings, custom_types = _entries_to_response(entries)
 
     return AccountingConfigResponse(
-        bank_code=row.bank_code,
+        # The bank answered for, not the row's: the row names whichever bank was saved last.
+        bank_code=scope,
         file_prefix=row.file_prefix,
-        file_source=row.file_source,
+        file_source=(
+            row.file_source if scope == row.bank_code else BANK_SOURCE_MAP.get(scope or "")
+        ),
         branch=row.branch,
         version=await _version(db, row, scope) if with_version else None,
         mappings=mappings,
@@ -134,6 +160,7 @@ async def save_accounting_config(
     )
 
     custom_set = set(req.custom_types or [])
+    may_tag = await _may_tag(db, req.bank_code, (m.source for m in (req.mappings or {}).values()))
     for field_type, mapping in (req.mappings or {}).items():
         db.add(
             BUAccountingMappingEntry(
@@ -142,7 +169,7 @@ async def save_accounting_config(
                 dept_code=mapping.dept or None,
                 acc_code=mapping.acc or None,
                 is_custom=(field_type not in _FIXED_TYPES),
-                source=mapping.source or None,
+                source=(mapping.source or None) if may_tag else None,
                 bank_code=req.bank_code,
             )
         )
@@ -258,6 +285,7 @@ async def patch_config(
     # A correction about one bank's document must not touch another bank's entry.
     entry_bank = bank_code or row.bank_code
     existing = {str(e.field_type): e for e in await _get_entries(db, row.id, entry_bank)}
+    may_tag = await _may_tag(db, entry_bank, (m.get("source") for m in usable.values()))
     for field_type, mapping in usable.items():
         entry = existing.get(field_type)
         if entry is None:
@@ -269,7 +297,7 @@ async def patch_config(
                     acc_code=mapping["acc"],
                     is_custom=(field_type not in _FIXED_TYPES),
                     bank_code=entry_bank,
-                    source=mapping.get("source") or None,
+                    source=(mapping.get("source") or None) if may_tag else None,
                 )
             )
         else:

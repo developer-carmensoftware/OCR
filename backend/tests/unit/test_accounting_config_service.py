@@ -18,6 +18,7 @@ from app.services.credit_card.accounting_config import (
     fill_missing_mappings,
     patch_config,
 )
+from app.services.credit_card.jv import BANK_SOURCE_MAP
 
 TENANT_ID = str(uuid4())
 
@@ -196,7 +197,15 @@ async def test_a_settlement_key_keeps_the_layout_it_came_from():
     would not list it there; an existing entry's tag is not a correction's to change."""
     existing = _entry("VS INTER PREM", "GEN", "1021004")
     existing.source = "settlement_detail"
-    db = _db(SimpleNamespace(id=1), [existing])
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock(
+        side_effect=[
+            _exec(scalar_one_or_none=SimpleNamespace(id=1)),  # _get_config
+            _exec(scalars=[existing]),  # _get_entries
+            _exec(scalar_one_or_none="first_token"),  # get_settlement_grouping: KBANK has one
+        ]
+    )
 
     await patch_config(
         db,
@@ -316,12 +325,12 @@ async def test_naming_nothing_writes_nothing():
 # get_accounting_config: a bank reads its own entries
 
 
-def _config_row(bank_code=None):
+def _config_row(bank_code=None, file_source=None):
     return SimpleNamespace(
         id=1,
         bank_code=bank_code,
         file_prefix="JV",
-        file_source=None,
+        file_source=file_source,
         description=None,
         branch=None,
         bank_descriptions={},
@@ -372,3 +381,130 @@ async def test_an_unscoped_read_asks_for_the_bankless_entries_once():
 
     assert cfg.mappings == {"tax": {"dept": "GEN", "acc": "1022005", "source": None}}
     assert db.execute.await_count == 2  # config row + one entries read
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("asked", "bank", "source"),
+    [
+        ("BAY", "BAY", "AICCBAY"),
+        ("KBANK", "KBANK", "AICCKBANK"),
+        (None, "KBANK", "AICCKBANK"),  # unscoped: the BU's last-saved bank, as stored
+        ("NEWBANK", "NEWBANK", None),  # no source of its own, and never another bank's
+    ],
+)
+async def test_a_read_names_the_bank_it_answers_for(asked, bank, source):
+    """The config row holds whichever bank was saved last. Asked for BAY, it must not answer
+    `bank_code: KBANK` over BAY's own mappings."""
+    from app.services.credit_card.accounting_config import get_accounting_config
+
+    row = _config_row(bank_code="KBANK", file_source="AICCKBANK")
+    cfg = await get_accounting_config(_reads(row, []), TENANT_ID, asked)
+
+    assert (cfg.bank_code, cfg.file_source) == (bank, source)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked", sorted(BANK_SOURCE_MAP))
+@pytest.mark.parametrize("saved_last", [None, "KBANK"])
+async def test_every_bank_reads_its_own_source_whoever_was_saved_last(asked, saved_last):
+    """`saved_last=None` is the row the email job creates before anyone opens the page."""
+    from app.services.credit_card.accounting_config import get_accounting_config
+
+    row = _config_row(bank_code=saved_last, file_source=BANK_SOURCE_MAP.get(saved_last or ""))
+    cfg = await get_accounting_config(_reads(row, []), TENANT_ID, asked)
+
+    assert (cfg.bank_code, cfg.file_source) == (asked, BANK_SOURCE_MAP[asked])
+    assert cfg.file_prefix == "JV"  # the prefix stays the BU's
+
+
+SETTLEMENT_KEY = {"JCB": {"dept": "GEN", "acc": "1021008", "source": "settlement_summary"}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("bank", "grouping", "stored"),
+    [("BAY", None, None), ("KBANK", "first_token", "settlement_summary")],
+)
+@pytest.mark.parametrize("writer", ["save", "patch"])
+async def test_only_a_bank_with_a_settlement_layout_keeps_the_settlement_tag(
+    writer, bank, grouping, stored
+):
+    """The mapping page shows tagged keys only on a settlement bank's card, so a tag on any
+    other bank is a rule nobody can see or delete. The account itself is kept."""
+    from app.models.schemas import AccountingConfigRequest
+    from app.services.credit_card.accounting_config import save_accounting_config
+
+    db, _ = _recording_db(grouping)
+
+    if writer == "save":
+        req = AccountingConfigRequest(bank_code=bank, mappings=SETTLEMENT_KEY)
+        await save_accounting_config(db, TENANT_ID, req)
+    else:
+        await patch_config(db, TENANT_ID, mappings=SETTLEMENT_KEY, bank_code=bank)
+
+    (entry,) = [c.args[0] for c in db.add.call_args_list]
+    assert (entry.field_type, entry.dept_code, entry.acc_code) == ("JCB", "GEN", "1021008")
+    assert (entry.bank_code, entry.source) == (bank, stored)
+
+
+def _recording_db(grouping=None):
+    """A db that answers by statement and records which it was asked."""
+    result = _exec(scalar_one_or_none=None)
+    result.scalar.return_value = None
+    asked: list[str] = []
+
+    async def execute(stmt, *_):
+        asked.append(str(stmt))
+        if "settlement_grouping" in asked[-1]:
+            return _exec(scalar_one_or_none=grouping)
+        if "FROM bu_accounting_configs" in asked[-1]:
+            return _exec(scalar_one_or_none=_config_row(bank_code="KBANK"))
+        return result
+
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.execute = execute
+    return db, asked
+
+
+@pytest.mark.asyncio
+async def test_a_mixed_save_on_a_bank_without_the_layout_loses_no_account():
+    """What a page opened before the clean-up sends back for BAY: plain and tagged together."""
+    from app.models.schemas import AccountingConfigRequest
+    from app.services.credit_card.accounting_config import save_accounting_config
+
+    db, _ = _recording_db(grouping=None)
+    sent = {
+        "net": {"dept": "GEN", "acc": "1011001"},
+        "VISA": {"dept": "GEN", "acc": "1021004"},
+        "JCB": {"dept": "GEN", "acc": "1021008", "source": "settlement_summary"},
+        "VS INTER PREM": {"dept": "GEN", "acc": "1021001", "source": "settlement_detail"},
+    }
+    req = AccountingConfigRequest(bank_code="BAY", mappings=sent, custom_types=["VISA"])
+    await save_accounting_config(db, TENANT_ID, req)
+
+    added = [c.args[0] for c in db.add.call_args_list]
+    assert {e.field_type: e.acc_code for e in added} == {k: v["acc"] for k, v in sent.items()}
+    assert {e.source for e in added} == {None}
+    # What puts a row on the mapping page's payment-type list, where it can be deleted.
+    assert {e.field_type for e in added if e.is_custom} == {"VISA", "JCB", "VS INTER PREM"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("writer", ["save", "patch"])
+async def test_a_write_with_no_settlement_tag_does_not_read_the_banks_table(writer):
+    from app.models.schemas import AccountingConfigRequest
+    from app.services.credit_card.accounting_config import save_accounting_config
+
+    db, asked = _recording_db()
+    plain = {"VISA": {"dept": "GEN", "acc": "1021004"}}
+    if writer == "save":
+        await save_accounting_config(
+            db, TENANT_ID, AccountingConfigRequest(bank_code="BAY", mappings=plain)
+        )
+    else:
+        await patch_config(db, TENANT_ID, mappings=plain, bank_code="BAY")
+
+    db.add.assert_called_once()
+    assert not [sql for sql in asked if "settlement_grouping" in sql]
