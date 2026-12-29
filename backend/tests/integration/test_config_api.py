@@ -85,6 +85,24 @@ def test_get_accounting_with_config_returns_file_prefix():
         assert "description" not in resp.json()
 
 
+def test_get_accounting_for_one_bank_is_labelled_with_that_bank():
+    """The row was last saved for KBANK; `?bank_code=BAY` answered with KBANK's label."""
+    mock_db = make_mock_db()
+    mock_db.execute.side_effect = [_scalar(_config_row()), _scalars([]), _scalar(None)]
+    with make_test_client(mock_db) as client:
+        body = client.get(f"{BASE}/accounting?bank_code=BAY", headers=AUTH).json()
+    assert (body["bank_code"], body["file_source"]) == ("BAY", "AICCBAY")
+    assert body["file_prefix"] == "PRE"
+
+
+def test_get_accounting_with_no_bank_answers_the_row_as_stored():
+    mock_db = make_mock_db()
+    mock_db.execute.side_effect = [_scalar(_config_row()), _scalars([]), _scalar(None)]
+    with make_test_client(mock_db) as client:
+        body = client.get(f"{BASE}/accounting", headers=AUTH).json()
+    assert (body["bank_code"], body["file_source"]) == ("KBANK", "SRC")
+
+
 def test_put_accounting_ignores_a_stale_bu_wide_description():
     """A stale tab still sends `description`; it must not land in the
     retired column (or anywhere) — only `bank_descriptions` carries wording."""

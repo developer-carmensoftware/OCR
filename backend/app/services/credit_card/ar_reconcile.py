@@ -16,7 +16,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import DocType, PostType
-from app.models.catalog import Bank
 from app.models.email_automation import EmailDocument, EmailIngestSettings
 from app.models.orm import ARReconcileSetting
 from app.models.schemas import (
@@ -27,7 +26,10 @@ from app.models.schemas import (
     ExtractedDetailRow,
 )
 from app.models.schemas.common import FieldMapping
-from app.services.credit_card.accounting_config import get_accounting_config
+from app.services.credit_card.accounting_config import (
+    get_accounting_config,
+    get_settlement_grouping,
+)
 from app.services.credit_card.jv import (
     build_jv_rows,
     group_key,
@@ -46,19 +48,6 @@ def mappings_dict(items: dict[str, FieldMapping]) -> dict[str, dict[str, str]]:
     if absent.
     """
     return {k: {"dept": v.dept or "", "acc": v.acc or ""} for k, v in items.items()}
-
-
-async def get_settlement_grouping(db: AsyncSession, bank_code: str) -> str | None:
-    """This bank's settlement-report fold rule, or `None` if it has no settlement layout —
-    what `PUT /settings` validates against and what decides whether the mapping page renders
-    its Settlement card."""
-    return (
-        await db.execute(
-            select(Bank.settlement_grouping).where(
-                Bank.code == bank_code, Bank.deleted_at.is_(None)
-            )
-        )
-    ).scalar_one_or_none()
 
 
 async def ar_rule(db: AsyncSession, tenant_id: str, bank_code: str) -> dict | None:
