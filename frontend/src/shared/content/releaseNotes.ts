@@ -46,6 +46,20 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-29',
+    version: '0.1.2',
+    en: {
+      enhancements: [
+        'What\'s New Guide (AI JV Automation): The first time you visit the document queue, a guide shows what is new, where the upload button moved, and how to review documents from email and PMS. Open it again from the "How to use" button.',
+      ],
+    },
+    th: {
+      enhancements: [
+        'แนะนำสิ่งใหม่ (AI JV Automation): เมื่อเข้าคิวเอกสารครั้งแรก คู่มือจะบอกว่ามีอะไรใหม่ ปุ่มอัปโหลดย้ายไปไหน และตรวจเอกสารจากอีเมลและ PMS อย่างไร เปิดดูอีกครั้งได้จากปุ่ม "วิธีใช้"',
+      ],
+    },
+  },
+  {
     date: '2026-12-16',
     version: '0.1.1',
     en: {
